@@ -33,6 +33,12 @@ Start only what you need, e.g. `docker compose -f deploy/docker-compose.yml up -
 
 Services publish no host ports. You reach them through APISIX. They sit only on the `smss-internal` network, which is `internal: true` and therefore has no egress (INT-005).
 
+### No egress (INT-005, platform-compose#03)
+- Every workload (each `build:` service, including integration-hub and provider-sim) is on `smss-internal` only and publishes no port. APISIX is the only container that publishes a port on the host's network interfaces; the dev tools in the table above bind `127.0.0.1` only.
+- Reposilite (build-time Maven mirror) is only on `smss-edge` and binds `127.0.0.1`. Image registries are internet hosts, used by the host's `docker build/pull`, never by a running workload. A port published on `0.0.0.0` can be reached from an internal network through its gateway IP, which is why mirrors must stay on loopback.
+- New services from `templates/service.compose.yml` inherit `networks: [smss-internal]` from the `x-service` anchor. Don't add `networks:` or `ports:` to a service entry.
+- Automated test: `deploy/scripts/no-egress-test.sh`. For every profile in `profiles/`, it checks the Compose model, then starts a probe on the workload network. The probe must fail to reach internet hosts (by IP and by name: public resolvers, Maven Central, Gradle plugins, Docker Hub, Quay, GitHub) and the build-time mirrors (by name, `host.docker.internal` and the network gateway). It must succeed against a positive-control listener on the same network, or the run is void. By default it uses an isolated project (`smss-noegress`) that is removed afterwards. Set `NOEGRESS_PROJECT=smss NOEGRESS_EXISTING=1` to probe the running stack. CI job: `ci/no-egress.gitlab-ci.yml`.
+
 ## Memory budget
 | Group | Cap |
 |---|---|
@@ -81,6 +87,19 @@ Metric and log conventions, and the KPI series the dashboards read, are in `CONT
 Service list for all of the above: `bootstrap/services.list`. New service: add it there, then add its entry from `templates/service.compose.yml` (`scripts/new-service-entry.sh <service>`).
 
 Environment profiles (§21.5): `docker compose --env-file deploy/profiles/<dev|test|uat|preprod|demo>.env -f deploy/docker-compose.yml up -d`.
+
+### Environment profiles, simulated time and data rules (platform-compose#08)
+| Profile | `SMSS_SIMULATED_TIME_ENABLED` (SIM-007) | `SMSS_DATA_SEED` (§21.5) |
+|---|---|---|
+| `dev` | `true` | `synthetic` |
+| `test` | `true` | `synthetic-anonymised` (synthetic + irreversibly anonymised samples) |
+| `demo` | `true` | `synthetic` |
+| `uat` | `false` | `anonymised-consented` |
+| `preprod` | `false` | `synthetic-production-sized` |
+
+- The switch is one setting per environment, set only in the profile file and passed through the `x-service` anchor to every service, provider-sim included (default without a profile: dev, `true`). When `false`, the clock is real time and provider-sim must refuse `POST /sim/v1/clock/advance`; the clock itself (smss-chassis#11) and the endpoint (provider-sim) read this variable, they are not built here.
+- No profile mounts production data: every bind mount comes from `deploy/` and every database URL points at a Compose database.
+- Test: `deploy/scripts/env-profile-test.sh` (static checks for every profile, then a smoke test reading the switch inside provider-sim and aml containers; `ENVPROFILE_SMOKE=0` for static only; needs the `smss/<service>:dev` images).
 
 Live acceptance test of the whole infrastructure (isolated project, shifted ports, removed afterwards):
 `deploy/scripts/stack-smoke-test.sh` (`SMOKE_AV=1` adds ClamAV, `SMOKE_SERVICE=<service>` starts one service).

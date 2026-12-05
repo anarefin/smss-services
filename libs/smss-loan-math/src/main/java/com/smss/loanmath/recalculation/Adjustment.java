@@ -15,7 +15,7 @@ import java.time.YearMonth;
  * @param postingDate today
  * @param accountingPeriod accounting period of the posting date
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#09")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#09")
 public record Adjustment(
         AdjustmentComponent component,
         Amount delta,

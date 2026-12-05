@@ -2,34 +2,51 @@ package com.smss.loanmath.recalculation;
 
 import com.smss.loanmath.Api;
 import com.smss.loanmath.Stability;
+import com.smss.loanmath.accrual.AccrualStop;
+import com.smss.loanmath.allocation.AllocationStep;
 import com.smss.loanmath.money.Amount;
+import com.smss.loanmath.money.AnnualRate;
 import com.smss.loanmath.param.RuleValue;
 import com.smss.loanmath.schedule.Schedule;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 
 /**
  * §15.3 input: back-dated payment recalculation.
  *
  * @param payment the new payment with value date V
- * @param lastProcessedDate the loan's last processed date
- * @param postingDate today: posting date of every adjustment
- * @param schedule the loan's schedule
- * @param history event history from which state is rolled back to V
- * @param posted posted results from V to the last processed date
- * @param unpaidTolerance τ for DPD
- * @param allocationOrder repayment allocation order from the rule engine
+ * @param lastProcessedDate the loan's last processed date (last end of day run)
+ * @param postingDate today: posting date of every adjustment (on or after the last processed date)
+ * @param accountingPeriod the open accounting period the adjustments are booked in (from finance);
+ *        kept apart from the value date and the posting date
+ * @param annualRate the loan's nominal annual rate R (§15.2 accrual)
+ * @param accrualStop whether accrual is stopped for the loan (FR-LSV-010), applied to every replayed day
+ * @param schedule the loan's schedule: due dates (strictly increasing, after the disbursement) and the
+ *        interest, principal and financed fee of each instalment
+ * @param history the loan's event history up to the last processed date, net of reversed events: exactly
+ *        one DISBURSEMENT (its amount is the schedule's principal), PAYMENTs, FEE_CHARGEDs and the
+ *        PENALTY_CHARGEDs before V. Penalties charged from V on are taken from {@code posted}.
+ * @param posted what end of day posted for each day from V to the last processed date, one entry per day
+ * @param unpaidTolerance τ for DPD (§15.4) from the rule engine
+ * @param penalty penalty grace days, basis, rate and cap from the product / rule engine; null when the
+ *        agreement states no penalty (BR-COL-002)
+ * @param allocationOrder repayment allocation order from the rule engine (BR-LSV-002 / FR-LSV-020)
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#09")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#09")
 public record RecalculationRequest(
         BackDatedPayment payment,
         LocalDate lastProcessedDate,
         LocalDate postingDate,
+        YearMonth accountingPeriod,
+        AnnualRate annualRate,
+        AccrualStop accrualStop,
         Schedule schedule,
         List<LoanEvent> history,
         List<PostedDay> posted,
         RuleValue<Amount> unpaidTolerance,
-        RuleValue<List<String>> allocationOrder) {
+        PenaltyTerms penalty,
+        RuleValue<List<AllocationStep>> allocationOrder) {
 
     public RecalculationRequest {
         history = List.copyOf(history);

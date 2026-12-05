@@ -12,7 +12,7 @@ import java.time.LocalDate;
  * @param valueDate V
  * @param amount payment amount
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#09")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#09")
 public record BackDatedPayment(
         String paymentRef,
         LocalDate valueDate,
