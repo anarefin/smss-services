@@ -135,6 +135,10 @@ tasks.test {
     val keycloakRealm = layout.settingsDirectory.file("deploy/keycloak/import/smss-realm.json")
     inputs.file(keycloakRealm).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("keycloakRealm")
     systemProperty("smss.chassis.keycloakRealm", keycloakRealm.asFile.absolutePath)
+    // smss-chassis#13: the Vault Testcontainer is loaded by the Compose bootstrap (owned by platform-compose, read only).
+    val vaultBootstrap = layout.settingsDirectory.file("deploy/vault/bootstrap.sh")
+    inputs.file(vaultBootstrap).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("vaultBootstrap")
+    systemProperty("smss.chassis.vaultBootstrap", vaultBootstrap.asFile.absolutePath)
     // gradleTestKit() also brings an SLF4J provider; log assertions (#08) need Logback, as in a service.
     systemProperty("slf4j.provider", "ch.qos.logback.classic.spi.LogbackServiceProvider")
     // -PupdateApiBaseline=true rewrites contracts/smss-chassis/public-api.txt (additive changes only).

@@ -11,6 +11,30 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ## [Unreleased] (next MINOR, 0.3.0)
 
+### Added (smss-chassis#13, FR-SHR-090: field-level encryption with keyed-hash search)
+- `FieldProtector` is implemented (was UNIMPLEMENTED, now INCUBATING): `FieldProtector.vault(vaultAddress,
+  token)` (or a token `Supplier`). Keys come from Vault transit only (platform-compose#02): the key
+  names are read from the KV secret `secret/smss/shared/field-encryption` (`transit-mount`,
+  `encryption-key` = `smss-field-encryption` aes256-gcm96, `search-hash-key` = `smss-field-search`
+  HMAC-SHA-256); no key or key name is configured in the service. Fails fast (`IllegalStateException`
+  naming the HTTP status, never the token) when Vault refuses.
+- `protect` encrypts (randomised, `vault:vN:` ciphertext, `keyVersion` `vN`) and returns the keyed hash;
+  `searchHash` gives the same hash for exact-match search (domain-separated per field); `reveal`
+  decrypts any enabled key version. New members `rewrap(field, value)` (new key version, plaintext
+  never leaves Vault, hash unchanged), `currentKeyVersion()` and `MAX_INPUT_LENGTH` (64).
+- Input is checked for length before anything else and normalised so written variants match: NIDA
+  number without spaces/hyphens, upper case, `[0-9A-Z]{1,32}`; phone without spaces, hyphens, dots and
+  parentheses, `+?[0-9]{4,15}`; date of birth strict ISO `yyyy-MM-dd` and a real calendar date.
+  `reveal` returns the normalised form. Errors (`IllegalArgumentException`) never contain the value;
+  a stored value that is not Vault ciphertext is refused without echoing it.
+- `ProtectedColumns`: column convention `<c>_ciphertext`, `<c>_hash`, `<c>_key_version` and
+  `migrationSql(schema, table, column)` (repeatable Flyway SQL: the columns, a check that the
+  ciphertext column holds only Vault ciphertext, index on `(mfi_id, <c>_hash)`).
+- `ProtectedFieldRewrapper(dataSource, protector).rewrap(table, idColumn, column, field, batchSize)`:
+  after a key rotation re-encrypts the current MFI's rows still on an old key version, in keyset
+  batches (max `MAX_BATCH_SIZE` 10000), one short update per row guarded by the old ciphertext.
+  Reads and searches keep working throughout (no downtime). Needs `TenantContext`.
+
 ### Added (smss-chassis#07, §17.1, §21.4 as amended by D-28 / D-32)
 - `MoneyConverter`: auto-applied JPA `AttributeConverter`, Money <-> NUMERIC(18,2), exact on read
   (a stored value with more than two decimals or 16 integer digits is refused, never rounded).
@@ -105,6 +129,14 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   e.g. `1E-999999999`, `1E+999999999`). Overflow messages report precision and scale, never the digits.
 
 ### Upgrade notes
+- Field encryption (#13): replace `FieldProtector.unimplemented()` with
+  `FieldProtector.vault(URI.create(${VAULT_ADDR}), ${VAULT_TOKEN})` (both already in the Compose
+  service environment). Add `ProtectedColumns.migrationSql("<schema>", "<table>", "nida")` (and
+  `phone`, `date_of_birth`) after `rlsMigrationSql` in Flyway; never keep a plaintext column. Store
+  the three parts of `protect(...)`; search with `WHERE nida_hash = :searchHash`. After an operator
+  rotates `smss-field-encryption`, run `ProtectedFieldRewrapper.rewrap(...)` per MFI (for example a
+  scheduled job). The search key `smss-field-search` is not rotated (that would need re-hashing
+  from plaintext). Uses RestClient and Jackson from the service's classpath.
 - Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
   `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
   (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.

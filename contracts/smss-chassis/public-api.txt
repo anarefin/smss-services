@@ -140,9 +140,14 @@ com.smss.chassis.correlation.CorrelationIdFilter :: public com.smss.chassis.corr
 com.smss.chassis.correlation.CorrelationIdFilter :: public static final java.lang.String com.smss.chassis.correlation.CorrelationIdFilter.TRACEPARENT
 com.smss.chassis.correlation.CorrelationIdFilter :: type class
 com.smss.chassis.dataprotection.FieldProtector :: public abstract com.smss.chassis.dataprotection.ProtectedValue com.smss.chassis.dataprotection.FieldProtector.protect(com.smss.chassis.dataprotection.ProtectedField,java.lang.String)
+com.smss.chassis.dataprotection.FieldProtector :: public abstract com.smss.chassis.dataprotection.ProtectedValue com.smss.chassis.dataprotection.FieldProtector.rewrap(com.smss.chassis.dataprotection.ProtectedField,com.smss.chassis.dataprotection.ProtectedValue)
+com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.String com.smss.chassis.dataprotection.FieldProtector.currentKeyVersion()
 com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.String com.smss.chassis.dataprotection.FieldProtector.reveal(com.smss.chassis.dataprotection.ProtectedField,com.smss.chassis.dataprotection.ProtectedValue)
 com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.String com.smss.chassis.dataprotection.FieldProtector.searchHash(com.smss.chassis.dataprotection.ProtectedField,java.lang.String)
 com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.unimplemented()
+com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.vault(java.net.URI,java.lang.String)
+com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.vault(java.net.URI,java.util.function.Supplier<java.lang.String>)
+com.smss.chassis.dataprotection.FieldProtector :: public static final int com.smss.chassis.dataprotection.FieldProtector.MAX_INPUT_LENGTH
 com.smss.chassis.dataprotection.FieldProtector :: type interface
 com.smss.chassis.dataprotection.Masker :: public abstract java.lang.String com.smss.chassis.dataprotection.Masker.apply(com.smss.chassis.dataprotection.PersonalDataKind,java.lang.String,com.smss.chassis.dataprotection.Viewer)
 com.smss.chassis.dataprotection.Masker :: public static com.smss.chassis.dataprotection.Masker com.smss.chassis.dataprotection.Masker.unimplemented()
@@ -156,12 +161,21 @@ com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss
 com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalDataKind.OTHER
 com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalDataKind.PHONE
 com.smss.chassis.dataprotection.PersonalDataKind :: type enum
+com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.ciphertextColumn(java.lang.String)
+com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.hashColumn(java.lang.String)
+com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.keyVersionColumn(java.lang.String)
+com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.migrationSql(java.lang.String,java.lang.String,java.lang.String)
+com.smss.chassis.dataprotection.ProtectedColumns :: type class
 com.smss.chassis.dataprotection.ProtectedField :: public static com.smss.chassis.dataprotection.ProtectedField com.smss.chassis.dataprotection.ProtectedField.valueOf(java.lang.String)
 com.smss.chassis.dataprotection.ProtectedField :: public static com.smss.chassis.dataprotection.ProtectedField[] com.smss.chassis.dataprotection.ProtectedField.values()
 com.smss.chassis.dataprotection.ProtectedField :: public static final com.smss.chassis.dataprotection.ProtectedField com.smss.chassis.dataprotection.ProtectedField.DATE_OF_BIRTH
 com.smss.chassis.dataprotection.ProtectedField :: public static final com.smss.chassis.dataprotection.ProtectedField com.smss.chassis.dataprotection.ProtectedField.NIDA_NUMBER
 com.smss.chassis.dataprotection.ProtectedField :: public static final com.smss.chassis.dataprotection.ProtectedField com.smss.chassis.dataprotection.ProtectedField.PHONE
 com.smss.chassis.dataprotection.ProtectedField :: type enum
+com.smss.chassis.dataprotection.ProtectedFieldRewrapper :: public com.smss.chassis.dataprotection.ProtectedFieldRewrapper(javax.sql.DataSource,com.smss.chassis.dataprotection.FieldProtector)
+com.smss.chassis.dataprotection.ProtectedFieldRewrapper :: public int com.smss.chassis.dataprotection.ProtectedFieldRewrapper.rewrap(java.lang.String,java.lang.String,java.lang.String,com.smss.chassis.dataprotection.ProtectedField,int)
+com.smss.chassis.dataprotection.ProtectedFieldRewrapper :: public static final int com.smss.chassis.dataprotection.ProtectedFieldRewrapper.MAX_BATCH_SIZE
+com.smss.chassis.dataprotection.ProtectedFieldRewrapper :: type class
 com.smss.chassis.dataprotection.ProtectedValue :: public com.smss.chassis.dataprotection.ProtectedValue(java.lang.String,java.lang.String,java.lang.String)
 com.smss.chassis.dataprotection.ProtectedValue :: public final boolean com.smss.chassis.dataprotection.ProtectedValue.equals(java.lang.Object)
 com.smss.chassis.dataprotection.ProtectedValue :: public final int com.smss.chassis.dataprotection.ProtectedValue.hashCode()
