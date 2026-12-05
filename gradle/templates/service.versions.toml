@@ -10,6 +10,7 @@
 #        dependencies {
 #            implementation(smssAml.smss.chassis)
 #            implementation(smssAml.smss.loan.math)   // only if the service does loan calculations
+#            implementation(smssAml.temporal.sdk)      // only if the service runs Temporal workflows
 #        }
 #    Coordinates and a pinned version only: never project(":libs:...") (D-16). The build fails on a
 #    project dependency.
@@ -26,7 +27,11 @@
 [versions]
 smss-chassis = "0.1.0-SNAPSHOT"
 smss-loan-math = "0.1.0-SNAPSHOT"
+# Temporal Java SDK, only for services that run workflows (D-24): the version smss-chassis compiles its
+# worker conventions against (compileOnly in the chassis, D-16). Keep it in step with the chassis you pin.
+temporal = "1.41.1"
 
 [libraries]
 smss-chassis = { module = "com.smss:smss-chassis", version.ref = "smss-chassis" }
 smss-loan-math = { module = "com.smss:smss-loan-math", version.ref = "smss-loan-math" }
+temporal-sdk = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }

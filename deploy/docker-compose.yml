@@ -57,7 +57,9 @@ x-service: &service
     KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/certs
     KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/token
     VAULT_ADDR: http://vault:8200
-    VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-smss-dev-root}
+    # Scoped token (policy smss-<service> only), issued by vault-bootstrap into the service's own subpath of
+    # the vault-tokens volume; every service entry mounts it here. The root token never reaches a service.
+    VAULT_TOKEN_FILE: /run/smss-vault/token
     S3_ENDPOINT: http://objectstore:9000
     # Observability (platform-compose#04, NFR-OPS-001): OTLP traces to the collector, the OpenTelemetry trace
     # ID on every log line (pattern = smss-chassis CorrelationId.LOG_PATTERN), readiness includes the database.
@@ -99,6 +101,7 @@ services:
       - ./bootstrap/services.list:/smss/services.list:ro
       - ./alerting/oncall/principals.list:/smss/oncall-principals.list:ro
       - bootstrap-creds:/creds
+      - objectstore-creds:/s3creds
     network_mode: none
 
   postgres:
@@ -306,23 +309,26 @@ services:
       timeout: 5s
       retries: 20
 
-  vault-bootstrap:   # one-shot: per-service secrets, field-encryption transit keys, policies (vault/bootstrap.sh)
+  vault-bootstrap:   # one-shot: per-service secrets, transit keys, policies, scoped per-service tokens (vault/bootstrap.sh)
     <<: *oneshot
     image: hashicorp/vault:2.2
+    user: "0:0"          # writes the vault-tokens volume
     mem_limit: 64m
     entrypoint: ["sh", "/smss/bootstrap.sh"]
     environment:
       VAULT_ADDR: http://vault:8200
-      VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-smss-dev-root}
+      VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-smss-dev-root}   # root token: only vault and this job
+      VAULT_SERVICE_TOKEN_PERIOD: ${VAULT_SERVICE_TOKEN_PERIOD:-768h}
       SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:-smss_dev}
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/token
       S3_ENDPOINT: http://objectstore:9000
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-smssadmin}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-smssadmin-secret}
+      # no object-store admin key: each service's scoped key comes from objectstore-creds (objectstore/users.sh)
     volumes:
       - ./vault/bootstrap.sh:/smss/bootstrap.sh:ro
       - ./bootstrap/services.list:/smss/services.list:ro
       - bootstrap-creds:/creds:ro
+      - objectstore-creds:/s3creds:ro
+      - vault-tokens:/tokens
     networks: [smss-internal]
     depends_on:
       vault: { condition: service_healthy }
@@ -360,12 +366,33 @@ services:
       S3_ENDPOINT: http://objectstore:9000
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-smssadmin}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-smssadmin-secret}
-      AUDIT_ROOTS_LOCK_MODE: ${AUDIT_ROOTS_LOCK_MODE:-GOVERNANCE}
+      # GOVERNANCE | COMPLIANCE; empty = COMPLIANCE except SMSS_ENVIRONMENT=dev (GOVERNANCE)
+      AUDIT_ROOTS_LOCK_MODE: ${AUDIT_ROOTS_LOCK_MODE:-}
       AUDIT_ROOTS_RETENTION_DAYS: ${AUDIT_ROOTS_RETENTION_DAYS:-3650}
+      SMSS_ENVIRONMENT: ${SMSS_ENVIRONMENT:-dev}
     volumes: [./objectstore/bootstrap.sh:/smss/bootstrap.sh:ro]
     networks: [smss-internal]
     depends_on:
       objectstore: { condition: service_healthy }
+
+  objectstore-users:   # one-shot: one user per service, policy limited to its own buckets (objectstore/users.sh)
+    <<: *oneshot
+    image: rustfs/rustfs:1.0.7      # ships the `rc` admin CLI
+    mem_limit: 64m
+    entrypoint: ["sh", "/smss/users.sh"]
+    environment:
+      S3_ENDPOINT: http://objectstore:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-smssadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-smssadmin-secret}
+    volumes:
+      - ./objectstore/users.sh:/smss/users.sh:ro
+      - ./objectstore/service-buckets.list:/smss/service-buckets.list:ro
+      - ./bootstrap/services.list:/smss/services.list:ro
+      - objectstore-creds:/s3creds:ro
+    networks: [smss-internal]
+    depends_on:
+      objectstore-bootstrap: { condition: service_completed_successfully }
+      credentials-init: { condition: service_completed_successfully }
 
   reposilite:   # Maven repo for smss-chassis / smss-loan-math (D-16, D-17); used from the host at build time
     <<: *small
@@ -731,6 +758,12 @@ services:
       DB_USER: aml
       OAUTH2_CLIENT_ID: aml
       VAULT_SECRET_PATH: secret/smss/aml
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: aml }
 
   audit:
     <<: *service
@@ -742,6 +775,12 @@ services:
       DB_USER: audit
       OAUTH2_CLIENT_ID: audit
       VAULT_SECRET_PATH: secret/smss/audit
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: audit }
 
   cdc-relay:
     <<: *service
@@ -753,6 +792,12 @@ services:
       DB_USER: cdc_relay
       OAUTH2_CLIENT_ID: cdc-relay
       VAULT_SECRET_PATH: secret/smss/cdc-relay
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: cdc-relay }
 
   collections:
     <<: *service
@@ -764,6 +809,12 @@ services:
       DB_USER: collections
       OAUTH2_CLIENT_ID: collections
       VAULT_SECRET_PATH: secret/smss/collections
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: collections }
 
   compliance-reporting:
     <<: *service
@@ -775,6 +826,12 @@ services:
       DB_USER: compliance_reporting
       OAUTH2_CLIENT_ID: compliance-reporting
       VAULT_SECRET_PATH: secret/smss/compliance-reporting
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: compliance-reporting }
 
   customer-origination:
     <<: *service
@@ -786,6 +843,12 @@ services:
       DB_USER: customer_origination
       OAUTH2_CLIENT_ID: customer-origination
       VAULT_SECRET_PATH: secret/smss/customer-origination
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: customer-origination }
 
   documents:
     <<: *service
@@ -797,6 +860,12 @@ services:
       DB_USER: documents
       OAUTH2_CLIENT_ID: documents
       VAULT_SECRET_PATH: secret/smss/documents
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: documents }
 
   exceptions-recon:
     <<: *service
@@ -808,6 +877,12 @@ services:
       DB_USER: exceptions_recon
       OAUTH2_CLIENT_ID: exceptions-recon
       VAULT_SECRET_PATH: secret/smss/exceptions-recon
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: exceptions-recon }
 
   finance:
     <<: *service
@@ -819,6 +894,12 @@ services:
       DB_USER: finance
       OAUTH2_CLIENT_ID: finance
       VAULT_SECRET_PATH: secret/smss/finance
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: finance }
 
   institution-iam:
     <<: *service
@@ -830,6 +911,12 @@ services:
       DB_USER: institution_iam
       OAUTH2_CLIENT_ID: institution-iam
       VAULT_SECRET_PATH: secret/smss/institution-iam
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: institution-iam }
 
   integration-hub:
     <<: *service
@@ -841,6 +928,12 @@ services:
       DB_USER: integration_hub
       OAUTH2_CLIENT_ID: integration-hub
       VAULT_SECRET_PATH: secret/smss/integration-hub
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: integration-hub }
 
   loan-servicing:
     <<: *service
@@ -852,6 +945,12 @@ services:
       DB_USER: loan_servicing
       OAUTH2_CLIENT_ID: loan-servicing
       VAULT_SECRET_PATH: secret/smss/loan-servicing
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: loan-servicing }
 
   migration-service:
     <<: *service
@@ -863,6 +962,12 @@ services:
       DB_USER: migration_service
       OAUTH2_CLIENT_ID: migration-service
       VAULT_SECRET_PATH: secret/smss/migration-service
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: migration-service }
 
   notifications:
     <<: *service
@@ -874,6 +979,12 @@ services:
       DB_USER: notifications
       OAUTH2_CLIENT_ID: notifications
       VAULT_SECRET_PATH: secret/smss/notifications
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: notifications }
 
   payment-tracker:
     <<: *service
@@ -885,6 +996,12 @@ services:
       DB_USER: payment_tracker
       OAUTH2_CLIENT_ID: payment-tracker
       VAULT_SECRET_PATH: secret/smss/payment-tracker
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: payment-tracker }
 
   provider-sim:
     <<: *service
@@ -896,6 +1013,12 @@ services:
       DB_USER: provider_sim
       OAUTH2_CLIENT_ID: provider-sim
       VAULT_SECRET_PATH: secret/smss/provider-sim
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: provider-sim }
 
   rule-engine:
     <<: *service
@@ -907,6 +1030,12 @@ services:
       DB_USER: rule_engine
       OAUTH2_CLIENT_ID: rule-engine
       VAULT_SECRET_PATH: secret/smss/rule-engine
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: rule-engine }
 
   sector-reports:
     <<: *service
@@ -918,6 +1047,12 @@ services:
       DB_USER: sector_reports
       OAUTH2_CLIENT_ID: sector-reports
       VAULT_SECRET_PATH: secret/smss/sector-reports
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: sector-reports }
 
 networks:
   smss-internal:
@@ -936,6 +1071,8 @@ volumes:
   obs-sd:               # Prometheus file_sd targets, written by obs-bootstrap from bootstrap/services.list
   obs-tools:            # static busybox for health checks of the distroless observability images
   bootstrap-creds:      # generated client credentials + gateway TLS key (credentials-init); never committed
+  objectstore-creds:    # per-service object-store secret keys (credentials-init); objectstore-users + vault-bootstrap only
+  vault-tokens:         # per-service scoped Vault tokens (vault-bootstrap); each service mounts only its own subpath
   prometheus-data:      # 35 days of metrics for the monthly availability report (platform-compose#05)
   alerting-rules:       # rendered alert rules + probe targets (alerting-config one-shot)
   alertmanager-data:    # silences (= acknowledgements) and notification log

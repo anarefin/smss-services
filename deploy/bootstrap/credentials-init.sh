@@ -5,6 +5,8 @@
 #   oncall/<principal>    bearer token per on-call pager principal (alerting/oncall/principals.list);
 #   oncall-webhook/alertmanager   the webhook principal's token, alone so Alertmanager mounts only it
 #   tls/gateway.crt|key   self-signed certificate APISIX terminates TLS with
+#   /s3creds/<service>    object-store secret key of the service's own scoped user (objectstore/users.sh),
+#                         in the separate objectstore-creds volume (only objectstore-users and vault-bootstrap mount it)
 # Idempotent: existing files are kept, so Keycloak (whose DB keeps the first import) and Vault stay in step.
 # Runs in the APISIX image because it already ships openssl (no package download: INT-005).
 set -eu
@@ -19,6 +21,19 @@ for client in $(grep -v '^#' "$SERVICES_FILE") apisix-gateway availability-probe
     echo "generated client credential: $client"
   fi
 done
+
+# Per-service object-store users (objectstore/users.sh); access key = service name.
+S3_OUT=/s3creds
+if [ -d "$S3_OUT" ]; then
+  for svc in $(grep -v '^#' "$SERVICES_FILE"); do
+    f="$S3_OUT/$svc"
+    if [ ! -s "$f" ]; then
+      openssl rand -hex 24 > "$f"
+      echo "generated object-store credential: $svc"
+    fi
+  done
+  chmod -R a+rX "$S3_OUT"
+fi
 
 # On-call pager bearer tokens (platform-compose#05), one per principal: Alertmanager's webhook + each on-call person.
 ONCALL_PRINCIPALS=/smss/oncall-principals.list

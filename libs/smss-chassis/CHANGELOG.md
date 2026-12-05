@@ -11,6 +11,27 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ## [Unreleased] (next MINOR, 0.3.0)
 
+### Security (review fixes: idempotency principal binding, body cap, exception event source check)
+- `IdempotencyFilter` binds every stored key to the caller's principal (the verified token's `sub`
+  from `CallerIdentities`; no token counts as its own principal) through the request hash. Another
+  principal reusing a key gets 409 problem+json `IDEMPOTENCY_CONFLICT`; a stored response is never
+  replayed across principals.
+- `IdempotencyFilter` no longer reads the whole body: new constructor
+  `IdempotencyFilter(store, messages, json, applies, maxBodyBytes, maxMultipartBodyBytes)`, defaults
+  `DEFAULT_MAX_BODY_BYTES` (1 MiB) and `DEFAULT_MAX_MULTIPART_BODY_BYTES` (10 MiB) [Default]. A
+  Content-Length over the cap is refused up front, otherwise at most cap + 1 bytes are read; over the
+  cap the answer is 413 problem+json with the new stable code `ProblemCodes.REQUEST_TOO_LARGE`
+  (English and Kiswahili messages). `multipart/*` requests are not buffered or hashed (their parts
+  stay readable by the container); only the declared Content-Length is checked against the multipart cap.
+- `ExceptionStatusHandler` accepts exceptions.StatusChanged only from the configured producer
+  (`DEFAULT_PRODUCER` = `exceptions-recon`) and only when `occurred_at` is at most the configured skew
+  (`DEFAULT_MAX_FUTURE_SKEW` = 5 minutes [Default]) ahead of the service clock; other events throw
+  `IllegalArgumentException`. New constructors `(dataSource, clock)` and
+  `(dataSource, clock, producer, maxFutureSkew)`; `(dataSource)` is deprecated (real clock).
+- Upgrade notes: register the filter after the security filter chain so the principal is known.
+  A request body over 1 MiB that used to pass is now 413: raise the cap per service if needed.
+  Pass the service's `SmssClock` to `ExceptionStatusHandler` (SIM-007).
+
 ### Added (smss-chassis#16, D-24, D-32 d: Temporal workers and workflow conventions)
 - New package `com.smss.chassis.workflow` (INCUBATING), compiled against `io.temporal:temporal-sdk`
   1.41.1 as `compileOnly`.

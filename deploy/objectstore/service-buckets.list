@@ -1,0 +1,10 @@
+# Which object-store buckets each backend service may use (objectstore/users.sh). One "<service> <bucket>"
+# per line; a service may appear on several lines. A service listed in bootstrap/services.list but not here
+# still gets its own user, with no bucket access at all.
+# Only audit may write the WORM audit-roots bucket. No service may delete objects, delete buckets or
+# change / bypass object-lock retention (enforced by an explicit Deny in every service policy).
+audit smss-audit-roots
+cdc-relay smss-cdc-archive
+documents smss-documents
+compliance-reporting smss-reports
+sector-reports smss-reports
