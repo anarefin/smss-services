@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton; platform-compose#02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Outbound calls carry a valid client-credentials JWT, refreshed before expiry.
 - [x] Inbound calls without a valid token, or with a token from another realm, are rejected with problem+json.
