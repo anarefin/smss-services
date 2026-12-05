@@ -13,7 +13,7 @@ import java.util.Map;
  * @param loans loans of one MFI
  * @param provisionRates provision rate per class as a decimal fraction (BR-LSV-007), from the rule engine
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record ProvisionRequest(
         List<LoanExposure> loans,
         RuleValue<Map<LoanClass, BigDecimal>> provisionRates) {

@@ -8,7 +8,7 @@ plugins {
 }
 
 // Semantic version (D-17). A breaking change to contracts/smss-loan-math/public-api.txt needs a new MAJOR.
-version = "0.4.0"
+version = "0.5.0"
 
 // D-32 (c), §24.1: 100 % branch coverage on calculation code, enforced by `check` on every build.
 smssLibrary {

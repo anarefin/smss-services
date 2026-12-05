@@ -12,7 +12,7 @@ import java.util.List;
  * @param loans the portfolio
  * @param thresholds x values to report, for example 1, 30, 60, 90
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record ParRequest(
         LocalDate asOf,
         List<LoanAtRisk> loans,

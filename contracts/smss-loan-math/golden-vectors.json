@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -525,6 +525,610 @@
       "expected": {
         "daysPastDue": 0,
         "oldestUnpaidInstalment": null
+      }
+    },
+    {
+      "id": "TV-CLS-01",
+      "capability": "CLASSIFICATION",
+      "source": "Independent calculation outside the library (Python), hand-checked against §15.5 and BR-LSV-006",
+      "description": "General loans on every band edge (5/6, 30/31, 60/61, 90/91) with the BR-LSV-006 bands supplied as a rule value.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "asOf": "2027-03-31",
+        "bands": [
+          {
+            "class": "CURRENT",
+            "fromDpd": 0,
+            "toDpd": 5
+          },
+          {
+            "class": "ESPECIALLY_MENTIONED",
+            "fromDpd": 6,
+            "toDpd": 30
+          },
+          {
+            "class": "SUBSTANDARD",
+            "fromDpd": 31,
+            "toDpd": 60
+          },
+          {
+            "class": "DOUBTFUL",
+            "fromDpd": 61,
+            "toDpd": 90
+          },
+          {
+            "class": "LOSS",
+            "fromDpd": 91,
+            "toDpd": null
+          }
+        ],
+        "loans": [
+          {
+            "loanId": "G-0",
+            "daysPastDue": 0
+          },
+          {
+            "loanId": "G-5",
+            "daysPastDue": 5
+          },
+          {
+            "loanId": "G-6",
+            "daysPastDue": 6
+          },
+          {
+            "loanId": "G-30",
+            "daysPastDue": 30
+          },
+          {
+            "loanId": "G-31",
+            "daysPastDue": 31
+          },
+          {
+            "loanId": "G-60",
+            "daysPastDue": 60
+          },
+          {
+            "loanId": "G-61",
+            "daysPastDue": 61
+          },
+          {
+            "loanId": "G-90",
+            "daysPastDue": 90
+          },
+          {
+            "loanId": "G-91",
+            "daysPastDue": 91
+          }
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "loanId": "G-0",
+            "loanClass": "CURRENT",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-5",
+            "loanClass": "CURRENT",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-6",
+            "loanClass": "ESPECIALLY_MENTIONED",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-30",
+            "loanClass": "ESPECIALLY_MENTIONED",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-31",
+            "loanClass": "SUBSTANDARD",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-60",
+            "loanClass": "SUBSTANDARD",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-61",
+            "loanClass": "DOUBTFUL",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-90",
+            "loanClass": "DOUBTFUL",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "G-91",
+            "loanClass": "LOSS",
+            "heldForRestructure": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-CLS-02",
+      "capability": "CLASSIFICATION",
+      "source": "Independent calculation outside the library (Python), hand-checked against §15.5 and BR-LSV-008",
+      "description": "Housing loans on the BR-LSV-008 band edges 90/91, 180/181, 360/361. The DPD 0–90 bands are a caller-supplied parameter (OI-03 open); here they carry the OI-03 proposed default (general schedule) only as test data.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "asOf": "2027-03-31",
+        "bands": [
+          {
+            "class": "CURRENT",
+            "fromDpd": 0,
+            "toDpd": 5
+          },
+          {
+            "class": "ESPECIALLY_MENTIONED",
+            "fromDpd": 6,
+            "toDpd": 30
+          },
+          {
+            "class": "SUBSTANDARD",
+            "fromDpd": 31,
+            "toDpd": 60
+          },
+          {
+            "class": "DOUBTFUL",
+            "fromDpd": 61,
+            "toDpd": 90
+          },
+          {
+            "class": "SUBSTANDARD",
+            "fromDpd": 91,
+            "toDpd": 180
+          },
+          {
+            "class": "DOUBTFUL",
+            "fromDpd": 181,
+            "toDpd": 360
+          },
+          {
+            "class": "LOSS",
+            "fromDpd": 361,
+            "toDpd": null
+          }
+        ],
+        "loans": [
+          {
+            "loanId": "H-90",
+            "daysPastDue": 90
+          },
+          {
+            "loanId": "H-91",
+            "daysPastDue": 91
+          },
+          {
+            "loanId": "H-180",
+            "daysPastDue": 180
+          },
+          {
+            "loanId": "H-181",
+            "daysPastDue": 181
+          },
+          {
+            "loanId": "H-360",
+            "daysPastDue": 360
+          },
+          {
+            "loanId": "H-361",
+            "daysPastDue": 361
+          }
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "loanId": "H-90",
+            "loanClass": "DOUBTFUL",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "H-91",
+            "loanClass": "SUBSTANDARD",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "H-180",
+            "loanClass": "SUBSTANDARD",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "H-181",
+            "loanClass": "DOUBTFUL",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "H-360",
+            "loanClass": "DOUBTFUL",
+            "heldForRestructure": false
+          },
+          {
+            "loanId": "H-361",
+            "loanClass": "LOSS",
+            "heldForRestructure": false
+          }
+        ]
+      },
+      "notes": "The library assumes no class for housing DPD 0–90; see TV-CLS-03."
+    },
+    {
+      "id": "TV-CLS-03",
+      "capability": "CLASSIFICATION",
+      "source": "§15.5, BR-LSV-008, OI-03 open",
+      "description": "Housing bands from DPD 91 only, without the caller-supplied 0–90 treatment: rejected with LOAN_MATH_INVALID_PARAMETER even for a loan at DPD 120; the library never assumes a class.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "asOf": "2027-03-31",
+        "bands": [
+          {
+            "class": "SUBSTANDARD",
+            "fromDpd": 91,
+            "toDpd": 180
+          },
+          {
+            "class": "DOUBTFUL",
+            "fromDpd": 181,
+            "toDpd": 360
+          },
+          {
+            "class": "LOSS",
+            "fromDpd": 361,
+            "toDpd": null
+          }
+        ],
+        "loans": [
+          {
+            "loanId": "H-120",
+            "daysPastDue": 120
+          }
+        ]
+      },
+      "expected": {
+        "errorCode": "LOAN_MATH_INVALID_PARAMETER"
+      }
+    },
+    {
+      "id": "TV-CLS-04",
+      "capability": "CLASSIFICATION",
+      "source": "Independent calculation outside the library (Python), hand-checked against §15.5 and FR-LSV-042",
+      "description": "Restructured loans with a held class: the class does not improve below the held class (R-1 stays Doubtful at DPD 0; R-2 equal), but a worse DPD class applies (R-3 Loss at DPD 91).",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "asOf": "2027-03-31",
+        "bands": [
+          {
+            "class": "CURRENT",
+            "fromDpd": 0,
+            "toDpd": 5
+          },
+          {
+            "class": "ESPECIALLY_MENTIONED",
+            "fromDpd": 6,
+            "toDpd": 30
+          },
+          {
+            "class": "SUBSTANDARD",
+            "fromDpd": 31,
+            "toDpd": 60
+          },
+          {
+            "class": "DOUBTFUL",
+            "fromDpd": 61,
+            "toDpd": 90
+          },
+          {
+            "class": "LOSS",
+            "fromDpd": 91,
+            "toDpd": null
+          }
+        ],
+        "loans": [
+          {
+            "loanId": "R-1",
+            "daysPastDue": 0,
+            "restructuredHeldClass": "DOUBTFUL"
+          },
+          {
+            "loanId": "R-2",
+            "daysPastDue": 45,
+            "restructuredHeldClass": "SUBSTANDARD"
+          },
+          {
+            "loanId": "R-3",
+            "daysPastDue": 91,
+            "restructuredHeldClass": "SUBSTANDARD"
+          }
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "loanId": "R-1",
+            "loanClass": "DOUBTFUL",
+            "heldForRestructure": true
+          },
+          {
+            "loanId": "R-2",
+            "loanClass": "SUBSTANDARD",
+            "heldForRestructure": true
+          },
+          {
+            "loanId": "R-3",
+            "loanClass": "LOSS",
+            "heldForRestructure": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-PRV-01",
+      "capability": "PROVISIONING",
+      "source": "Independent calculation outside the library (Python), hand-checked against §15.5 and BR-LSV-007",
+      "description": "One loan per class with the BR-LSV-007 rates (1 %, 5 %, 25 %, 50 %, 100 %) supplied as a rule value; per-loan provision rounded half-up to whole shillings; MFI total = sum of the per-loan provisions.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "rates": {
+          "CURRENT": "0.010000",
+          "ESPECIALLY_MENTIONED": "0.050000",
+          "SUBSTANDARD": "0.250000",
+          "DOUBTFUL": "0.500000",
+          "LOSS": "1.000000"
+        },
+        "loans": [
+          {
+            "loanId": "A",
+            "outstandingPrincipal": "1000000.00",
+            "loanClass": "CURRENT"
+          },
+          {
+            "loanId": "B",
+            "outstandingPrincipal": "184550.00",
+            "loanClass": "ESPECIALLY_MENTIONED"
+          },
+          {
+            "loanId": "C",
+            "outstandingPrincipal": "333333.00",
+            "loanClass": "SUBSTANDARD"
+          },
+          {
+            "loanId": "D",
+            "outstandingPrincipal": "100001.00",
+            "loanClass": "DOUBTFUL"
+          },
+          {
+            "loanId": "E",
+            "outstandingPrincipal": "12345.67",
+            "loanClass": "LOSS"
+          }
+        ]
+      },
+      "expected": {
+        "loans": [
+          {
+            "loanId": "A",
+            "required": "10000.00"
+          },
+          {
+            "loanId": "B",
+            "required": "9228.00"
+          },
+          {
+            "loanId": "C",
+            "required": "83333.00"
+          },
+          {
+            "loanId": "D",
+            "required": "50001.00"
+          },
+          {
+            "loanId": "E",
+            "required": "12346.00"
+          }
+        ],
+        "total": "164908.00"
+      }
+    },
+    {
+      "id": "TV-PRV-02",
+      "capability": "PROVISIONING",
+      "source": "Independent calculation outside the library (Python), hand-checked against §15.5 and BR-LSV-007",
+      "description": "Half-shilling rounding edges: 0.50 rounds up, 0.49 rounds down, a repaid loan provisions 0; the total sums the rounded per-loan amounts.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "rates": {
+          "CURRENT": "0.010000",
+          "ESPECIALLY_MENTIONED": "0.050000",
+          "SUBSTANDARD": "0.250000",
+          "DOUBTFUL": "0.500000",
+          "LOSS": "1.000000"
+        },
+        "loans": [
+          {
+            "loanId": "F",
+            "outstandingPrincipal": "50.00",
+            "loanClass": "CURRENT"
+          },
+          {
+            "loanId": "G",
+            "outstandingPrincipal": "149990.00",
+            "loanClass": "ESPECIALLY_MENTIONED"
+          },
+          {
+            "loanId": "H",
+            "outstandingPrincipal": "49.00",
+            "loanClass": "CURRENT"
+          },
+          {
+            "loanId": "I",
+            "outstandingPrincipal": "0.00",
+            "loanClass": "LOSS"
+          }
+        ]
+      },
+      "expected": {
+        "loans": [
+          {
+            "loanId": "F",
+            "required": "1.00"
+          },
+          {
+            "loanId": "G",
+            "required": "7500.00"
+          },
+          {
+            "loanId": "H",
+            "required": "0.00"
+          },
+          {
+            "loanId": "I",
+            "required": "0.00"
+          }
+        ],
+        "total": "7501.00"
+      }
+    },
+    {
+      "id": "TV-PAR-01",
+      "capability": "PAR",
+      "source": "Independent calculation outside the library (Python), hand-checked against §15.5 (PAR(x))",
+      "description": "PAR 1, 30, 60, 90 on a portfolio with loans on both sides of every threshold: DPD equal to x is not at risk (DPD > x). Ratio is a decimal fraction rounded half-up to 6 decimals.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "asOf": "2027-03-31",
+        "thresholds": [
+          1,
+          30,
+          60,
+          90
+        ],
+        "loans": [
+          {
+            "loanId": "a",
+            "outstandingPrincipal": "100000.00",
+            "daysPastDue": 0
+          },
+          {
+            "loanId": "b",
+            "outstandingPrincipal": "200000.00",
+            "daysPastDue": 1
+          },
+          {
+            "loanId": "c",
+            "outstandingPrincipal": "300000.00",
+            "daysPastDue": 2
+          },
+          {
+            "loanId": "d",
+            "outstandingPrincipal": "400000.00",
+            "daysPastDue": 30
+          },
+          {
+            "loanId": "e",
+            "outstandingPrincipal": "500000.00",
+            "daysPastDue": 31
+          },
+          {
+            "loanId": "f",
+            "outstandingPrincipal": "600000.00",
+            "daysPastDue": 60
+          },
+          {
+            "loanId": "g",
+            "outstandingPrincipal": "700000.00",
+            "daysPastDue": 61
+          },
+          {
+            "loanId": "h",
+            "outstandingPrincipal": "800000.00",
+            "daysPastDue": 90
+          },
+          {
+            "loanId": "i",
+            "outstandingPrincipal": "900000.00",
+            "daysPastDue": 91
+          }
+        ]
+      },
+      "expected": {
+        "totalOutstandingPrincipal": "4500000.00",
+        "points": [
+          {
+            "threshold": 1,
+            "atRiskPrincipal": "4200000.00",
+            "ratio": "0.933333"
+          },
+          {
+            "threshold": 30,
+            "atRiskPrincipal": "3500000.00",
+            "ratio": "0.777778"
+          },
+          {
+            "threshold": 60,
+            "atRiskPrincipal": "2400000.00",
+            "ratio": "0.533333"
+          },
+          {
+            "threshold": 90,
+            "atRiskPrincipal": "900000.00",
+            "ratio": "0.200000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-PAR-02",
+      "capability": "PAR",
+      "source": "§15.5 PAR(x); ticket smss-loan-math#05",
+      "description": "Total outstanding principal of zero: every PAR ratio is 0.000000, not a division error.",
+      "sinceVersion": "0.5.0",
+      "inputs": {
+        "asOf": "2027-03-31",
+        "thresholds": [
+          1,
+          30,
+          60,
+          90
+        ],
+        "loans": [
+          {
+            "loanId": "z",
+            "outstandingPrincipal": "0.00",
+            "daysPastDue": 120
+          }
+        ]
+      },
+      "expected": {
+        "totalOutstandingPrincipal": "0.00",
+        "points": [
+          {
+            "threshold": 1,
+            "atRiskPrincipal": "0.00",
+            "ratio": "0.000000"
+          },
+          {
+            "threshold": 30,
+            "atRiskPrincipal": "0.00",
+            "ratio": "0.000000"
+          },
+          {
+            "threshold": 60,
+            "atRiskPrincipal": "0.00",
+            "ratio": "0.000000"
+          },
+          {
+            "threshold": 90,
+            "atRiskPrincipal": "0.00",
+            "ratio": "0.000000"
+          }
+        ]
       }
     }
   ]
