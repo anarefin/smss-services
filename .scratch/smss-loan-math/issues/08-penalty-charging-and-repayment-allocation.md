@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format; #04 Days past due (DPD) with unpaid tolerance
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Given an allocation order parameter and a payment, then components are filled strictly in that order, oldest instalment first, and any remainder is returned as overpayment (never silently applied).
 - [x] Given a partial payment, then the result shows paid amount per component per instalment and the instalment statuses (paid, partially_paid, overdue).
