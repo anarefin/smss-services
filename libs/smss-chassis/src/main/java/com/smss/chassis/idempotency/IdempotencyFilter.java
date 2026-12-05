@@ -2,6 +2,8 @@ package com.smss.chassis.idempotency;
 
 import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
+import com.smss.chassis.auth.CallerIdentities;
+import com.smss.chassis.auth.CallerIdentity;
 import com.smss.chassis.problem.ApiProblemException;
 import com.smss.chassis.problem.Problem;
 import com.smss.chassis.problem.ProblemCodes;
@@ -29,6 +31,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
 import tools.jackson.databind.ObjectMapper;
@@ -43,8 +46,18 @@ import tools.jackson.databind.ObjectMapper;
  *       hash of method, path, query and body ({@link IdempotencyStore#runOnce});</li>
  *   <li>replay with the same request: the stored response is sent with header
  *       {@value #REPLAYED_HEADER}: {@code true}, the handler does not run;</li>
- *   <li>the same key with another method, path, query or body: 409 problem+json
- *       {@code IDEMPOTENCY_CONFLICT}.</li>
+ *   <li>the same key with another method, path, query or body, or from another principal (the
+ *       verified token's subject, {@link CallerIdentities}; no token counts as its own principal): 409
+ *       problem+json {@code IDEMPOTENCY_CONFLICT}; a stored response is never replayed to another
+ *       principal;</li>
+ *   <li>a body over the configured cap ({@link #DEFAULT_MAX_BODY_BYTES} by default): 413
+ *       problem+json {@code REQUEST_TOO_LARGE}, the handler does not run. A declared Content-Length
+ *       over the cap is refused before reading; otherwise at most cap + 1 bytes are read;</li>
+ *   <li>{@code multipart/*}: the body is not buffered (the container must still parse the parts), so
+ *       it is not part of the request hash; a Content-Length over the multipart cap
+ *       ({@link #DEFAULT_MAX_MULTIPART_BODY_BYTES} by default) is 413 {@code REQUEST_TOO_LARGE}, and
+ *       a multipart body without Content-Length is bounded by the container's multipart limits
+ *       ({@code spring.servlet.multipart.max-request-size}).</li>
  * </ul>
  * Order it after the filter that sets {@link com.smss.chassis.tenant.TenantContext} from the token
  * (smss-chassis#08): keys are scoped per MFI and the store refuses to work without a tenant. Exclude
@@ -57,10 +70,22 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     /** Response header marking a replayed response. */
     public static final String REPLAYED_HEADER = "Idempotent-Replayed";
 
+    /** [Default] cap on a buffered (non-multipart) request body: 1 MiB; configurable. */
+    public static final int DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
+
+    /** [Default] cap on the declared Content-Length of a {@code multipart/*} request: 10 MiB; configurable. */
+    public static final int DEFAULT_MAX_MULTIPART_BODY_BYTES = 10 * 1024 * 1024;
+
+    private static final boolean SECURITY_PRESENT = ClassUtils.isPresent(
+            "org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken",
+            IdempotencyFilter.class.getClassLoader());
+
     private final IdempotencyStore store;
     private final ProblemMessages messages;
     private final ObjectMapper json;
     private final Predicate<HttpServletRequest> applies;
+    private final int maxBodyBytes;
+    private final int maxMultipartBodyBytes;
 
     /** Applies to every POST and PATCH ({@link #isStateChanging}). */
     public IdempotencyFilter(IdempotencyStore store, ProblemMessages messages, ObjectMapper json) {
@@ -70,6 +95,17 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     /** Applies to the requests {@code applies} accepts, for example POST/PATCH except {@code /events}. */
     public IdempotencyFilter(IdempotencyStore store, ProblemMessages messages, ObjectMapper json,
                              Predicate<HttpServletRequest> applies) {
+        this(store, messages, json, applies, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_MULTIPART_BODY_BYTES);
+    }
+
+    /**
+     * As {@link #IdempotencyFilter(IdempotencyStore, ProblemMessages, ObjectMapper, Predicate)} with
+     * configured body caps in bytes (each 1 .. {@code Integer.MAX_VALUE - 8}).
+     */
+    public IdempotencyFilter(IdempotencyStore store, ProblemMessages messages, ObjectMapper json,
+                             Predicate<HttpServletRequest> applies, int maxBodyBytes, int maxMultipartBodyBytes) {
+        this.maxBodyBytes = requireCap("maxBodyBytes", maxBodyBytes);
+        this.maxMultipartBodyBytes = requireCap("maxMultipartBodyBytes", maxMultipartBodyBytes);
         this.store = Objects.requireNonNull(store, "store");
         this.messages = Objects.requireNonNull(messages, "messages");
         this.json = Objects.requireNonNull(json, "json");
@@ -94,13 +130,23 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             writeProblem(request, response, 400, ProblemCodes.IDEMPOTENCY_KEY_REQUIRED);
             return;
         }
-        byte[] body = request.getInputStream().readAllBytes();
-        HttpServletRequest replayable = new CachedBodyRequest(request, body);
+        boolean multipart = isMultipart(request);
+        int cap = multipart ? maxMultipartBodyBytes : maxBodyBytes;
+        if (request.getContentLengthLong() > cap) {
+            writeProblem(request, response, 413, ProblemCodes.REQUEST_TOO_LARGE);
+            return;
+        }
+        byte[] body = multipart ? null : request.getInputStream().readNBytes(cap + 1);
+        if (body != null && body.length > cap) {
+            writeProblem(request, response, 413, ProblemCodes.REQUEST_TOO_LARGE);
+            return;
+        }
+        HttpServletRequest replayable = multipart ? request : new CachedBodyRequest(request, body);
         ContentCachingResponseWrapper captured = new ContentCachingResponseWrapper(response);
         AtomicBoolean ran = new AtomicBoolean();
         StoredResponse result;
         try {
-            result = store.runOnce(key, requestHash(request, body), () -> {
+            result = store.runOnce(key, requestHash(request, principal(), body), () -> {
                 ran.set(true);
                 try {
                     chain.doFilter(replayable, captured);
@@ -146,15 +192,39 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         }
     }
 
-    /** SHA-256 over method, path, query and body: another endpoint or body with the same key conflicts. */
-    private static String requestHash(HttpServletRequest request, byte[] body) {
+    private static int requireCap(String name, int cap) {
+        if (cap < 1 || cap > Integer.MAX_VALUE - 8) {
+            throw new IllegalArgumentException(name + " must be between 1 and " + (Integer.MAX_VALUE - 8) + ": " + cap);
+        }
+        return cap;
+    }
+
+    private static boolean isMultipart(HttpServletRequest request) {
+        String type = request.getContentType();
+        return type != null && type.trim().toLowerCase(Locale.ROOT).startsWith("multipart/");
+    }
+
+    /** The verified token's subject, or "" without one (or without Spring Security on the classpath). */
+    private static String principal() {
+        if (!SECURITY_PRESENT) {
+            return "";
+        }
+        return CallerIdentities.current().map(CallerIdentity::subject).orElse("");
+    }
+
+    /**
+     * SHA-256 over principal, method, path, query and body (a fixed marker for multipart): another
+     * principal, endpoint or body with the same key conflicts.
+     */
+    private static String requestHash(HttpServletRequest request, String principal, byte[] body) {
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             String query = request.getQueryString();
-            String target = request.getMethod().toUpperCase(Locale.ROOT) + " " + request.getRequestURI()
+            String target = "principal " + principal.length() + ":" + principal + "\n"
+                    + request.getMethod().toUpperCase(Locale.ROOT) + " " + request.getRequestURI()
                     + (query == null ? "" : "?" + query) + "\n";
             sha.update(target.getBytes(StandardCharsets.UTF_8));
-            sha.update(body);
+            sha.update(body == null ? "multipart/*".getBytes(StandardCharsets.UTF_8) : body);
             return HexFormat.of().formatHex(sha.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);

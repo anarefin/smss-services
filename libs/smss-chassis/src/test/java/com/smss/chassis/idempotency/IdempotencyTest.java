@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -13,6 +14,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import java.io.ByteArrayInputStream;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import com.smss.chassis.clock.SmssClock;
 import com.smss.chassis.json.SmssJsonModule;
 import com.smss.chassis.problem.ApiProblemException;
@@ -139,6 +154,12 @@ class IdempotencyTest {
         @PatchMapping("/loans/{id}")
         Map<String, Object> update(@PathVariable String id, @RequestBody JsonNode body) {
             return Map.of("loan_no", runs.incrementAndGet(), "id", id);
+        }
+
+        @PostMapping("/documents")
+        ResponseEntity<Map<String, Object>> upload(@RequestParam("file") MultipartFile file) {
+            runs.incrementAndGet();
+            return ResponseEntity.status(201).body(Map.of("size", file.getSize()));
         }
 
         @GetMapping("/loans")
@@ -439,5 +460,163 @@ class IdempotencyTest {
             controller.release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    // ---- security fixes: principal binding, body cap, multipart ----
+
+    private static void signIn(String subject) {
+        Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject(subject).claim("azp", "web-workspace")
+                .claim("mfi_id", MFI_A.toString()).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt, List.of()));
+    }
+
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void CH06_SEC_aKeyReusedByAnotherPrincipalIsAConflictAndNeverReplays() throws Exception {
+        String key = key();
+        signIn("officer-1");
+        mvc.perform(createLoan(MFI_A, key, "100.00")).andExpect(status().isCreated());
+        signIn("officer-2");
+        mvc.perform(createLoan(MFI_A, key, "100.00"))
+                .andExpect(status().isConflict())
+                .andExpect(header().doesNotExist(IdempotencyFilter.REPLAYED_HEADER))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value(ProblemCodes.IDEMPOTENCY_CONFLICT))
+                .andExpect(jsonPath("$.loan_no").doesNotExist());
+        SecurityContextHolder.clearContext();
+        mvc.perform(createLoan(MFI_A, key, "100.00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(ProblemCodes.IDEMPOTENCY_CONFLICT));
+        signIn("officer-1");
+        mvc.perform(createLoan(MFI_A, key, "100.00")).andExpect(status().isCreated())
+                .andExpect(header().string(IdempotencyFilter.REPLAYED_HEADER, "true"));
+        assertEquals(1, controller.runs.get());
+    }
+
+    private MockMvc cappedMvc(int maxBody, int maxMultipart) {
+        return MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new Advice())
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(JSON))
+                .addFilters(new TestTenantFilter(), new IdempotencyFilter(IdempotencyStore.jdbc(ds, CLOCK),
+                        new ProblemMessages(), JSON, IdempotencyFilter::isStateChanging, maxBody, maxMultipart))
+                .build();
+    }
+
+    @Test
+    void CH06_SEC_aBodyOverTheConfiguredCapIsRejectedWith413BeforeTheHandler() throws Exception {
+        MockMvc capped = cappedMvc(20, 1000);
+        capped.perform(createLoan(MFI_A, key(), "1.00")).andExpect(status().isCreated()); // 17 bytes
+        capped.perform(createLoan(MFI_A, key(), "123456789.00"))
+                .andExpect(status().is(413))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value(ProblemCodes.REQUEST_TOO_LARGE))
+                .andExpect(jsonPath("$.status").value(413));
+        assertEquals(1, controller.runs.get());
+    }
+
+    @Test
+    void CH06_SEC_theDefaultCapIsOneMebibyte() throws Exception {
+        assertEquals(1024 * 1024, IdempotencyFilter.DEFAULT_MAX_BODY_BYTES);
+        String big = "{\"amount\":\"1.00\",\"pad\":\"" + "x".repeat(IdempotencyFilter.DEFAULT_MAX_BODY_BYTES) + "\"}";
+        mvc.perform(post("/loans").header("X-Mfi", MFI_A.toString()).header(IdempotencyStore.HEADER, key())
+                        .contentType(MediaType.APPLICATION_JSON).content(big))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value(ProblemCodes.REQUEST_TOO_LARGE));
+        assertEquals(0, controller.runs.get());
+    }
+
+    @Test
+    void CH06_SEC_aBodyWithoutContentLengthIsReadOnlyUpToTheCap() throws Exception {
+        IdempotencyFilter filter = new IdempotencyFilter(IdempotencyStore.jdbc(ds, CLOCK), new ProblemMessages(), JSON,
+                IdempotencyFilter::isStateChanging, 8, 1000);
+        MockHttpServletRequest raw = new MockHttpServletRequest("POST", "/loans");
+        raw.addHeader(IdempotencyStore.HEADER, key());
+        raw.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        byte[] endless = new byte[1 << 20];
+        AtomicInteger read = new AtomicInteger();
+        HttpServletRequest chunked = new HttpServletRequestWrapper(raw) {
+            @Override
+            public int getContentLength() {
+                return -1;
+            }
+
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+
+            @Override
+            public ServletInputStream getInputStream() {
+                ByteArrayInputStream in = new ByteArrayInputStream(endless);
+                return new ServletInputStream() {
+                    @Override
+                    public int read() {
+                        int b = in.read();
+                        if (b >= 0) {
+                            read.incrementAndGet();
+                        }
+                        return b;
+                    }
+
+                    @Override
+                    public boolean isFinished() {
+                        return in.available() == 0;
+                    }
+
+                    @Override
+                    public boolean isReady() {
+                        return true;
+                    }
+
+                    @Override
+                    public void setReadListener(ReadListener listener) {
+                    }
+                };
+            }
+        };
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        TenantContext.runAs(MFI_A, () -> {
+            try {
+                filter.doFilter(chunked, response, (rq, rs) -> {
+                    throw new AssertionError("handler ran");
+                });
+            } catch (IOException | ServletException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertEquals(413, response.getStatus());
+        assertTrue(response.getContentAsString().contains(ProblemCodes.REQUEST_TOO_LARGE));
+        assertTrue(read.get() <= 9, "read " + read.get() + " bytes past a cap of 8");
+    }
+
+    @Test
+    void CH06_SEC_multipartIsBoundedByItsOwnCapAndLeftUnreadForTheHandler() throws Exception {
+        MockMvc capped = cappedMvc(8, 200);
+        String key = key();
+        MockMultipartFile file = new MockMultipartFile("file", "a.pdf", "application/pdf", "PDF-1".getBytes());
+        capped.perform(multipart("/documents").file(file).header("X-Mfi", MFI_A.toString())
+                        .header(IdempotencyStore.HEADER, key))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.size").value(5));
+        capped.perform(multipart("/documents").file(file).header("X-Mfi", MFI_A.toString())
+                        .header(IdempotencyStore.HEADER, key))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(IdempotencyFilter.REPLAYED_HEADER, "true"));
+        assertEquals(1, controller.runs.get());
+
+        MockMultipartFile big = new MockMultipartFile("file", "b.pdf", "application/pdf", new byte[500]);
+        capped.perform(multipart("/documents").file(big).header("X-Mfi", MFI_A.toString())
+                        .header(IdempotencyStore.HEADER, key())
+                        .with(r -> {
+                            r.setContent(new byte[600]); // the declared Content-Length
+                            return r;
+                        }))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value(ProblemCodes.REQUEST_TOO_LARGE));
+        assertEquals(1, controller.runs.get());
     }
 }

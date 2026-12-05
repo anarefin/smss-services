@@ -62,7 +62,7 @@ class ExceptionStatusHandlerTest {
         exceptions = ExceptionPublisher.outbox(ds, OutboxPublisher.jdbc(ds, CONSUMER, clock, JSON, () -> null),
                 CONSUMER, clock);
         inbox = InboxGuard.jdbc(ds, tm, clock);
-        statuses = new ExceptionStatusHandler(ds);
+        statuses = new ExceptionStatusHandler(ds, clock);
     }
 
     private static UUID raise(UUID mfiId) {
@@ -72,8 +72,12 @@ class ExceptionStatusHandlerTest {
     }
 
     private static EventEnvelope statusChanged(UUID mfiId, UUID exceptionId, String status, Instant at) {
+        return statusChanged("exceptions-recon", mfiId, exceptionId, status, at);
+    }
+
+    private static EventEnvelope statusChanged(String source, UUID mfiId, UUID exceptionId, String status, Instant at) {
         return new EventEnvelope(UUID.randomUUID(), ExceptionStatusHandler.STATUS_CHANGED, 1, mfiId,
-                "exceptions-recon", exceptionId.toString(), 1, at, null, null,
+                source, exceptionId.toString(), 1, at, null, null,
                 JSON.valueToTree(Map.of(ExceptionStatusHandler.EXCEPTION_ID_FIELD, exceptionId.toString(),
                         ExceptionStatusHandler.STATUS_FIELD, status, "severity", "financial", "blocks_close", true)));
     }
@@ -141,5 +145,54 @@ class ExceptionStatusHandlerTest {
             assertThrows(IllegalArgumentException.class,
                     () -> TenantContext.runAs(MFI_A, () -> tx.executeWithoutResult(s -> statuses.handle(e, c -> { }))));
         }
+    }
+
+    // ---- security fixes: only the configured producer, no far-future occurred_at ----
+
+    private static void handleAs(ExceptionStatusHandler handler, EventEnvelope e) {
+        TenantContext.runAs(e.mfiId(), () -> tx.executeWithoutResult(s -> handler.handle(e, c -> {
+            throw new AssertionError("callback ran for a rejected event");
+        })));
+    }
+
+    @Test
+    void D04_SEC_statusChangedFromAnotherSourceIsRejected() {
+        UUID id = raise(MFI_A);
+        assertEquals("exceptions-recon", ExceptionStatusHandler.DEFAULT_PRODUCER);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> handleAs(statuses, statusChanged("loan-servicing", MFI_A, id, "CLOSED", NOW)));
+        assertTrue(e.getMessage().contains("loan-servicing"), e.getMessage());
+        assertEquals(null, storedStatus(MFI_A, id));
+    }
+
+    @Test
+    void D04_SEC_theProducerIsConfigurable() {
+        UUID id = raise(MFI_A);
+        ExceptionStatusHandler custom = new ExceptionStatusHandler(ds, SmssClock.fixed(NOW, SmssClock.EAT),
+                "exceptions-recon-v2", ExceptionStatusHandler.DEFAULT_MAX_FUTURE_SKEW);
+        assertThrows(IllegalArgumentException.class,
+                () -> handleAs(custom, statusChanged(MFI_A, id, "CLOSED", NOW)));
+        assertTrue(TenantContext.<Boolean>callAs(MFI_A, () -> tx.execute(s -> custom.handle(
+                statusChanged("exceptions-recon-v2", MFI_A, id, "CLOSED", NOW), c -> { }))));
+        assertEquals("CLOSED", storedStatus(MFI_A, id));
+    }
+
+    @Test
+    void D04_SEC_anOccurredAtTooFarInTheFutureIsRejected() {
+        UUID id = raise(MFI_A);
+        assertEquals(Duration.ofMinutes(5), ExceptionStatusHandler.DEFAULT_MAX_FUTURE_SKEW);
+        assertThrows(IllegalArgumentException.class,
+                () -> handleAs(statuses, statusChanged(MFI_A, id, "CLOSED", NOW.plus(Duration.ofDays(3650)))));
+        assertThrows(IllegalArgumentException.class,
+                () -> handleAs(statuses, statusChanged(MFI_A, id, "CLOSED", NOW.plus(Duration.ofMinutes(5)).plusSeconds(1))));
+        assertEquals(null, storedStatus(MFI_A, id));
+        assertTrue(TenantContext.<Boolean>callAs(MFI_A, () -> tx.execute(s -> statuses.handle(
+                statusChanged(MFI_A, id, "IN_PROGRESS", NOW.plus(Duration.ofMinutes(5))), c -> { }))));
+        assertEquals("IN_PROGRESS", storedStatus(MFI_A, id));
+
+        ExceptionStatusHandler strict = new ExceptionStatusHandler(ds, SmssClock.fixed(NOW, SmssClock.EAT),
+                ExceptionStatusHandler.DEFAULT_PRODUCER, Duration.ofSeconds(10));
+        assertThrows(IllegalArgumentException.class,
+                () -> handleAs(strict, statusChanged(MFI_A, id, "CLOSED", NOW.plusSeconds(11))));
     }
 }

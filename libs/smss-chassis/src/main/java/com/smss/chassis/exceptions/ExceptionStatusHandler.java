@@ -2,8 +2,11 @@ package com.smss.chassis.exceptions;
 
 import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
+import com.smss.chassis.clock.SmssClock;
 import com.smss.chassis.event.EventEnvelope;
 import com.smss.chassis.tenant.TenantContext;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -25,6 +28,11 @@ import tools.jackson.databind.JsonNode;
  * <p>exceptions-recon has not published the event's schema yet (contracts/CHANGE-REQUESTS.md #4);
  * the helper reads only {@value #EXCEPTION_ID_FIELD} (the id exception.Raised gave the exception) and
  * {@value #STATUS_FIELD} and hands the whole payload to the callback.
+ *
+ * <p>Only events whose envelope {@code source} is the configured producer ({@value #DEFAULT_PRODUCER}
+ * by default) are accepted, and only when {@code occurred_at} is at most the configured skew
+ * ({@link #DEFAULT_MAX_FUTURE_SKEW} by default) ahead of the service clock; anything else throws
+ * {@link IllegalArgumentException}, so a forged or far-future event cannot pin the stored status.
  */
 @Api(stability = Stability.INCUBATING, since = "0.3.0", ticket = "smss-chassis#10")
 public final class ExceptionStatusHandler {
@@ -44,11 +52,51 @@ public final class ExceptionStatusHandler {
     private static final String UPDATE = "UPDATE " + ExceptionTables.RAISED_EXCEPTION
             + " SET status = ?, status_at = ? WHERE exception_id = ? AND (status_at IS NULL OR status_at <= ?)";
 
-    private final JdbcTemplate jdbc;
+    /** The only accepted envelope {@code source} by default (D-04). */
+    public static final String DEFAULT_PRODUCER = "exceptions-recon";
 
-    /** @param dataSource the service's tenant-scoped {@code DataSource} (the inbox's) */
+    /** [Default] how far {@code occurred_at} may be ahead of the service clock; configurable. */
+    public static final Duration DEFAULT_MAX_FUTURE_SKEW = Duration.ofMinutes(5);
+
+    private final JdbcTemplate jdbc;
+    private final SmssClock clock;
+    private final String producer;
+    private final Duration maxFutureSkew;
+
+    /**
+     * A handler on the real clock with the defaults.
+     *
+     * @param dataSource the service's tenant-scoped {@code DataSource} (the inbox's)
+     * @deprecated uses {@link SmssClock#system()}, which ignores simulated time (SIM-007); pass the
+     *             service's clock with {@link #ExceptionStatusHandler(DataSource, SmssClock)}
+     */
+    @Deprecated
     public ExceptionStatusHandler(DataSource dataSource) {
+        this(dataSource, SmssClock.system());
+    }
+
+    /** A handler accepting {@value #DEFAULT_PRODUCER} with {@link #DEFAULT_MAX_FUTURE_SKEW}. */
+    public ExceptionStatusHandler(DataSource dataSource, SmssClock clock) {
+        this(dataSource, clock, DEFAULT_PRODUCER, DEFAULT_MAX_FUTURE_SKEW);
+    }
+
+    /**
+     * @param dataSource    the service's tenant-scoped {@code DataSource} (the inbox's)
+     * @param clock         the service clock {@code occurred_at} is checked against (SIM-007)
+     * @param producer      the only accepted envelope {@code source}
+     * @param maxFutureSkew how far {@code occurred_at} may be ahead of {@code clock} (zero or positive)
+     */
+    public ExceptionStatusHandler(DataSource dataSource, SmssClock clock, String producer, Duration maxFutureSkew) {
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "dataSource"));
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.producer = Objects.requireNonNull(producer, "producer");
+        if (producer.isBlank()) {
+            throw new IllegalArgumentException("producer must not be blank");
+        }
+        this.maxFutureSkew = Objects.requireNonNull(maxFutureSkew, "maxFutureSkew");
+        if (maxFutureSkew.isNegative()) {
+            throw new IllegalArgumentException("maxFutureSkew must not be negative: " + maxFutureSkew);
+        }
     }
 
     /**
@@ -56,8 +104,10 @@ public final class ExceptionStatusHandler {
      * raised for the current MFI.
      *
      * @return {@code true} if it was this service's exception, {@code false} if the event was ignored
-     * @throws IllegalArgumentException when the event is not exceptions.StatusChanged or its payload
-     *                                  lacks a UUID {@value #EXCEPTION_ID_FIELD} or a {@value #STATUS_FIELD}
+     * @throws IllegalArgumentException when the event is not exceptions.StatusChanged, its source is not
+     *                                  the configured producer, its occurred_at is further ahead of the
+     *                                  clock than the configured skew, or its payload lacks a UUID
+     *                                  {@value #EXCEPTION_ID_FIELD} or a {@value #STATUS_FIELD}
      * @throws com.smss.chassis.tenant.MissingTenantException without a tenant
      */
     public boolean handle(EventEnvelope envelope, Consumer<ExceptionStatusChange> onChange) {
@@ -65,6 +115,15 @@ public final class ExceptionStatusHandler {
         Objects.requireNonNull(onChange, "onChange");
         if (!STATUS_CHANGED.equals(envelope.eventType())) {
             throw new IllegalArgumentException("not " + STATUS_CHANGED + ": " + envelope.eventType());
+        }
+        if (!producer.equals(envelope.source())) {
+            throw new IllegalArgumentException(STATUS_CHANGED + " accepted only from " + producer + ", not from "
+                    + envelope.source());
+        }
+        Instant latest = clock.now().plus(maxFutureSkew);
+        if (envelope.occurredAt().isAfter(latest)) {
+            throw new IllegalArgumentException(STATUS_CHANGED + " occurred_at " + envelope.occurredAt()
+                    + " is more than " + maxFutureSkew + " ahead of the clock");
         }
         if (!(envelope.payload() instanceof JsonNode payload)) {
             throw new IllegalArgumentException("payload must be a JSON tree (consumer side)");
