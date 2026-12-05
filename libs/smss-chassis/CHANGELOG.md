@@ -9,7 +9,14 @@ change unless the MAJOR version went up.
 Each service pins its own version in `services/<name>/gradle/smss.versions.toml` and upgrades on
 its own schedule. Read the upgrade notes of every version between yours and the target.
 
-## [Unreleased]
+## [Unreleased] (next MINOR, 0.3.0)
+
+### Added (smss-chassis#07, §17.1, §21.4 as amended by D-28 / D-32)
+- `MoneyConverter`: auto-applied JPA `AttributeConverter`, Money <-> NUMERIC(18,2), exact on read
+  (a stored value with more than two decimals or 16 integer digits is refused, never rounded).
+- `Money.divide(BigDecimal, RoundingMode)`; `Money.PRECISION` (18).
+- Every Money factory and operation refuses a value beyond NUMERIC(18,2) (more than 16 integer
+  digits) with `ArithmeticException`, so nothing is truncated on the way to the database.
 
 ### Added (smss-chassis#04, §17.1 outbox, §18.3 envelope, D-30)
 - `OutboxPublisher` is implemented (was UNIMPLEMENTED, now STABLE): `OutboxPublisher.jdbc(dataSource,
@@ -30,7 +37,22 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 - Test fixtures: `OutboxTestSupport.envelopes(dataSource, aggregateId)` and
   `schemaErrors(schemaId, json)` for producer contract tests against published JSON Schemas.
 
+### Changed
+- `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
+  `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.
+  Exponents ("1e9"), "+", whitespace, grouping, ".5"/"5." and non-ASCII digits throw
+  `NumberFormatException` (JSON: the existing invalid-money error); more than two decimals or 16
+  integer digits throw `ArithmeticException`. Blocks BigDecimal exponent amplification (security review).
+- `Money.of(BigDecimal[, RoundingMode])`, `multiply` (factor) and `divide` (divisor) refuse, before any
+  scaling, an operand with more than 16 integer digits or more than 32 decimals (`ArithmeticException`;
+  e.g. `1E-999999999`, `1E+999999999`). Overflow messages report precision and scale, never the digits.
+
 ### Upgrade notes
+- Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
+  `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
+  (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
+  The chassis takes `jakarta.persistence` from the service's classpath (data-jpa).
+- Callers that fed `Money.parse` exponent or "+"-signed text must send a plain decimal instead.
 - Add `OutboxTables.migrationSql("<schema>")` to a Flyway migration; drop any own outbox table.
 - Replace `OutboxPublisher.unimplemented()` with `OutboxPublisher.jdbc(dataSource, "<package>",
   clock, objectMapper, correlationIdSupplier)` on the same tenant-scoped `DataSource` your

@@ -1,7 +1,17 @@
-# APISIX (traditional mode, etcd config store). Routes: apisix/routes.sh (loaded by the apisix-routes one-shot).
+# APISIX (traditional mode, etcd config store). Routes and the TLS certificate are loaded by the
+# apisix-routes one-shot (apisix/routes.sh). TLS terminates here (D-14); JWTs are validated here
+# (openid-connect, Keycloak realm smss) and again by every service (Spring Security).
 apisix:
   node_listen: 9080
   enable_ipv6: false
+  ssl:
+    enable: true
+    listen:
+      - port: 9443
+  extra_lua_path: "/usr/local/apisix/smss/?.lua"   # custom plugin: apisix/plugins/smss-rate-limit.lua
+  status:
+    ip: 0.0.0.0
+    port: 7085          # /status/ready, used by the Compose health check (not published)
 deployment:
   role: traditional
   role_traditional:
@@ -21,8 +31,21 @@ deployment:
     timeout: 30
 nginx_config:
   worker_processes: 1      # dev footprint
+  http:
+    custom_lua_shared_dict:
+      smss-rate-limit: 10m
+plugins:                   # explicit list (replaces the default set)
+  - request-id
+  - redirect
+  - openid-connect
+  - smss-rate-limit
+  - limit-count
+  - proxy-rewrite
+  - prometheus
 plugin_attr:
   prometheus:
     export_addr:
       ip: 0.0.0.0
       port: 9091
+  redirect:
+    https_port: 9443

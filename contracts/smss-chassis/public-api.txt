@@ -193,6 +193,7 @@ com.smss.chassis.money.Money :: public boolean com.smss.chassis.money.Money.equa
 com.smss.chassis.money.Money :: public boolean com.smss.chassis.money.Money.isNegative()
 com.smss.chassis.money.Money :: public boolean com.smss.chassis.money.Money.isPositive()
 com.smss.chassis.money.Money :: public boolean com.smss.chassis.money.Money.isZero()
+com.smss.chassis.money.Money :: public com.smss.chassis.money.Money com.smss.chassis.money.Money.divide(java.math.BigDecimal,java.math.RoundingMode)
 com.smss.chassis.money.Money :: public com.smss.chassis.money.Money com.smss.chassis.money.Money.minus(com.smss.chassis.money.Money)
 com.smss.chassis.money.Money :: public com.smss.chassis.money.Money com.smss.chassis.money.Money.multiply(java.math.BigDecimal,java.math.RoundingMode)
 com.smss.chassis.money.Money :: public com.smss.chassis.money.Money com.smss.chassis.money.Money.negate()
@@ -205,9 +206,15 @@ com.smss.chassis.money.Money :: public static com.smss.chassis.money.Money com.s
 com.smss.chassis.money.Money :: public static com.smss.chassis.money.Money com.smss.chassis.money.Money.of(java.math.BigDecimal,java.math.RoundingMode)
 com.smss.chassis.money.Money :: public static com.smss.chassis.money.Money com.smss.chassis.money.Money.parse(java.lang.String)
 com.smss.chassis.money.Money :: public static com.smss.chassis.money.Money com.smss.chassis.money.Money.zero()
+com.smss.chassis.money.Money :: public static final int com.smss.chassis.money.Money.PRECISION
 com.smss.chassis.money.Money :: public static final int com.smss.chassis.money.Money.SCALE
 com.smss.chassis.money.Money :: public static final java.lang.String com.smss.chassis.money.Money.CURRENCY
 com.smss.chassis.money.Money :: type class
+com.smss.chassis.money.MoneyConverter :: implements jakarta.persistence.AttributeConverter
+com.smss.chassis.money.MoneyConverter :: public com.smss.chassis.money.Money com.smss.chassis.money.MoneyConverter.convertToEntityAttribute(java.math.BigDecimal)
+com.smss.chassis.money.MoneyConverter :: public com.smss.chassis.money.MoneyConverter()
+com.smss.chassis.money.MoneyConverter :: public java.math.BigDecimal com.smss.chassis.money.MoneyConverter.convertToDatabaseColumn(com.smss.chassis.money.Money)
+com.smss.chassis.money.MoneyConverter :: type class
 com.smss.chassis.outbox.OutboxMessage :: public com.smss.chassis.outbox.OutboxMessage(java.lang.String,int,java.lang.String,java.lang.String,java.time.LocalDate,java.lang.Object)
 com.smss.chassis.outbox.OutboxMessage :: public com.smss.chassis.outbox.OutboxMessage(java.lang.String,int,java.lang.String,java.lang.String,long,java.time.LocalDate,java.lang.Object)
 com.smss.chassis.outbox.OutboxMessage :: public final boolean com.smss.chassis.outbox.OutboxMessage.equals(java.lang.Object)

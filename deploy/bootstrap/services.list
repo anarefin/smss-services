@@ -1,0 +1,21 @@
+# One line per backend service (Compose service name = Keycloak client id = APISIX /api/<service>/ prefix).
+# The PostgreSQL role and schema name is the same with '-' replaced by '_' (D-29).
+# Adding a service: add it here, add its Compose entry from deploy/templates/service.compose.yml.
+aml
+audit
+cdc-relay
+collections
+compliance-reporting
+customer-origination
+documents
+exceptions-recon
+finance
+institution-iam
+integration-hub
+loan-servicing
+migration-service
+notifications
+payment-tracker
+provider-sim
+rule-engine
+sector-reports
