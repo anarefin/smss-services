@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Schedule generation (reducing balance: annuity, equal principal, actual/365, financed fees)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Daily accrual = outstanding principal × R ÷ 365, held at 6 decimal places per loan.
 - [x] Posted accrual amounts are rounded half-up to whole shillings; the unposted residue is carried forward, not lost.
