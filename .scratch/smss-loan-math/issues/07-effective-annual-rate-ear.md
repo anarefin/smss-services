@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Schedule generation (reducing balance: annuity, equal principal, actual/365, financed fees)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Solve P_net = Σ CF_k ÷ (1 + i)^t_k for the periodic internal rate i; EAR = (1 + i)^m − 1; nominal annual equivalent = i × m.
 - [x] Every mandatory fee and premium is included whether deducted at payout (reduces P_net) or paid with instalments (adds to CF_k).
