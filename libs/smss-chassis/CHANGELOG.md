@@ -24,6 +24,9 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   Exponents ("1e9"), "+", whitespace, grouping, ".5"/"5." and non-ASCII digits throw
   `NumberFormatException` (JSON: the existing invalid-money error); more than two decimals or 16
   integer digits throw `ArithmeticException`. Blocks BigDecimal exponent amplification (security review).
+- `Money.of(BigDecimal[, RoundingMode])`, `multiply` (factor) and `divide` (divisor) refuse, before any
+  scaling, an operand with more than 16 integer digits or more than 32 decimals (`ArithmeticException`;
+  e.g. `1E-999999999`, `1E+999999999`). Overflow messages report precision and scale, never the digits.
 
 ### Upgrade notes
 - Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute

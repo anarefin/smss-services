@@ -35,26 +35,53 @@ public final class Money implements Comparable<Money> {
     /** Plain decimal, ASCII digits only, no exponent, no grouping, no sign other than a leading minus. */
     private static final Pattern PLAIN_DECIMAL = Pattern.compile("-?([0-9]+)(?:\\.([0-9]+))?");
 
+    /**
+     * Largest scale accepted on an input amount, factor or divisor. With at most 16 integer digits this
+     * bounds every operand to a scale in [-15, 32], so no hostile operand such as 1E-999999999 is ever
+     * rescaled or multiplied.
+     */
+    private static final int MAX_OPERAND_SCALE = 32;
+
     private static final Money ZERO = new Money(BigDecimal.ZERO.setScale(SCALE));
 
     private final BigDecimal amount;
 
     private Money(BigDecimal amount) {
         if (amount.precision() > PRECISION) {
-            throw new ArithmeticException("Money overflow: " + amount.toPlainString() + " does not fit NUMERIC(18,2)");
+            throw new ArithmeticException("Money overflow: precision " + amount.precision() + ", scale "
+                    + amount.scale() + " does not fit NUMERIC(18,2)");
         }
         this.amount = amount;
     }
 
-    /** Exact conversion; throws {@link ArithmeticException} if {@code amount} has more than two decimals. */
-    public static Money of(BigDecimal amount) {
-        Objects.requireNonNull(amount, "amount");
-        return new Money(amount.setScale(SCALE, RoundingMode.UNNECESSARY));
+    /**
+     * Refuses, before any scaling, an operand with more than 16 integer digits or more than
+     * {@value #MAX_OPERAND_SCALE} decimals. Only precision and scale are read, never the digits.
+     */
+    private static BigDecimal bounded(BigDecimal operand, String name) {
+        Objects.requireNonNull(operand, name);
+        if (operand.scale() > MAX_OPERAND_SCALE || operand.precision() - operand.scale() > INTEGER_DIGITS) {
+            throw new ArithmeticException("Money operand " + name + " out of range: precision " + operand.precision()
+                    + ", scale " + operand.scale() + " (at most " + INTEGER_DIGITS + " integer digits and "
+                    + MAX_OPERAND_SCALE + " decimals)");
+        }
+        return operand;
     }
 
-    /** Conversion that rounds to two decimals with the given mode. */
+    /**
+     * Exact conversion; throws {@link ArithmeticException} if {@code amount} has more than two decimals or
+     * more than 16 integer digits.
+     */
+    public static Money of(BigDecimal amount) {
+        return new Money(bounded(amount, "amount").setScale(SCALE, RoundingMode.UNNECESSARY));
+    }
+
+    /**
+     * Conversion that rounds to two decimals with the given mode. {@code amount} must have at most 16
+     * integer digits and {@value #MAX_OPERAND_SCALE} decimals ({@link ArithmeticException} otherwise).
+     */
     public static Money of(BigDecimal amount, RoundingMode rounding) {
-        Objects.requireNonNull(amount, "amount");
+        bounded(amount, "amount");
         Objects.requireNonNull(rounding, "rounding");
         return new Money(amount.setScale(SCALE, rounding));
     }
@@ -103,16 +130,16 @@ public final class Money implements Comparable<Money> {
         return new Money(amount.negate());
     }
 
-    /** Multiplies by a factor (rate, quantity) and rounds the product to two decimals with {@code rounding}. */
+    /** Multiplies by a factor (rate, quantity) and rounds the product to two decimals with {@code rounding}; the factor is bounded like {@link #of(BigDecimal, RoundingMode)}. */
     public Money multiply(BigDecimal factor, RoundingMode rounding) {
-        Objects.requireNonNull(factor, "factor");
+        bounded(factor, "factor");
         Objects.requireNonNull(rounding, "rounding");
         return new Money(amount.multiply(factor).setScale(SCALE, rounding));
     }
 
-    /** Divides by {@code divisor} (instalments, shares) and rounds the quotient to two decimals with {@code rounding}. */
+    /** Divides by {@code divisor} (instalments, shares) and rounds the quotient to two decimals with {@code rounding}; the divisor is bounded like {@link #of(BigDecimal, RoundingMode)}. */
     public Money divide(BigDecimal divisor, RoundingMode rounding) {
-        Objects.requireNonNull(divisor, "divisor");
+        bounded(divisor, "divisor");
         Objects.requireNonNull(rounding, "rounding");
         return new Money(amount.divide(divisor, SCALE, rounding));
     }

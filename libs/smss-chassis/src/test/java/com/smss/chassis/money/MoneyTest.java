@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.smss.chassis.json.SmssJsonModule;
@@ -13,6 +14,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -96,6 +98,41 @@ class MoneyTest {
         assertThrows(ArithmeticException.class, () -> Money.of(new BigDecimal("1.001")));
         assertEquals(Money.parse("1.00"), Money.of(new BigDecimal("1.000")));
         assertEquals(Money.parse("1.01"), Money.of(new BigDecimal("1.001"), RoundingMode.CEILING));
+    }
+
+    // Security review: operands with a huge scale or precision are refused before any scaling.
+    @Test
+    void CH07_unboundedOperandsAreRefusedBeforeScaling() {
+        Money ten = Money.parse("10.00");
+        List<BigDecimal> hostile = List.of(new BigDecimal("1E-999999999"), new BigDecimal("1E+999999999"),
+                new BigDecimal("-1E-999999999"), new BigDecimal("1E-33"), new BigDecimal("10000000000000000"));
+        for (BigDecimal b : hostile) {
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+                ArithmeticException e = assertThrows(ArithmeticException.class, () -> Money.of(b, RoundingMode.HALF_UP));
+                assertTrue(e.getMessage().length() < 200, e.getMessage());
+                assertTrue(e.getMessage().contains("precision " + b.precision() + ", scale " + b.scale()), e.getMessage());
+                assertThrows(ArithmeticException.class, () -> Money.of(b));
+                assertThrows(ArithmeticException.class, () -> ten.multiply(b, RoundingMode.HALF_UP));
+                assertThrows(ArithmeticException.class, () -> ten.divide(b, RoundingMode.HALF_UP));
+            }, b.precision() + "/" + b.scale());
+        }
+        // Inside the window: 32 decimals and 16 integer digits are accepted.
+        BigDecimal fine = new BigDecimal("0." + "0".repeat(31) + "1");
+        assertEquals(Money.parse("0.00"), Money.of(fine, RoundingMode.HALF_UP));
+        assertEquals(Money.parse("0.00"), ten.multiply(fine, RoundingMode.HALF_UP));
+        assertEquals(Money.parse("0.01"), Money.of(fine, RoundingMode.UP));
+        assertEquals(Money.parse("9999999999999999.00"), Money.of(new BigDecimal("9999999999999999")));
+        assertEquals(Money.parse("1000000000000000.00"), Money.of(new BigDecimal("1E+15")));
+        assertEquals(Money.parse("1.00"), Money.parse("1000000000000000").divide(new BigDecimal("1E+15"), RoundingMode.UNNECESSARY));
+    }
+
+    @Test
+    void CH07_overflowMessageReportsPrecisionAndScaleNotTheValue() {
+        ArithmeticException e = assertThrows(ArithmeticException.class,
+                () -> Money.parse(MAX).multiply(new BigDecimal("9999999999999999"), RoundingMode.HALF_UP));
+        String product = new BigDecimal(MAX).multiply(new BigDecimal("9999999999999999")).toPlainString();
+        assertFalse(e.getMessage().contains(product), e.getMessage());
+        assertTrue(e.getMessage().contains("precision 34, scale 2"), e.getMessage());
     }
 
     // AC 3 (value side): anything that does not fit NUMERIC(18,2) is rejected, never truncated.
