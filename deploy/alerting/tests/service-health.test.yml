@@ -29,17 +29,17 @@ tests:
     input_series:
       - series: 'up{job="smss-services", instance="aml:8080"}'
         values: '1x20'
-      - series: 'probe_success{job="smss-readiness", service="aml", instance="aml:8080"}'
+      - series: 'probe_success{job="smss-alerting-readiness", probe="readiness", service="aml", instance="aml:8080"}'
         values: '1 0x20'
       - series: 'up{job="smss-services", instance="finance:8080"}'
         values: '0x20'
-      - series: 'probe_success{job="smss-readiness", service="finance", instance="finance:8080"}'
+      - series: 'probe_success{job="smss-alerting-readiness", probe="readiness", service="finance", instance="finance:8080"}'
         values: '0x20'
     alert_rule_test:
       - eval_time: 3m
         alertname: ReadinessFailing
         exp_alerts:
-          - exp_labels: {severity: P1, incident: ReadinessFailing/aml, service: aml, job: smss-readiness, instance: "aml:8080"}
+          - exp_labels: {severity: P1, incident: ReadinessFailing/aml, service: aml, job: smss-alerting-readiness, probe: readiness, instance: "aml:8080"}
             exp_annotations:
               summary: "Service aml is running but not ready"
               description: "/actuator/health/readiness on aml:8080 has failed for 2 minutes; APISIX traffic to it fails."
@@ -93,3 +93,18 @@ tests:
             exp_annotations:
               summary: "P1 ServiceDown/aml not acknowledged within 15m: escalating"
               description: "The P1 incident ServiceDown/aml has been firing for 15m without acknowledgement (NFR-OPS-002). Paging the escalation tier."
+
+  # the same alert on platform-compose#04's labelling (job smss-metrics, instance = service name, service label)
+  - name: NFR_OPS_002_service_down_with_obs_stack_labels
+    interval: 15s
+    input_series:
+      - series: 'up{job="smss-metrics", instance="finance", service="finance"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: ServiceDown/finance, service: finance, job: smss-metrics, instance: finance}
+            exp_annotations:
+              summary: "Service finance is down"
+              description: "Prometheus cannot scrape finance (job smss-metrics) for 1 minute. Page on-call (P1, 24x7, acknowledge within 15m)."

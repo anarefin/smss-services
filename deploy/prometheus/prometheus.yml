@@ -3,7 +3,7 @@ global:
   scrape_interval: 30s
 # Alerting (platform-compose#05): rules rendered from deploy/alerting/rules by the alerting-config one-shot,
 # probe/exporter scrape jobs in deploy/alerting/prometheus/scrape-*.yml, notifications to Alertmanager.
-rule_files: [rules/*.yml]
+rule_files: [alerting-rules/*.yml]
 scrape_config_files: [alerting/scrape-*.yml]
 alerting:
   alertmanagers:

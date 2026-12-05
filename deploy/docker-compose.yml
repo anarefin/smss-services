@@ -81,6 +81,7 @@ services:
     volumes:
       - ./bootstrap/credentials-init.sh:/smss/credentials-init.sh:ro
       - ./bootstrap/services.list:/smss/services.list:ro
+      - ./alerting/oncall/principals.list:/smss/oncall-principals.list:ro
       - bootstrap-creds:/creds
     network_mode: none
 
@@ -410,10 +411,10 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./alerting/prometheus:/etc/prometheus/alerting:ro    # platform-compose#05 scrape configs
-      - alerting-rules:/etc/prometheus/rules:ro              # rendered alert rules + probe targets
+      - alerting-rules:/etc/prometheus/alerting-rules:ro     # rendered alert rules + probe targets
       - prometheus-data:/prometheus
     ports: ["127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"]
-    networks: [smss-internal, smss-edge]
+    networks: [smss-internal, smss-edge, smss-monitoring]   # smss-monitoring: alerting path to Alertmanager (#05)
     depends_on:
       alerting-config: { condition: service_completed_successfully }
 
@@ -454,8 +455,15 @@ services:
     volumes:
       - ./alerting/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
-    ports: ["127.0.0.1:${ALERTMANAGER_HOST_PORT:-9093}:9093"]
-    networks: [smss-internal, smss-edge]
+      - type: volume                  # only its own webhook token, not the rest of bootstrap-creds
+        source: bootstrap-creds
+        target: /run/smss-creds/oncall-webhook
+        read_only: true
+        volume: { subpath: oncall-webhook }
+    # Unauthenticated API: only on the monitoring-only network (Prometheus + pager), no host port.
+    networks: [smss-monitoring]
+    depends_on:
+      credentials-init: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/ready"]
       interval: 10s
@@ -475,18 +483,33 @@ services:
       DATA_DIR: /data
       P1_ACK_TARGET: ${SMSS_ALERT_P1_ACK_TARGET:-15m}
       ACK_SILENCE_HOURS: ${SMSS_ALERT_ACK_SILENCE_HOURS:-4}
+      TOKENS_DIRS: /run/smss-creds/oncall:/run/smss-creds/oncall-webhook
     volumes:
       - ./alerting/oncall:/app:ro
       - oncall-data:/data
+      - type: volume                  # on-call principals' bearer tokens (credentials-init)
+        source: bootstrap-creds
+        target: /run/smss-creds/oncall
+        read_only: true
+        volume: { subpath: oncall }
+      - type: volume
+        source: bootstrap-creds
+        target: /run/smss-creds/oncall-webhook
+        read_only: true
+        volume: { subpath: oncall-webhook }
+    # Bearer-token API (401 without a token). smss-monitoring reaches Alertmanager; smss-oncall-edge exists only
+    # to publish the ack port on 127.0.0.1 and has no other member.
     ports: ["127.0.0.1:${ONCALL_PAGER_HOST_PORT:-9095}:8080"]
-    networks: [smss-internal, smss-edge]
+    networks: [smss-monitoring, smss-oncall-edge]
+    depends_on:
+      credentials-init: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  blackbox-exporter:   # readiness probes (inside) and availability probes through APISIX (NFR-AVL-001)
+  alerting-blackbox:   # readiness probes (inside) and availability probes through APISIX (NFR-AVL-001)
     <<: *small
     image: prom/blackbox-exporter:v0.29.1
     profiles: [obs]
@@ -755,6 +778,9 @@ networks:
   smss-internal:
     internal: true      # INT-005: no route to the internet for any workload
   smss-edge: {}
+  smss-monitoring:      # platform-compose#05: Prometheus <-> Alertmanager <-> on-call pager only; no workload joins
+    internal: true
+  smss-oncall-edge: {}  # only the on-call pager, to publish its authenticated ack port on 127.0.0.1
 
 volumes:
   postgres-data:

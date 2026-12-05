@@ -32,7 +32,7 @@ if [ -f "$SERVICES" ]; then
   : > "$OUT/targets/readiness.yml"
   : > "$OUT/targets/availability-api.yml"
   for svc in $(grep -v '^#' "$SERVICES"); do
-    printf -- "- targets: ['http://%s:8080/actuator/health/readiness']\n  labels: {service: %s}\n" \
+    printf -- "- targets: ['http://%s:8080/actuator/health/readiness']\n  labels: {service: %s, probe: readiness}\n" \
       "$svc" "$svc" >> "$OUT/targets/readiness.yml"
     printf -- "- targets: ['https://apisix:9443/api/%s/v1/']\n  labels: {entrypoint: api, endpoint: api/%s, service: %s}\n" \
       "$svc" "$svc" "$svc" >> "$OUT/targets/availability-api.yml"

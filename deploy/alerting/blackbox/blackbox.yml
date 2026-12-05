@@ -1,6 +1,6 @@
 # Blackbox exporter modules (platform-compose#05).
 modules:
-  # Readiness of each service inside the Compose network (job smss-readiness, alert ReadinessFailing).
+  # Readiness of each service inside the Compose network (job smss-alerting-readiness, alert ReadinessFailing).
   http_readiness:
     prober: http
     timeout: 5s

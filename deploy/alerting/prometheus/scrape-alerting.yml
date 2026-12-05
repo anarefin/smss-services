@@ -1,20 +1,20 @@
 # Scrape configs added by platform-compose#05 (alerting and availability), loaded through `scrape_config_files`
 # in prometheus/prometheus.yml. Mounted at /etc/prometheus/alerting/; generated probe targets (render.sh, from
-# bootstrap/services.list) are in /etc/prometheus/rules/targets/.
+# bootstrap/services.list) are in /etc/prometheus/alerting-rules/targets/.
 scrape_configs:
   # readiness of every service from inside the network -> ReadinessFailing
-  - job_name: smss-readiness
+  - job_name: smss-alerting-readiness
     metrics_path: /probe
     params: {module: [http_readiness]}
     file_sd_configs:
-      - files: [/etc/prometheus/rules/targets/readiness.yml]
+      - files: [/etc/prometheus/alerting-rules/targets/readiness.yml]
     relabel_configs: &blackbox
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
         target_label: instance
       - target_label: __address__
-        replacement: blackbox-exporter:9115
+        replacement: alerting-blackbox:9115
 
   # NFR-AVL-001: API entry points through APISIX, as a client sees them
   - job_name: smss-availability
@@ -22,7 +22,7 @@ scrape_configs:
     metrics_path: /probe
     params: {module: [http_api_entrypoint]}
     file_sd_configs:
-      - files: [/etc/prometheus/rules/targets/availability-api.yml]
+      - files: [/etc/prometheus/alerting-rules/targets/availability-api.yml]
     relabel_configs: *blackbox
 
   # NFR-AVL-001: web entry points through APISIX; recorded under the same job name so the bands include them
@@ -38,7 +38,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: instance
       - target_label: __address__
-        replacement: blackbox-exporter:9115
+        replacement: alerting-blackbox:9115
       - target_label: job
         replacement: smss-availability
 
@@ -55,6 +55,6 @@ scrape_configs:
     static_configs:
       - targets: [oncall-pager:8080]
 
-  - job_name: blackbox-exporter
+  - job_name: alerting-blackbox
     static_configs:
-      - targets: [blackbox-exporter:9115]
+      - targets: [alerting-blackbox:9115]
