@@ -34,7 +34,7 @@ Start only what you need, e.g. `docker compose -f deploy/docker-compose.yml up -
 Services publish no host ports. You reach them through APISIX. They sit only on the `smss-internal` network, which is `internal: true` and therefore has no egress (INT-005).
 
 ### No egress (INT-005, platform-compose#03)
-- Every workload (each `build:` service, including integration-hub and provider-sim) is on `smss-internal` only and publishes no port. APISIX is the only container that publishes a port on the host's network interfaces; the dev tools in the table above bind `127.0.0.1` only.
+- Every workload (each `build:` service, including integration-hub and provider-sim; infrastructure images built here, such as `smss/postgres:dev`, carry the label `com.smss.role: infrastructure` and are not workloads) is on `smss-internal` only and publishes no port. APISIX is the only container that publishes a port on the host's network interfaces; the dev tools in the table above bind `127.0.0.1` only.
 - Reposilite (build-time Maven mirror) is only on `smss-edge` and binds `127.0.0.1`. Image registries are internet hosts, used by the host's `docker build/pull`, never by a running workload. A port published on `0.0.0.0` can be reached from an internal network through its gateway IP, which is why mirrors must stay on loopback.
 - **Dev only:** the `127.0.0.1` ports in the table above exist only in this local dev stack so developers can reach the tools from the host; no other environment publishes them.
 - Infrastructure containers (PostgreSQL, Keycloak, Temporal, Vault, object store, Reposilite, Prometheus, APISIX and similar) also sit on `smss-edge`, a normal bridge network, so they can publish those host ports. That is allowed: D-14 / INT-005 restricts only workloads (the `build:` services), which stay on `smss-internal` only. Nothing on `smss-edge` calls outside hosts.
@@ -46,9 +46,10 @@ Services publish no host ports. You reach them through APISIX. They sit only on 
 |---|---|
 | 18 services × 320 MB (SerialGC, C1 only, lazy init, Hikari pool 3) | ≈ 5.8 GB |
 | Default infra: Postgres ×2, Keycloak, Temporal + UI, APISIX + etcd, Vault, RustFS, Reposilite | ≈ 3.0 GB |
+| Backup sidecars (`pgbackrest` 256 MB, `pgbackrest-reporting` 192 MB) | ≈ 0.45 GB |
 | `obs` profile (collector, Prometheus, blackbox, label proxy, Loki, Tempo, Grafana; alerting: Alertmanager, pager, availability blackbox, postgres-exporter ≈ 0.2 GB) | ≈ 1.3 GB |
 | `av` profile (ClamAV) | 1.5 GB |
-| **Total, all profiles** | **≈ 11.6 GB** |
+| **Total, all profiles** | **≈ 12.1 GB** |
 
 ## Publishing the libraries (D-16)
 ```bash
@@ -62,7 +63,8 @@ After that, a service uncomments the pinned `com.smss:smss-chassis:<version>` de
 - **Temporal:** uses `temporalio/auto-setup:1.29.7`, the last auto-setup tag. Moving to `temporalio/server` plus an admin-tools schema job is a later task.
 - **Vault:** runs in dev mode (in-memory); `vault-bootstrap` reloads it on every `up`. Only `vault` and `vault-bootstrap` hold the root token; each service gets a periodic token bound to policy `smss-<service>`, mounted read-only at `/run/smss-vault/token` (`VAULT_TOKEN_FILE`) from its own subpath of the `vault-tokens` volume.
 - **ClamAV:** `clamav/clamav-debian` because the alpine `clamav/clamav` tag is amd64 only.
-- **Not built yet:** pgBackRest backups and the CI pipeline. HA and DR are out of scope for this edition (D-14).
+- **Not built yet:** the CI pipeline. HA, the DR site and synchronous commit to a standby (NFR-AVL-007) are out of scope for this edition (D-14); see `backup/RUNBOOK.md` §7.
+- **WAL archiving is synchronous** (`archive-async=n`): with async push, PostgreSQL 18 treats pgBackRest's forked worker as an untracked child and restarts the cluster.
 - **Container logs:** the OTel collector reads every container's Docker json-file log from `/var/lib/docker/containers` (read-only, runs as root). That works on Linux and Docker Desktop.
 
 ## Observability (`obs` profile, platform-compose#04, NFR-OPS-001)
@@ -90,6 +92,20 @@ Everything is code under `alerting/`. Parameters (`[Default]`s, OI-23) live in `
 | Monthly report | `python3 deploy/alerting/availability_report.py --month 2026-11` | Markdown availability per entry point and endpoint for 06:00–22:00 EAT (target 99.5 %) and outside (99.0 % [Default]), with probe coverage. Prometheus keeps 35 days |
 
 Test: `deploy/scripts/alerting-test.sh`. It renders the rules and runs the promtool rule unit tests (`alerting/tests/`), the amtool routing checks and the pager and report unit tests. It then runs NFR-OPS-002 live in an isolated project: stop a service, see the P1 page, see the escalation after a 1-minute ack target, then acknowledge. It also checks that an application container cannot reach Alertmanager or the pager and that an unauthenticated `/ack` or webhook is refused. `ALERTING_LIVE=0` runs the static stage only.
+
+## Backups, point-in-time recovery and recovery evidence (platform-compose#06, NFR-AVL-003..007)
+pgBackRest backs up both clusters (stanza `smss` for `postgres`, `smss-reporting` for `reporting-postgres`) to `s3://smss-backups` on the object store. Both clusters and the sidecars run `smss/postgres:dev` (`postgres/Dockerfile`: postgres:18-alpine + pgBackRest). Everything is under `backup/`. Parameters are `[Default]`s (OI-23): set the variable in `profiles/<env>.env` or the shell.
+| Piece | Where | What it does |
+|---|---|---|
+| WAL archiving | `postgres` / `reporting-postgres` command, `backup/pgbackrest.sh` | `archive_command` pushes every WAL segment to all three repositories; `archive_timeout` = `SMSS_BACKUP_ARCHIVE_TIMEOUT` (240 s) is below the RPO `SMSS_BACKUP_RPO_SECONDS` (300 s, NFR-AVL-003) |
+| Repositories | `x-pgbackrest-env` | `/daily`: daily full + WAL, PITR window `SMSS_BACKUP_PITR_DAYS` (35); `/monthly`: `SMSS_BACKUP_MONTHLY_KEEP` (12); `/yearly`: `SMSS_BACKUP_YEARLY_KEEP` (10) |
+| Sidecars `pgbackrest`, `pgbackrest-reporting` | `backup/sidecar.sh`, `backup.sh` | create the stanza, take a first full backup, then crond (EAT): daily full `SMSS_BACKUP_DAILY_CRON`, monthly `SMSS_BACKUP_MONTHLY_CRON`, yearly `SMSS_BACKUP_YEARLY_CRON`. The data directory is read-only, they reach PostgreSQL over the shared socket, sit on `smss-internal` only and publish no port |
+| Monthly restore test | `backup/restore-test.sh` (`SMSS_RESTORE_TEST_CRON`) | PITR to a fresh restore point in a scratch instance, compares row counts of every table, and writes the evidence record (JSON, elapsed time vs `SMSS_RTO_TARGET_SECONDS`) to the sidecar volume and `s3://smss-backups/evidence/` |
+| Single-MFI restore | `backup/restore-mfi.sh` | level 1 logical restore by `mfi_id`, level 2 schema restore, level 3 database restore, to any point in the window, extracted from a scratch instance |
+| Object-store principal | `objectstore/users.sh`, `bootstrap/credentials-init.sh` | user `pgbackrest`, policy `smss-backup-s3` limited to `smss-backups`; its key is mounted only into the two clusters and the sidecars (`objectstore-creds` subpath `backup`) |
+| Runbook, drill evidence pack | `backup/RUNBOOK.md`, `backup/evidence-pack-template.md` | full-stack recovery timed against the 4-hour RTO (NFR-AVL-004), BoT / MFI-board drill pack (NFR-AVL-005), NFR-AVL-007 recorded as a production target (D-14) |
+
+Test: `deploy/scripts/backup-test.sh`. The static stage runs the `backup/lib.sh` unit tests, checks the Compose model (archiving, tiers, configurable values, secrets, networks), the restore-mfi plans and the runbook. The live stage runs in an isolated project (`smss-backup`, shifted ports): backups of all tiers, the restore test of both clusters, and PITR single-MFI restores at levels 1–3. `BACKUP_LIVE=0` runs the static stage only.
 
 ## Bootstrap (platform-compose#02)
 | Piece | Where | What it creates |

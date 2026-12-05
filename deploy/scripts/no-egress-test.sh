@@ -54,7 +54,7 @@ check_model() {   # $1 label, $2 JSON from `docker compose config --format json`
   internal=$(jq -c '[.networks|to_entries[]|select(.value.internal==true)|.key]' <<<"$cfg")
   [ "$internal" != "[]" ] && ok "INT_005 [$label] internal networks declared: $internal" \
     || bad "INT_005 [$label] no internal: true network declared"
-  workloads=$(jq -r '.services|to_entries[]|select(.value.build!=null)|.key' <<<"$cfg")
+  workloads=$(jq -r '.services|to_entries[]|select(.value.build!=null and .value.labels["com.smss.role"]!="infrastructure")|.key' <<<"$cfg")
   for s in integration-hub provider-sim; do
     grep -qx "$s" <<<"$workloads" && ok "INT_005 [$label] $s is a workload under test" \
       || bad "INT_005 [$label] $s missing from workloads"
@@ -80,7 +80,7 @@ check_model() {   # $1 label, $2 JSON from `docker compose config --format json`
   for m in "${MIRRORS[@]}"; do
     local shared
     shared=$(jq -r --arg m "$m" '(.services[$m].networks//{}|keys) as $mn
-      | [.services|to_entries[]|select(.value.build!=null)|.value.networks//{}|keys[]]|unique|map(select(. as $n|$mn|index($n)))|join(",")' <<<"$cfg")
+      | [.services|to_entries[]|select(.value.build!=null and .value.labels["com.smss.role"]!="infrastructure")|.value.networks//{}|keys[]]|unique|map(select(. as $n|$mn|index($n)))|join(",")' <<<"$cfg")
     if [ -z "$shared" ] && ! jq -e --arg m "$m" --argjson i "$internal" '(.services[$m].networks//{}|keys) - ((.services[$m].networks//{}|keys) - $i) | length>0' <<<"$cfg" >/dev/null; then
       ok "INT_005 [$label] build-time mirror $m shares no network with any workload"
     else bad "INT_005 [$label] build-time mirror $m reachable from workload networks" "shared=$shared"; fi
@@ -117,7 +117,7 @@ live_probe() {   # $1 profile
   local profile="$1" nets net echo_name gw out
   # every network a workload is attached to (whatever its declared settings): that is where egress must fail
   nets=$(dc "$profile" config --format json | jq -r '.networks as $all
-    | [.services[]|select(.build!=null)|.networks//{}|keys[]]|unique[]|$all[.].name')
+    | [.services[]|select(.build!=null and .labels["com.smss.role"]!="infrastructure")|.networks//{}|keys[]]|unique[]|$all[.].name')
   for net in $nets; do
     if ! docker network inspect "$net" >/dev/null 2>&1; then bad "INT_005 [$profile] workload network $net exists" "stack not up"; continue; fi
     jq -e '.[0].Internal==true' <<<"$(docker network inspect "$net")" >/dev/null \

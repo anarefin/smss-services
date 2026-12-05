@@ -1,7 +1,7 @@
 # SMSS – whole backend system in one Docker Compose project (D-14). Owner: platform-compose.
 #
 # Dev-machine sizing: Docker with 16 GB RAM / 8 cores, functional exploration only (no load tests).
-# Every container has a hard memory cap; total ≈ 9 GB default, ≈ 11.5 GB with all profiles.
+# Every container has a hard memory cap; total ≈ 9.5 GB default (incl. backup sidecars), ≈ 12 GB with all profiles.
 #
 #   ./gradlew bootJar                                   # build all service jars on the host
 #   docker compose -f deploy/docker-compose.yml up -d --build
@@ -89,6 +89,81 @@ x-service: &service
     retries: 10
     start_period: 60s
 
+# ── PostgreSQL backups (platform-compose#06, NFR-AVL-003..006): pgBackRest to the object store ──
+# Three repositories in s3://smss-backups (one path each, own retention): /daily (daily full + continuous
+# WAL, time retention = PITR window), /monthly (12 kept), /yearly (10 kept). Every [Default] (OI-23) is a
+# variable: set it in profiles/<env>.env or the shell. Defaults here equal backup/lib.sh `param`.
+# The object-store secret is never in the environment: backup/pgbackrest.sh reads it from the mounted file.
+x-pgbackrest-env: &pgbackrest-env
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
+  PGBACKREST_PG1_SOCKET_PATH: /var/run/postgresql
+  PGBACKREST_CMD: /opt/smss-backup/pgbackrest.sh      # also written into restore_command by `pgbackrest restore`
+  PGBACKREST_COMPRESS_TYPE: zst
+  PGBACKREST_START_FAST: "y"
+  # synchronous push: with archive-async, PostgreSQL 18 sees pgBackRest's forked async worker exit as an
+  # untracked child and restarts the whole cluster (seen in platform-compose#06 testing)
+  PGBACKREST_ARCHIVE_ASYNC: "n"
+  PGBACKREST_SPOOL_PATH: /var/spool/pgbackrest
+  # disk guard: past this much un-archived WAL, PostgreSQL drops it (logged; PITR gap) rather than fill the disk
+  PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX: ${SMSS_BACKUP_ARCHIVE_QUEUE_MAX:-4GiB}
+  PGBACKREST_LOG_LEVEL_CONSOLE: info
+  PGBACKREST_LOG_LEVEL_FILE: "off"
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: /daily
+  PGBACKREST_REPO1_S3_BUCKET: ${SMSS_BACKUP_BUCKET:-smss-backups}
+  PGBACKREST_REPO1_S3_ENDPOINT: http://objectstore
+  PGBACKREST_REPO1_STORAGE_PORT: "9000"
+  PGBACKREST_REPO1_S3_REGION: us-east-1
+  PGBACKREST_REPO1_S3_URI_STYLE: path
+  PGBACKREST_REPO1_S3_KEY: pgbackrest
+  PGBACKREST_REPO1_BUNDLE: "y"
+  PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO1_RETENTION_FULL: ${SMSS_BACKUP_PITR_DAYS:-35}
+  PGBACKREST_REPO2_TYPE: s3
+  PGBACKREST_REPO2_PATH: /monthly
+  PGBACKREST_REPO2_S3_BUCKET: ${SMSS_BACKUP_BUCKET:-smss-backups}
+  PGBACKREST_REPO2_S3_ENDPOINT: http://objectstore
+  PGBACKREST_REPO2_STORAGE_PORT: "9000"
+  PGBACKREST_REPO2_S3_REGION: us-east-1
+  PGBACKREST_REPO2_S3_URI_STYLE: path
+  PGBACKREST_REPO2_S3_KEY: pgbackrest
+  PGBACKREST_REPO2_BUNDLE: "y"
+  PGBACKREST_REPO2_RETENTION_FULL: ${SMSS_BACKUP_MONTHLY_KEEP:-12}
+  PGBACKREST_REPO2_RETENTION_ARCHIVE: "1"        # WAL kept only for the newest monthly; older ones stay consistent
+  PGBACKREST_REPO3_TYPE: s3
+  PGBACKREST_REPO3_PATH: /yearly
+  PGBACKREST_REPO3_S3_BUCKET: ${SMSS_BACKUP_BUCKET:-smss-backups}
+  PGBACKREST_REPO3_S3_ENDPOINT: http://objectstore
+  PGBACKREST_REPO3_STORAGE_PORT: "9000"
+  PGBACKREST_REPO3_S3_REGION: us-east-1
+  PGBACKREST_REPO3_S3_URI_STYLE: path
+  PGBACKREST_REPO3_S3_KEY: pgbackrest
+  PGBACKREST_REPO3_BUNDLE: "y"
+  PGBACKREST_REPO3_RETENTION_FULL: ${SMSS_BACKUP_YEARLY_KEEP:-10}
+  PGBACKREST_REPO3_RETENTION_ARCHIVE: "1"
+
+x-backup-params: &backup-params   # schedule and targets read by backup/lib.sh in the sidecars
+  TZ: ${SMSS_BACKUP_TZ:-Africa/Dar_es_Salaam}   # schedule times are EAT
+  SMSS_BACKUP_RPO_SECONDS: ${SMSS_BACKUP_RPO_SECONDS:-300}
+  SMSS_BACKUP_ARCHIVE_TIMEOUT: ${SMSS_BACKUP_ARCHIVE_TIMEOUT:-240}
+  SMSS_BACKUP_PITR_DAYS: ${SMSS_BACKUP_PITR_DAYS:-35}
+  SMSS_BACKUP_MONTHLY_KEEP: ${SMSS_BACKUP_MONTHLY_KEEP:-12}
+  SMSS_BACKUP_YEARLY_KEEP: ${SMSS_BACKUP_YEARLY_KEEP:-10}
+  SMSS_BACKUP_DAILY_CRON: ${SMSS_BACKUP_DAILY_CRON:-0 1 * * *}
+  SMSS_BACKUP_MONTHLY_CRON: ${SMSS_BACKUP_MONTHLY_CRON:-30 1 1 * *}
+  SMSS_BACKUP_YEARLY_CRON: ${SMSS_BACKUP_YEARLY_CRON:-0 2 1 1 *}
+  SMSS_RESTORE_TEST_CRON: ${SMSS_RESTORE_TEST_CRON:-0 3 2 * *}
+  SMSS_RTO_TARGET_SECONDS: ${SMSS_RTO_TARGET_SECONDS:-14400}
+
+# WAL archiving inside PostgreSQL: archive_timeout forces a segment switch at least every
+# SMSS_BACKUP_ARCHIVE_TIMEOUT seconds (240 < the 300 s RPO, NFR-AVL-003), pushed by archive_command at once.
+x-backup-creds: &backup-creds      # only pgBackRest's own object-store key (credentials-init: backup/pgbackrest)
+  type: volume
+  source: objectstore-creds
+  target: /run/smss-backup-creds
+  read_only: true
+  volume: { subpath: backup }
+
 services:
   # ───────────────────────────── Infrastructure ─────────────────────────────
   credentials-init:   # one-shot: generates client credentials + gateway TLS cert (openssl ships in the APISIX image)
@@ -109,13 +184,22 @@ services:
 
   postgres:
     <<: *small
-    image: postgres:18-alpine
+    build: ./postgres          # postgres:18-alpine + pgBackRest (platform-compose#06)
+    labels: { com.smss.role: infrastructure }   # built here, but not a workload (no-egress / env-profile tests)
+    image: smss/postgres:dev
     mem_limit: 512m
     cpus: 1.0
     command: >-
       postgres -c shared_buffers=128MB -c max_connections=150 -c work_mem=4MB
       -c maintenance_work_mem=32MB -c wal_level=logical -c max_wal_senders=20 -c max_replication_slots=20
+      -c archive_mode=${SMSS_BACKUP_ARCHIVE_MODE:-on} -c archive_timeout=${SMSS_BACKUP_ARCHIVE_TIMEOUT:-240}
+      -c "archive_command=/opt/smss-backup/pgbackrest.sh archive-push %p"
+    depends_on:
+      credentials-init: { condition: service_completed_successfully }   # creates the backup key mounted below
     environment:
+      <<: *pgbackrest-env
+      PGBACKREST_STANZA: smss
+      PGBACKREST_LOG_LEVEL_CONSOLE: warn
       POSTGRES_DB: smss
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -128,6 +212,9 @@ services:
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
       - ./postgres/scripts:/opt/smss:ro
       - ./bootstrap/services.list:/opt/smss-services.list:ro
+      - ./backup:/opt/smss-backup:ro
+      - postgres-run:/var/run/postgresql     # socket shared with the backup sidecar
+      - *backup-creds
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]
     networks: [smss-internal, smss-edge]
     healthcheck:
@@ -138,15 +225,29 @@ services:
 
   reporting-postgres:   # reporting store (D-09), owned by compliance-reporting
     <<: *small
-    image: postgres:18-alpine
+    build: ./postgres          # postgres:18-alpine + pgBackRest (platform-compose#06)
+    labels: { com.smss.role: infrastructure }   # built here, but not a workload (no-egress / env-profile tests)
+    image: smss/postgres:dev
     mem_limit: 256m
     cpus: 0.5
-    command: postgres -c shared_buffers=64MB -c max_connections=40
+    command: >-
+      postgres -c shared_buffers=64MB -c max_connections=40
+      -c archive_mode=${SMSS_BACKUP_ARCHIVE_MODE:-on} -c archive_timeout=${SMSS_BACKUP_ARCHIVE_TIMEOUT:-240}
+      -c "archive_command=/opt/smss-backup/pgbackrest.sh archive-push %p"
+    depends_on:
+      credentials-init: { condition: service_completed_successfully }
     environment:
+      <<: *pgbackrest-env
+      PGBACKREST_STANZA: smss-reporting
+      PGBACKREST_LOG_LEVEL_CONSOLE: warn
       POSTGRES_DB: smss_reporting
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    volumes: [reporting-postgres-data:/var/lib/postgresql]
+    volumes:
+      - reporting-postgres-data:/var/lib/postgresql
+      - ./backup:/opt/smss-backup:ro
+      - reporting-postgres-run:/var/run/postgresql
+      - *backup-creds
     ports: ["127.0.0.1:${REPORTING_PG_HOST_PORT:-5433}:5432"]
     networks: [smss-internal, smss-edge]
     healthcheck:
@@ -154,6 +255,68 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # Backup sidecars (platform-compose#06, NFR-AVL-003..006), one per cluster, same image as PostgreSQL. They read
+  # the data directory read-only and reach PostgreSQL over the shared Unix socket; crond runs the daily full,
+  # the monthly / yearly tiers and the monthly restore test into a scratch instance (backup/sidecar.sh).
+  # Evidence: the backup-work volume (/var/lib/smss-backup/evidence) and s3://smss-backups/evidence/.
+  pgbackrest:
+    <<: *small
+    build: ./postgres
+    labels: { com.smss.role: infrastructure }
+    image: smss/postgres:dev
+    user: "0:0"                # crond only; every job runs as postgres (gosu)
+    mem_limit: ${SMSS_BACKUP_MEM_LIMIT:-256m}
+    cpus: 0.5
+    entrypoint: ["sh", "/opt/smss-backup/sidecar.sh"]
+    environment:
+      <<: [*pgbackrest-env, *backup-params]
+      PGBACKREST_STANZA: smss
+    volumes:
+      - postgres-data:/var/lib/postgresql:ro
+      - postgres-run:/var/run/postgresql
+      - ./backup:/opt/smss-backup:ro
+      - *backup-creds
+      - backup-work:/var/lib/smss-backup
+    networks: [smss-internal]
+    depends_on:
+      postgres: { condition: service_healthy }
+      objectstore-users: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/lib/smss-backup/ready && pgrep crond >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10m       # the first start takes a full backup
+
+  pgbackrest-reporting:
+    <<: *small
+    build: ./postgres
+    labels: { com.smss.role: infrastructure }
+    image: smss/postgres:dev
+    user: "0:0"
+    mem_limit: ${SMSS_BACKUP_REPORTING_MEM_LIMIT:-192m}
+    cpus: 0.25
+    entrypoint: ["sh", "/opt/smss-backup/sidecar.sh"]
+    environment:
+      <<: [*pgbackrest-env, *backup-params]
+      PGBACKREST_STANZA: smss-reporting
+    volumes:
+      - reporting-postgres-data:/var/lib/postgresql:ro
+      - reporting-postgres-run:/var/run/postgresql
+      - ./backup:/opt/smss-backup:ro
+      - *backup-creds
+      - backup-work-reporting:/var/lib/smss-backup
+    networks: [smss-internal]
+    depends_on:
+      reporting-postgres: { condition: service_healthy }
+      objectstore-users: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/lib/smss-backup/ready && pgrep crond >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10m
 
   keycloak:   # realm `smss` imported from keycloak/import (role templates, one client-credentials client per service)
     <<: *small
@@ -1069,6 +1232,10 @@ networks:
 volumes:
   postgres-data:
   reporting-postgres-data:
+  postgres-run:           # PostgreSQL Unix socket, shared with its backup sidecar (platform-compose#06)
+  reporting-postgres-run:
+  backup-work:            # backup sidecar state: locks, scratch restore instance, evidence records
+  backup-work-reporting:
   etcd-data:
   objectstore-data:
   reposilite-data:

@@ -25,11 +25,24 @@ policy() {
   done
   worm=""
   [ "$svc" = audit ] || worm=",{\"Effect\":\"Deny\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:aws:s3:::$WORM/*\"]}"
-  printf '{"Version":"2012-10-17","Statement":[%s{"Effect":"Deny","Action":["s3:DeleteObject","s3:DeleteObjectVersion","s3:DeleteBucket","s3:BypassGovernanceRetention","s3:PutObjectRetention","s3:PutObjectLegalHold","s3:PutBucketObjectLockConfiguration","s3:PutBucketPolicy","s3:DeleteBucketPolicy","s3:PutBucketVersioning","s3:PutLifecycleConfiguration"],"Resource":["arn:aws:s3:::*","arn:aws:s3:::*/*"]}%s]}\n' \
+  printf '{"Version":"2012-10-17","Statement":[%s{"Effect":"Deny","Action":["s3:DeleteObject","s3:DeleteObjectVersion","s3:DeleteBucket","s3:BypassGovernanceRetention","s3:PutObjectRetention","s3:PutObjectLegalHold","s3:PutBucketObjectLockConfiguration","s3:PutBucketPolicy","s3:DeleteBucketPolicy","s3:PutBucketVersioning","s3:PutBucketLifecycle"],"Resource":["arn:aws:s3:::*","arn:aws:s3:::*/*"]}%s]}\n' \
     "$allow" "$worm"
 }
 
-if [ "${1:-}" = --print-policy ]; then policy "${2:?usage: users.sh --print-policy <service>}"; exit 0; fi
+# Backup principal (platform-compose#06): pgBackRest of both PostgreSQL clusters. Only smss-backups; it may
+# delete there, because pgBackRest expires backups and WAL past their retention (NFR-AVL-006). No other bucket,
+# no retention / lock / bucket-configuration change.
+BACKUP_USER=pgbackrest
+BACKUP_BUCKET=smss-backups
+backup_policy() {
+  printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketVersions","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::%s/*"]},{"Effect":"Deny","Action":["s3:DeleteObjectVersion","s3:DeleteBucket","s3:BypassGovernanceRetention","s3:PutObjectRetention","s3:PutObjectLegalHold","s3:PutBucketObjectLockConfiguration","s3:PutBucketPolicy","s3:DeleteBucketPolicy","s3:PutBucketVersioning","s3:PutBucketLifecycle"],"Resource":["arn:aws:s3:::*","arn:aws:s3:::*/*"]}]}\n' \
+    "$BACKUP_BUCKET" "$BACKUP_BUCKET"
+}
+
+if [ "${1:-}" = --print-policy ]; then
+  if [ "${2:-}" = "$BACKUP_USER" ]; then backup_policy; else policy "${2:?usage: users.sh --print-policy <service>}"; fi
+  exit 0
+fi
 
 EP="${S3_ENDPOINT:-http://objectstore:9000}"
 export HOME=/tmp
@@ -52,5 +65,16 @@ for svc in $(grep -v '^#' "$SERVICES_FILE"); do
   rc admin policy attach smss "smss-$svc-s3" --user "$svc" >/dev/null 2>&1 || true   # already attached on a re-run
   echo "object store: user $svc, policy smss-$svc-s3 ($(buckets_of "$svc" | tr '\n' ' '))"
 done
+if [ -s "$S3_CREDS/backup/$BACKUP_USER" ]; then
+  if rc admin user info smss "$BACKUP_USER" >/dev/null 2>&1; then
+    rc admin user passwd smss "$BACKUP_USER" --password-file "$S3_CREDS/backup/$BACKUP_USER" >/dev/null
+  else
+    rc admin user add smss "$BACKUP_USER" "$(cat "$S3_CREDS/backup/$BACKUP_USER")" >/dev/null
+  fi
+  backup_policy > /tmp/smss-backup-s3.json
+  rc admin policy create smss smss-backup-s3 /tmp/smss-backup-s3.json >/dev/null
+  rc admin policy attach smss smss-backup-s3 --user "$BACKUP_USER" >/dev/null 2>&1 || true
+  echo "object store: user $BACKUP_USER, policy smss-backup-s3 ($BACKUP_BUCKET)"
+fi
 rc alias remove smss >/dev/null 2>&1 || true
 echo "object store users done"

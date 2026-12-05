@@ -74,14 +74,14 @@ for p in "${PROFILES[@]}"; do
 
   # ── 2. the resolved Compose model ────────────────────────────────────────────────────────────────
   if ! cfg=$(dc "$p" config --format json 2>&1); then bad "PC08 [$p] compose config resolves" "$cfg"; continue; fi
-  workloads=$(jq -r '.services|to_entries[]|select(.value.build!=null)|.key' <<<"$cfg")
+  workloads=$(jq -r '.services|to_entries[]|select(.value.build!=null and .value.labels["com.smss.role"]!="infrastructure")|.key' <<<"$cfg")
   grep -qx provider-sim <<<"$workloads" && ok "SIM_007 [$p] provider-sim is a workload under test" \
     || bad "SIM_007 [$p] provider-sim is a workload under test"
-  wrong=$(jq -r --arg k "$SWITCH" --arg v "$want" '.services|to_entries[]|select(.value.build!=null)
+  wrong=$(jq -r --arg k "$SWITCH" --arg v "$want" '.services|to_entries[]|select(.value.build!=null and .value.labels["com.smss.role"]!="infrastructure")
           |select((.value.environment[$k]//"<unset>")!=$v)|"\(.key)=\(.value.environment[$k]//"<unset>")"' <<<"$cfg")
   [ -z "$wrong" ] && ok "SIM_007 [$p] all $(wc -w <<<"$workloads" | tr -d ' ') workloads read $SWITCH=$want" \
     || bad "SIM_007 [$p] every workload reads $SWITCH=$want" "$(tr '\n' ' ' <<<"$wrong")"
-  wrong=$(jq -r --arg k "$SEED" --arg v "$seed" '.services|to_entries[]|select(.value.build!=null)
+  wrong=$(jq -r --arg k "$SEED" --arg v "$seed" '.services|to_entries[]|select(.value.build!=null and .value.labels["com.smss.role"]!="infrastructure")
           |select((.value.environment[$k]//"<unset>")!=$v)|.key' <<<"$cfg")
   [ -z "$wrong" ] && ok "PC08_DATA [$p] every workload reads $SEED=$seed" \
     || bad "PC08_DATA [$p] every workload reads $SEED=$seed" "$(tr '\n' ' ' <<<"$wrong")"

@@ -45,4 +45,10 @@ for b in smss-cdc-archive smss-documents smss-reports smss-backups; do
   if ! exists "$b"; then s3 create-bucket --bucket "$b" >/dev/null; echo "created $b"; fi
   s3 put-bucket-versioning --bucket "$b" --versioning-configuration Status=Enabled
 done
+# smss-backups (platform-compose#06): pgBackRest enforces retention itself (expire). Versioning keeps an
+# expired object as a noncurrent version for SMSS_BACKUP_NONCURRENT_DAYS (protection against an accidental or
+# malicious expire), after which the lifecycle rule removes it, so retention still bounds storage.
+s3 put-bucket-lifecycle-configuration --bucket smss-backups --lifecycle-configuration \
+  "{\"Rules\":[{\"ID\":\"expire-noncurrent\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"\"},\"NoncurrentVersionExpiration\":{\"NoncurrentDays\":${SMSS_BACKUP_NONCURRENT_DAYS:-7}},\"Expiration\":{\"ExpiredObjectDeleteMarker\":true}}]}" \
+  || echo "WARNING: lifecycle rule on smss-backups not accepted by the object store; noncurrent versions are kept"
 echo "object store bootstrap done (audit roots lock mode $LOCK_MODE)"

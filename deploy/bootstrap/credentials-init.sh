@@ -32,6 +32,13 @@ if [ -d "$S3_OUT" ]; then
       echo "generated object-store credential: $svc"
     fi
   done
+  # Backup principal (platform-compose#06): pgBackRest's object-store key, alone in backup/ so the PostgreSQL
+  # clusters and their backup sidecars mount only this one file (volume subpath), never a service's key.
+  mkdir -p "$S3_OUT/backup"
+  if [ ! -s "$S3_OUT/backup/pgbackrest" ]; then
+    openssl rand -hex 24 > "$S3_OUT/backup/pgbackrest"
+    echo "generated object-store credential: pgbackrest"
+  fi
   chmod -R a+rX "$S3_OUT"
 fi
 
