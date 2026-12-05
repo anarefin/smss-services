@@ -8,9 +8,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] A state-changing request without an Idempotency-Key is rejected with a stable problem code.
-- [ ] A replay with the same key and body returns the original status and body without running the handler again.
-- [ ] The same key with a different body returns 409 IDEMPOTENCY_CONFLICT.
-- [ ] Keys are scoped per MFI; the store table has mfi_id NOT NULL, RLS and an RLS test.
-- [ ] Stored keys expire after 7 days [Default], configurable.
-- [ ] Concurrent requests with the same key run the handler once.
+- [x] A state-changing request without an Idempotency-Key is rejected with a stable problem code.
+- [x] A replay with the same key and body returns the original status and body without running the handler again.
+- [x] The same key with a different body returns 409 IDEMPOTENCY_CONFLICT.
+- [x] Keys are scoped per MFI; the store table has mfi_id NOT NULL, RLS and an RLS test.
+- [x] Stored keys expire after 7 days [Default], configurable.
+- [x] Concurrent requests with the same key run the handler once.

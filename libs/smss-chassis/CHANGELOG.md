@@ -55,6 +55,23 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   processed_at)`, primary key `(mfi_id, consumer, event_id)`, `mfi_id uuid NOT NULL`, forced RLS and
   the `tenant_isolation` policy.
 
+### Added (smss-chassis#06, §18.1 Idempotency-Key)
+- `IdempotencyStore` is implemented (was UNIMPLEMENTED, now INCUBATING): `IdempotencyStore.jdbc(dataSource,
+  clock)` and `jdbc(dataSource, clock, retention)` (7 days [Default], configurable). Keys are scoped per
+  MFI (`TenantContext`; none: `MissingTenantException`). New `runOnce(key, requestHash, handler)` runs the
+  handler at most once per key: a concurrent request with the same key waits for the first and gets its
+  stored response; 5xx responses and handler exceptions are not stored. `find`/`save` throw 409
+  IDEMPOTENCY_CONFLICT for another request hash. Expired keys are free again.
+- `IdempotencyFilter`: servlet filter for every POST/PATCH (or an `applies` predicate). Missing or
+  non-UUID key: 400 problem+json `IDEMPOTENCY_KEY_REQUIRED`; replay: stored status, content type and body
+  with `Idempotent-Replayed: true`; same key with another method, path, query or body: 409
+  `IDEMPOTENCY_CONFLICT`. Register it after the tenant filter; exclude `POST /events`.
+- `IdempotencyTables.migrationSql(schema)`: Flyway SQL for `idempotency_key`, primary key
+  `(mfi_id, idempotency_key)`, `mfi_id uuid NOT NULL`, forced RLS, `tenant_isolation`, retention policies.
+- `IdempotencyRetentionJob`: deletes expired keys of every MFI in batches (1000 [Default]);
+  `@Scheduled` on `smss.idempotency.retention.cron` (default `0 23 * * * *`); runs without tenant only.
+- `ProblemCodes.IDEMPOTENCY_KEY_REQUIRED` (400) with English and Kiswahili messages.
+
 ### Changed
 - `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
   `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.

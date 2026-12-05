@@ -168,12 +168,36 @@ com.smss.chassis.exceptions.RaisedException :: public java.lang.String com.smss.
 com.smss.chassis.exceptions.RaisedException :: public java.time.Duration com.smss.chassis.exceptions.RaisedException.sla()
 com.smss.chassis.exceptions.RaisedException :: public java.util.UUID com.smss.chassis.exceptions.RaisedException.branchId()
 com.smss.chassis.exceptions.RaisedException :: type record
+com.smss.chassis.idempotency.IdempotencyFilter :: extends org.springframework.web.filter.OncePerRequestFilter
+com.smss.chassis.idempotency.IdempotencyFilter :: protected boolean com.smss.chassis.idempotency.IdempotencyFilter.shouldNotFilter(jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.idempotency.IdempotencyFilter :: protected void com.smss.chassis.idempotency.IdempotencyFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,jakarta.servlet.FilterChain) throws jakarta.servlet.ServletException,java.io.IOException
+com.smss.chassis.idempotency.IdempotencyFilter :: public com.smss.chassis.idempotency.IdempotencyFilter(com.smss.chassis.idempotency.IdempotencyStore,com.smss.chassis.problem.ProblemMessages,tools.jackson.databind.ObjectMapper)
+com.smss.chassis.idempotency.IdempotencyFilter :: public com.smss.chassis.idempotency.IdempotencyFilter(com.smss.chassis.idempotency.IdempotencyStore,com.smss.chassis.problem.ProblemMessages,tools.jackson.databind.ObjectMapper,java.util.function.Predicate<jakarta.servlet.http.HttpServletRequest>)
+com.smss.chassis.idempotency.IdempotencyFilter :: public static boolean com.smss.chassis.idempotency.IdempotencyFilter.isStateChanging(jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.idempotency.IdempotencyFilter :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyFilter.REPLAYED_HEADER
+com.smss.chassis.idempotency.IdempotencyFilter :: type class
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: public com.smss.chassis.idempotency.IdempotencyRetentionJob(javax.sql.DataSource,com.smss.chassis.clock.SmssClock)
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: public com.smss.chassis.idempotency.IdempotencyRetentionJob(javax.sql.DataSource,com.smss.chassis.clock.SmssClock,int)
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: public long com.smss.chassis.idempotency.IdempotencyRetentionJob.purge()
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: public static final int com.smss.chassis.idempotency.IdempotencyRetentionJob.DEFAULT_BATCH_SIZE
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyRetentionJob.CRON_PROPERTY
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: public void com.smss.chassis.idempotency.IdempotencyRetentionJob.run()
+com.smss.chassis.idempotency.IdempotencyRetentionJob :: type class
+com.smss.chassis.idempotency.IdempotencyStore :: public abstract com.smss.chassis.idempotency.StoredResponse com.smss.chassis.idempotency.IdempotencyStore.runOnce(java.util.UUID,java.lang.String,java.util.function.Supplier<com.smss.chassis.idempotency.StoredResponse>)
 com.smss.chassis.idempotency.IdempotencyStore :: public abstract java.util.Optional<com.smss.chassis.idempotency.StoredResponse> com.smss.chassis.idempotency.IdempotencyStore.find(java.util.UUID,java.lang.String)
 com.smss.chassis.idempotency.IdempotencyStore :: public abstract void com.smss.chassis.idempotency.IdempotencyStore.save(java.util.UUID,java.lang.String,com.smss.chassis.idempotency.StoredResponse)
+com.smss.chassis.idempotency.IdempotencyStore :: public static com.smss.chassis.idempotency.IdempotencyStore com.smss.chassis.idempotency.IdempotencyStore.jdbc(javax.sql.DataSource,com.smss.chassis.clock.SmssClock)
+com.smss.chassis.idempotency.IdempotencyStore :: public static com.smss.chassis.idempotency.IdempotencyStore com.smss.chassis.idempotency.IdempotencyStore.jdbc(javax.sql.DataSource,com.smss.chassis.clock.SmssClock,java.time.Duration)
 com.smss.chassis.idempotency.IdempotencyStore :: public static com.smss.chassis.idempotency.IdempotencyStore com.smss.chassis.idempotency.IdempotencyStore.unimplemented()
 com.smss.chassis.idempotency.IdempotencyStore :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyStore.HEADER
 com.smss.chassis.idempotency.IdempotencyStore :: public static final java.time.Duration com.smss.chassis.idempotency.IdempotencyStore.DEFAULT_RETENTION
 com.smss.chassis.idempotency.IdempotencyStore :: type interface
+com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.IDEMPOTENCY_KEY
+com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.PURGE_BEFORE_SETTING
+com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.RETENTION_DELETE_POLICY
+com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.RETENTION_READ_POLICY
+com.smss.chassis.idempotency.IdempotencyTables :: public static java.lang.String com.smss.chassis.idempotency.IdempotencyTables.migrationSql(java.lang.String)
+com.smss.chassis.idempotency.IdempotencyTables :: type class
 com.smss.chassis.idempotency.StoredResponse :: public boolean com.smss.chassis.idempotency.StoredResponse.equals(java.lang.Object)
 com.smss.chassis.idempotency.StoredResponse :: public byte[] com.smss.chassis.idempotency.StoredResponse.body()
 com.smss.chassis.idempotency.StoredResponse :: public com.smss.chassis.idempotency.StoredResponse(int,java.lang.String,byte[])
@@ -295,6 +319,7 @@ com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.Respon
 com.smss.chassis.problem.ProblemAdvice :: type class
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.FORBIDDEN
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.IDEMPOTENCY_CONFLICT
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.IDEMPOTENCY_KEY_REQUIRED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.IF_MATCH_REQUIRED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.INTERNAL_ERROR
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.INVALID_PAGINATION
