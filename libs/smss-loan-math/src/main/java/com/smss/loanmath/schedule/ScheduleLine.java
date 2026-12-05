@@ -16,7 +16,7 @@ import java.time.LocalDate;
  * @param instalment interest + principal + fee
  * @param balanceAfter outstanding principal after this instalment
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#02")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#02")
 public record ScheduleLine(
         int number,
         LocalDate dueDate,

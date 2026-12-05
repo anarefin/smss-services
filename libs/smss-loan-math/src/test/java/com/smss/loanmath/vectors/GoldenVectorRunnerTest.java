@@ -8,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.smss.loanmath.Api;
 import com.smss.loanmath.NotYetImplementedException;
 import com.smss.loanmath.Stability;
+import com.smss.loanmath.accrual.AccrualRequest;
+import com.smss.loanmath.accrual.AccrualResult;
+import com.smss.loanmath.accrual.AccrualStop;
+import com.smss.loanmath.accrual.DailyAccrual;
 import com.smss.loanmath.ear.CashFlow;
 import com.smss.loanmath.ear.EarRequest;
 import com.smss.loanmath.ear.EarResult;
@@ -53,6 +57,7 @@ class GoldenVectorRunnerTest {
 
     private static final Map<String, Adapter> ADAPTERS = Map.of(
             "SCHEDULE", new Adapter(ScheduleGenerator.class, GoldenVectorRunnerTest::checkSchedule),
+            "ACCRUAL", new Adapter(DailyAccrual.class, GoldenVectorRunnerTest::checkAccrual),
             "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar));
 
     @TestFactory
@@ -88,6 +93,7 @@ class GoldenVectorRunnerTest {
         if (in.has("dueDates")) {
             in.get("dueDates").forEach(d -> dueDates.add(LocalDate.parse(d.asString())));
         }
+        RuleValue<Amount> roundingUnit = RuleValue.of("golden-vector.rounding_unit", id, money(in, "roundingUnit"));
         Schedule s = ScheduleGenerator.generate(new ScheduleRequest(
                 money(in, "principal"),
                 AnnualRate.of(in.get("annualRate").asString()),
@@ -98,8 +104,9 @@ class GoldenVectorRunnerTest {
                 in.has("disbursementDate") ? LocalDate.parse(in.get("disbursementDate").asString()) : null,
                 dueDates,
                 in.has("financedFeePerInstalment") ? money(in, "financedFeePerInstalment") : Amount.zero(),
-                RuleValue.of("golden-vector.rounding_unit", id, money(in, "roundingUnit"))));
+                roundingUnit));
 
+        assertEquals(List.of(roundingUnit), s.parametersUsed(), id + " parametersUsed echoes the rounding unit");
         JsonNode out = v.get("expected");
         expectMoney(id, out, "instalmentAmount", s.instalmentAmount());
         expectMoney(id, out, "totalInterest", s.totalInterest());
@@ -121,6 +128,44 @@ class GoldenVectorRunnerTest {
                 assertEquals(LocalDate.parse(e.get("dueDate").asString()), l.dueDate(), at + " dueDate");
             }
         }
+    }
+
+    // ACCRUAL (§15.2) ------------------------------------------------------------------------------
+
+    /** Runs the entry point day by day from the day after periodStart to dueDate, carrying the totals. */
+    private static void checkAccrual(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        JsonNode out = v.get("expected");
+        LocalDate due = LocalDate.parse(in.get("dueDate").asString());
+        Amount scheduled = money(in, "scheduledInterestDue");
+        AccrualStop stop = in.has("stop") ? AccrualStop.valueOf(in.get("stop").asString()) : AccrualStop.NONE;
+        BigDecimal accrued = in.has("accruedBefore") ? new BigDecimal(in.get("accruedBefore").asString()) : BigDecimal.ZERO;
+        Amount posted = in.has("postedBefore") ? money(in, "postedBefore") : Amount.zero();
+        List<Amount> dailyPosted = new ArrayList<>();
+        AccrualResult r = null;
+        for (LocalDate d = LocalDate.parse(in.get("periodStart").asString()).plusDays(1); !d.isAfter(due); d = d.plusDays(1)) {
+            boolean dueDay = d.equals(due);
+            r = DailyAccrual.accrue(new AccrualRequest(d, money(in, "outstandingPrincipal"),
+                    AnnualRate.of(in.get("annualRate").asString()), accrued, posted, dueDay ? scheduled : null, stop));
+            assertEquals(new BigDecimal(out.get("dailyAccrual").asString()), r.dailyAccrual(), id + " " + d + " dailyAccrual");
+            assertEquals(stop, r.stoppedBecause(), id + " " + d + " stoppedBecause");
+            if (!dueDay) {
+                assertEquals(Amount.zero(), r.trueUp(), id + " " + d + " no true-up before the due date");
+            }
+            dailyPosted.add(r.postedAmount());
+            accrued = r.accruedAfter();
+            posted = r.postedAfter();
+        }
+        assertNotNull(r, id + " runs at least one day");
+        assertEquals(out.get("days").asInt(), dailyPosted.size(), id + " days");
+        List<Amount> want = new ArrayList<>();
+        out.get("dailyPostedAmounts").forEach(a -> want.add(Amount.of(a.asString())));
+        assertEquals(want, dailyPosted, id + " dailyPostedAmounts");
+        assertEquals(new BigDecimal(out.get("accruedAtDueDate").asString()), r.accruedAfter(), id + " accruedAtDueDate");
+        expectMoney(id, out, "trueUp", r.trueUp());
+        expectMoney(id, out, "postedAtDueDate", r.postedAfter());
+        assertEquals(AccrualStop.valueOf(out.get("stoppedBecause").asString()), r.stoppedBecause(), id + " stoppedBecause");
     }
 
     // EAR (§15.6) -----------------------------------------------------------------------------------

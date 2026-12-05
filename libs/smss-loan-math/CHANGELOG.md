@@ -18,6 +18,63 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.3.0] - 2026-12-05
+
+### Added (smss-loan-math#03, §15.2)
+- `DailyAccrual.accrue` is implemented: daily accrual = outstanding principal × R ÷ 365, half-up to
+  6 decimals, accrued per loan at 6 decimals. The posted amount is
+  the accrued total rounded half-up to whole shillings minus what was already posted, so the
+  sub-shilling residue is carried forward, never lost. On the due date (`scheduledInterestDue`
+  given) the true-up = scheduled interest − posted so far (may be negative), so posted interest at
+  the due date equals the instalment's scheduled interest exactly.
+- Accrual stop (FR-LSV-010): with `AccrualStop.LOSS` or `WRITTEN_OFF` the day's accrual, posted
+  amount and true-up are zero, totals are carried unchanged and `stoppedBecause` states why.
+- The accrual types (`DailyAccrual`, `AccrualRequest`, `AccrualResult`, `AccrualStop`) are now
+  STABLE; their shapes did not change.
+- Golden vectors TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and
+  TV-ACC-04 (Loss stop), all on TV-SCH-01 instalments, computed outside the library; the bundle
+  schema gains typed ACCRUAL inputs/expected shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.3.0"` for accrual. Call once per loan-day, the due date included; start
+  each instalment with `accruedBefore` 0 and `postedBefore` 0 and carry `accruedAfter` /
+  `postedAfter` into the next day. Pass `scheduledInterestDue` only on the instalment's due date.
+- Store accrued interest as NUMERIC(…,6); post `postedAmount` and `trueUp` (whole shillings).
+- `parametersUsed()` is empty: accrual takes no rule-engine value. Map `LOAN_MATH_INVALID_TERMS`
+  (missing date/rate/stop/posted total, negative principal) and `LOAN_MATH_INVALID_AMOUNT`
+  (accrued-before negative, oversized or beyond 6 decimals) to your own problem+json codes.
+
+## [0.2.0] - 2026-12-05
+
+### Added (smss-loan-math#02, §15.1, TV-SCH-01)
+- `ScheduleGenerator.generate` is implemented: reducing-balance schedules, annuity
+  (A = P·r ÷ (1 − (1 + r)^−n), rounded once to the caller's rounding unit) and equal principal
+  (P ÷ n rounded to the rounding unit), periodic rate R ÷ 12 (MONTHLY) or R × d ÷ 365
+  (FIXED_DAYS, and the ACTUAL_365 annuity amount), actual/365 interest from the due dates, financed
+  fee per instalment as a separate component, last instalment closes the balance at exactly zero.
+  No flat-rate method (BR-MEM-002). `parametersUsed()` echoes the rounding-unit `RuleValue`.
+- The schedule types (`ScheduleGenerator`, `ScheduleRequest`, `Schedule`, `ScheduleLine`,
+  `ScheduleMethod`, `PeriodBasis`) are now STABLE; their shapes did not change.
+- Golden vectors TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and
+  TV-SCH-05 (fixed 14-day periods, rounding unit TZS 1,000), computed outside the library.
+- `LoanMathInputException.INVALID_TERMS` for unusable loan terms (non-positive principal, n < 1,
+  negative fee, missing period length, missing/out-of-order/wrong number of due dates).
+- `Amount.postedFrom(BigDecimal, Amount)`: half-up once, straight to a rounding unit.
+
+### Fixed
+- `Amount` and `AnnualRate` reject oversized input (more integer digits than NUMERIC allows, or
+  scale above 2 × precision) before any rescaling, so input such as `1E999999999` is never
+  expanded; error messages show rejected input in scientific form, truncated to 40 characters.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.2.0"` to generate schedules. Pass the rounding unit from the rule
+  engine (`POST /evaluate`) as a `RuleValue` and store `parametersUsed()` and
+  `LoanMathInfo.version()` with the schedule.
+- `Schedule.instalmentAmount()` excludes the financed fee; each line's `instalment()` includes it.
+- For ACTUAL_365 pass `disbursementDate`, one due date per instalment and, for an annuity, the
+  product period length in `periodDays`. FIXED_DAYS needs `periodDays` ≥ 1.
+- Map `LOAN_MATH_INVALID_TERMS` to your own problem+json code.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added (smss-loan-math#01, §15 preamble, D-17)
