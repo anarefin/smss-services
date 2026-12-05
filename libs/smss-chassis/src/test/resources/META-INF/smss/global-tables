@@ -1,0 +1,4 @@
+# platform-wide tables of the test service (G1)
+test_svc.region
+test_svc.bank   # banks
+

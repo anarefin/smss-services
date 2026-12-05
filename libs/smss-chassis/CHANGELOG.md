@@ -9,10 +9,55 @@ change unless the MAJOR version went up.
 Each service pins its own version in `services/<name>/gradle/smss.versions.toml` and upgrades on
 its own schedule. Read the upgrade notes of every version between yours and the target.
 
-## [Unreleased] (next MINOR, 0.2.0)
+## [Unreleased] (next MINOR, 0.3.0)
 
-### Added
-- smss-chassis#03, §18.1 API conventions:
+### Added (smss-chassis#07, §17.1, §21.4 as amended by D-28 / D-32)
+- `MoneyConverter`: auto-applied JPA `AttributeConverter`, Money <-> NUMERIC(18,2), exact on read
+  (a stored value with more than two decimals or 16 integer digits is refused, never rounded).
+- `Money.divide(BigDecimal, RoundingMode)`; `Money.PRECISION` (18).
+- Every Money factory and operation refuses a value beyond NUMERIC(18,2) (more than 16 integer
+  digits) with `ArithmeticException`, so nothing is truncated on the way to the database.
+
+### Changed
+- `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
+  `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.
+  Exponents ("1e9"), "+", whitespace, grouping, ".5"/"5." and non-ASCII digits throw
+  `NumberFormatException` (JSON: the existing invalid-money error); more than two decimals or 16
+  integer digits throw `ArithmeticException`. Blocks BigDecimal exponent amplification (security review).
+
+### Upgrade notes
+- Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
+  `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
+  (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
+  The chassis takes `jakarta.persistence` from the service's classpath (data-jpa).
+- Callers that fed `Money.parse` exponent or "+"-signed text must send a plain decimal instead.
+
+## [0.2.0] - 2026-12-05
+
+### Added (smss-chassis#02, FR-PLT-010 to 012)
+- `TenantDataSource` is implemented (was UNIMPLEMENTED, now STABLE): `wrap(DataSource)` sets
+  `app.mfi_id` from `TenantContext` on every connection before the first statement and clears it
+  when the connection goes back to the pool (a connection that cannot be cleared is aborted, never
+  returned). New overload `wrap(shared, directory, dedicatedDatabases)` serves tenancy levels 1, 2
+  (MFI's own schema as `search_path`) and 3 (MFI's own database) with the same service code.
+- `TenantDataSource.rlsMigrationSql(schema, table)` returns repeatable Flyway SQL: `mfi_id uuid NOT
+  NULL`, RLS enabled and forced, policy `tenant_isolation` on `TENANT_PREDICATE`
+  (`mfi_id = nullif(current_setting('app.mfi_id', true), '')::uuid`, so no tenant means zero rows,
+  never a cast error). `globalTableMigrationSql(schema, table, writerRole)` for platform-wide tables.
+- `TenantResolver`: tenant from the token's `CallerIdentity` only; `requireMatchesToken` rejects a
+  different mfi_id in path or body (403 `TENANT_MISMATCH`); unknown tenant 403 `TENANT_UNKNOWN`.
+- `TenantDirectory` (pluggable lookup), `CachingTenantDirectory` (60 s [Default] TTL, configurable,
+  `invalidate`), `TenantPlacement`, `TenancyLevel`.
+- `GlobalTableRegistry` (decision proposal G1): platform-wide tables, declared in
+  `META-INF/smss/global-tables` (one `schema.table` per line).
+- Test-fixtures variant with `com.smss.chassis.testing.RlsTestHarness`: one shared
+  `postgres:18-alpine` Testcontainer, Compose-like service roles (no BYPASSRLS), and
+  `assertTenantScoped`, `assertSchemaCompliant` (fails any table neither tenant-scoped nor a valid
+  registered global table), `assertIsolated` (rows of two MFIs, zero rows without tenant, no cross
+  write) and `assertNoBypassRls`.
+
+### Added (smss-chassis#03)
+- §18.1 API conventions:
   - `ProblemAdvice`: base for a service's `@RestControllerAdvice`; every error is RFC 9457
     `application/problem+json` with a stable `code`, title/detail in English or Kiswahili per
     `Accept-Language`, `rule_key`/`rule_version` when a rule blocked the request, and no exception
@@ -26,27 +71,19 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   - `CursorPageRequest`, `CursorPage`, `Cursors`: cursor pagination, default 50, max 500.
   - `IfMatch`: If-Match check (428 / 412 VERSION_CONFLICT) and `etag(version)`.
   - `SmssJsonModule`: Jackson 3 module for Money as two-decimal strings and ISO-8601 dates/timestamps.
-- smss-chassis#07, Money (§17.1, §21.4 as amended by D-28 / D-32):
-  - `MoneyConverter`: auto-applied JPA converter, Money <-> NUMERIC(18,2), exact on read.
-  - `Money.divide(BigDecimal, RoundingMode)`; `Money.PRECISION` (18).
-  - Every Money factory and operation refuses a value beyond NUMERIC(18,2) (more than 16 integer
-    digits) with `ArithmeticException`.
-
-### Changed
-- smss-chassis#07: `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict
-  plain decimal `-?digits[.d{1,2}]`, at most 20 characters, checked before any `BigDecimal` is built.
-  Exponents ("1e9"), "+", whitespace, grouping and non-ASCII digits now throw `NumberFormatException`
-  (JSON: invalid-money error) instead of being parsed (blocks BigDecimal exponent amplification).
 
 ### Upgrade notes
-- Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
-  `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
-  (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
-  The chassis takes `jakarta.persistence` from the service's classpath (data-jpa).
+- Replace your `DataSource` bean with `TenantDataSource.wrap(pool)` (or the directory overload once
+  your service binds a `TenantDirectory` to institution-iam); JPA and JdbcTemplate both use it.
+- Make every MFI table tenant-scoped in Flyway with `rlsMigrationSql`, list platform-wide tables in
+  `META-INF/smss/global-tables`, and add a test that runs `RlsTestHarness.assertSchemaCompliant`
+  after your migrations plus `assertIsolated` per table.
+- Policies created with the 0.1.0 SRS wording `current_setting('app.mfi_id')::uuid` fail with a cast
+  error when no tenant is set; recreate them with `rlsMigrationSql`.
 - Add `@RestControllerAdvice public class ApiExceptionHandler extends ProblemAdvice {}` and
   `@Bean SmssJsonModule smssJsonModule()` to the service. Remove any own problem+json handler.
 - The new types use Spring MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 from the
-  service's classpath (`compileOnly` in the chassis; the POM still declares no dependencies).
+  service's classpath (`compileOnly` in the chassis; the POM declares no runtime dependencies).
 
 ## [0.1.0] - 2026-12-05
 

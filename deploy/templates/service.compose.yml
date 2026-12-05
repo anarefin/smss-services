@@ -1,0 +1,23 @@
+# Compose entry template for one backend service (platform-compose#02).
+# Copy into the "Backend services" section of deploy/docker-compose.yml, replace __SERVICE__ with the
+# service directory name (e.g. loan-servicing) and __SCHEMA__ with its schema/role (loan_servicing),
+# and add the service to deploy/bootstrap/services.list (DB role + schema, Keycloak client, Vault path,
+# APISIX route). Or generate it: deploy/scripts/new-service-entry.sh <service>
+#
+# Everything else comes from the x-service anchor:
+#   - own build (../services/__SERVICE__/Dockerfile, app.jar from ./gradlew :services:__SERVICE__:bootJar)
+#   - health check on /actuator/health/readiness
+#   - internal network only (INT-005), no host port (reach it through APISIX /api/__SERVICE__/v1/...)
+#   - depends only on infrastructure: postgres, keycloak, vault-bootstrap
+# Build, start or redeploy it alone:
+#   ./gradlew :services:__SERVICE__:bootJar && docker compose -f deploy/docker-compose.yml up -d --build __SERVICE__
+  __SERVICE__:
+    <<: *service
+    build: ../services/__SERVICE__
+    image: smss/__SERVICE__:dev
+    environment:
+      <<: *service-env
+      SMSS_SERVICE_NAME: __SERVICE__
+      DB_USER: __SCHEMA__
+      OAUTH2_CLIENT_ID: __SERVICE__
+      VAULT_SECRET_PATH: secret/smss/__SERVICE__

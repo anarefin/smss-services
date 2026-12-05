@@ -15,7 +15,7 @@ import java.math.BigDecimal;
  * integer digits is refused with {@link ArithmeticException} rather than rounded. {@code null} maps to
  * SQL NULL both ways.
  */
-@Api(stability = Stability.INCUBATING, since = "0.2.0", ticket = "smss-chassis#07")
+@Api(stability = Stability.INCUBATING, since = "0.3.0", ticket = "smss-chassis#07")
 @Converter(autoApply = true)
 public final class MoneyConverter implements AttributeConverter<Money, BigDecimal> {
 

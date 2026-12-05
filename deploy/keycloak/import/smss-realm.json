@@ -1,0 +1,717 @@
+{
+  "realm": "smss",
+  "displayName": "SMSS",
+  "enabled": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "field-officer",
+        "description": "MFI field officer (SRS 3.1/3.2 role template)"
+      },
+      {
+        "name": "branch-manager",
+        "description": "MFI branch manager (role template)"
+      },
+      {
+        "name": "accountant",
+        "description": "MFI accountant (role template)"
+      },
+      {
+        "name": "credit-approver",
+        "description": "MFI credit approver (role template)"
+      },
+      {
+        "name": "finance-lead",
+        "description": "MFI finance lead (role template)"
+      },
+      {
+        "name": "compliance-officer",
+        "description": "MFI compliance officer (role template)"
+      },
+      {
+        "name": "mlro",
+        "description": "MFI money laundering reporting officer (role template)"
+      },
+      {
+        "name": "mfi-admin",
+        "description": "MFI administrator (role template)"
+      },
+      {
+        "name": "internal-auditor",
+        "description": "MFI internal auditor (role template)"
+      },
+      {
+        "name": "external-auditor",
+        "description": "Time-boxed external auditor guest (role template)"
+      },
+      {
+        "name": "sse-platform-operator",
+        "description": "SSE platform operator (role template)"
+      },
+      {
+        "name": "sse-support-engineer",
+        "description": "SSE support engineer (role template)"
+      },
+      {
+        "name": "sector-analyst",
+        "description": "SSE / TAMFI / TAMIU / FSDT analyst (role template)"
+      },
+      {
+        "name": "bot-examiner",
+        "description": "BoT examiner guest (role template)"
+      },
+      {
+        "name": "sim-operator",
+        "description": "Simulator operator, non-production only (role template)"
+      },
+      {
+        "name": "smss-service",
+        "description": "Service-to-service caller (client-credentials service accounts, D-14)"
+      }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "smss-tenant",
+      "description": "Tenant claim (mfi_id), realm roles and the smss audience on every SMSS token (18.1: tenant comes from the token only)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "mfi_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "mfi_id",
+            "claim.name": "mfi_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "smss-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "smss",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"unmanagedAttributePolicy\": \"ADMIN_VIEW\", \"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"mfi_id\", \"displayName\": \"MFI id (tenant)\", \"validations\": {}, \"permissions\": {\"view\": [\"admin\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": []}"
+          ]
+        }
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "aml",
+      "name": "aml",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_AML}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "audit",
+      "name": "audit",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_AUDIT}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "cdc-relay",
+      "name": "cdc-relay",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_CDC_RELAY}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "collections",
+      "name": "collections",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_COLLECTIONS}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "compliance-reporting",
+      "name": "compliance-reporting",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_COMPLIANCE_REPORTING}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "customer-origination",
+      "name": "customer-origination",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_CUSTOMER_ORIGINATION}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "documents",
+      "name": "documents",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_DOCUMENTS}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "exceptions-recon",
+      "name": "exceptions-recon",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_EXCEPTIONS_RECON}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "finance",
+      "name": "finance",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_FINANCE}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "institution-iam",
+      "name": "institution-iam",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_INSTITUTION_IAM}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "integration-hub",
+      "name": "integration-hub",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_INTEGRATION_HUB}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "loan-servicing",
+      "name": "loan-servicing",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_LOAN_SERVICING}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "migration-service",
+      "name": "migration-service",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_MIGRATION_SERVICE}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "notifications",
+      "name": "notifications",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_NOTIFICATIONS}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "payment-tracker",
+      "name": "payment-tracker",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_PAYMENT_TRACKER}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "provider-sim",
+      "name": "provider-sim",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_PROVIDER_SIM}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "rule-engine",
+      "name": "rule-engine",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_RULE_ENGINE}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "sector-reports",
+      "name": "sector-reports",
+      "description": "Service-to-service client-credentials client (D-14)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_SECTOR_REPORTS}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "apisix-gateway",
+      "name": "apisix-gateway",
+      "description": "APISIX gateway (JWT validation at the edge)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_APISIX_GATEWAY}",
+      "serviceAccountsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-aml",
+      "enabled": true,
+      "serviceAccountClientId": "aml",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-audit",
+      "enabled": true,
+      "serviceAccountClientId": "audit",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-cdc-relay",
+      "enabled": true,
+      "serviceAccountClientId": "cdc-relay",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-collections",
+      "enabled": true,
+      "serviceAccountClientId": "collections",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-compliance-reporting",
+      "enabled": true,
+      "serviceAccountClientId": "compliance-reporting",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-customer-origination",
+      "enabled": true,
+      "serviceAccountClientId": "customer-origination",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-documents",
+      "enabled": true,
+      "serviceAccountClientId": "documents",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-exceptions-recon",
+      "enabled": true,
+      "serviceAccountClientId": "exceptions-recon",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-finance",
+      "enabled": true,
+      "serviceAccountClientId": "finance",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-institution-iam",
+      "enabled": true,
+      "serviceAccountClientId": "institution-iam",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-integration-hub",
+      "enabled": true,
+      "serviceAccountClientId": "integration-hub",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-loan-servicing",
+      "enabled": true,
+      "serviceAccountClientId": "loan-servicing",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-migration-service",
+      "enabled": true,
+      "serviceAccountClientId": "migration-service",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-notifications",
+      "enabled": true,
+      "serviceAccountClientId": "notifications",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-payment-tracker",
+      "enabled": true,
+      "serviceAccountClientId": "payment-tracker",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-provider-sim",
+      "enabled": true,
+      "serviceAccountClientId": "provider-sim",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-rule-engine",
+      "enabled": true,
+      "serviceAccountClientId": "rule-engine",
+      "realmRoles": [
+        "smss-service"
+      ]
+    },
+    {
+      "username": "service-account-sector-reports",
+      "enabled": true,
+      "serviceAccountClientId": "sector-reports",
+      "realmRoles": [
+        "smss-service"
+      ]
+    }
+  ]
+}
