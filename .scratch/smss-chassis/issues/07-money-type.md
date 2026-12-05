@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Construction from double or float is impossible.
 - [x] Arithmetic requires an explicit rounding mode where scale could change.
