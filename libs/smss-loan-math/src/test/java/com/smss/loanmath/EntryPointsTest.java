@@ -104,7 +104,7 @@ class EntryPointsTest {
     }
 
     /** Tickets whose capability has shipped; their entry points return results (tested in their own classes). */
-    private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02");
+    private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03");
 
     @Test
     void LM02_implementedEntryPointsReturnAResult() throws Throwable {

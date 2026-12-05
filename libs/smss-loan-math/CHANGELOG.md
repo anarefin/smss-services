@@ -18,6 +18,32 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.3.0] - 2026-12-05
+
+### Added (smss-loan-math#03, §15.2)
+- `DailyAccrual.accrue` is implemented: daily accrual = outstanding principal × R ÷ 365, half-up to
+  6 decimals, accrued per loan at 6 decimals. The posted amount is
+  the accrued total rounded half-up to whole shillings minus what was already posted, so the
+  sub-shilling residue is carried forward, never lost. On the due date (`scheduledInterestDue`
+  given) the true-up = scheduled interest − posted so far (may be negative), so posted interest at
+  the due date equals the instalment's scheduled interest exactly.
+- Accrual stop (FR-LSV-010): with `AccrualStop.LOSS` or `WRITTEN_OFF` the day's accrual, posted
+  amount and true-up are zero, totals are carried unchanged and `stoppedBecause` states why.
+- The accrual types (`DailyAccrual`, `AccrualRequest`, `AccrualResult`, `AccrualStop`) are now
+  STABLE; their shapes did not change.
+- Golden vectors TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and
+  TV-ACC-04 (Loss stop), all on TV-SCH-01 instalments, computed outside the library; the bundle
+  schema gains typed ACCRUAL inputs/expected shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.3.0"` for accrual. Call once per loan-day, the due date included; start
+  each instalment with `accruedBefore` 0 and `postedBefore` 0 and carry `accruedAfter` /
+  `postedAfter` into the next day. Pass `scheduledInterestDue` only on the instalment's due date.
+- Store accrued interest as NUMERIC(…,6); post `postedAmount` and `trueUp` (whole shillings).
+- `parametersUsed()` is empty: accrual takes no rule-engine value. Map `LOAN_MATH_INVALID_TERMS`
+  (missing date/rate/stop/posted total, negative principal) and `LOAN_MATH_INVALID_AMOUNT`
+  (accrued-before negative, oversized or beyond 6 decimals) to your own problem+json codes.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added (smss-loan-math#02, §15.1, TV-SCH-01)
