@@ -1,4 +1,4 @@
-# smss-loan-math public API (0.7.0)
+# smss-loan-math public API (0.8.0)
 
 smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
 the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
@@ -53,7 +53,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | STABLE (0.5.0) | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
 | 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | STABLE (0.6.0) | smss-loan-math#07 | customer-origination |
 | 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | STABLE (0.7.0) | smss-loan-math#06 | loan-servicing, DFA |
-| 15.8 | Capital and liquidity | `CapitalAndLiquidity.liquidAssetsRatio / coreCapital` | UNIMPLEMENTED | smss-loan-math#10 | finance, compliance-reporting |
+| 15.8 | Capital and liquidity | `CapitalAndLiquidity.liquidAssetsRatio / coreCapital` | STABLE (0.8.0) | smss-loan-math#10 | finance, compliance-reporting |
 
 ## Types
 
@@ -111,19 +111,19 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.payoff.PayoffQuote` | entry point | STABLE | smss-loan-math#06 | 15.7. Payoff(D) = principal outstanding + interest overdue + §15.2 accrual from the last due date to D (posted to shillings; on the due date the scheduled interest, via the true-up) + fees and penalties due; total half-up to shillings. No future interest, no early-settlement fee (BR-LSV-003, LC-02). D outside [interestAccruedFrom, nextDueDate], missing or negative input → `LOAN_MATH_INVALID_TERMS`. |
 | `com.smss.loanmath.payoff.PayoffRequest` | record | STABLE | smss-loan-math#06 | `interestOverdue` added in 0.7.0: interest of instalments already due and unpaid. |
 | `com.smss.loanmath.payoff.Payoff` | record | STABLE | smss-loan-math#06 | Principal, interest overdue, interest accrued, fees, penalties, total; no early-settlement fee component. `parametersUsed()` is empty. |
-| `com.smss.loanmath.capital.CapitalAndLiquidity` | entry point | UNIMPLEMENTED | smss-loan-math#10 | 15.8. |
-| `com.smss.loanmath.capital.LiquidityRequest` | record | UNIMPLEMENTED | smss-loan-math#10 | Segregated collateral account is a separate input, never counted. |
-| `com.smss.loanmath.capital.LiquidityResult` | record | UNIMPLEMENTED | smss-loan-math#10 | |
-| `com.smss.loanmath.capital.CoreCapitalRequest` | record | UNIMPLEMENTED | smss-loan-math#10 | Minimum capital (BR-FIN-002) as RuleValue. |
-| `com.smss.loanmath.capital.CoreCapitalResult` | record | UNIMPLEMENTED | smss-loan-math#10 | |
+| `com.smss.loanmath.capital.CapitalAndLiquidity` | entry point | STABLE | smss-loan-math#10 | 15.8. Liquid assets ratio = (cash + bank balances excl. segregated collateral account + eligible T-bills and bonds) ÷ total assets, decimal fraction half-up to 6 decimals, 0.000000 when total assets are zero. Core capital = paid-up share capital + capital grants + reserves + retained earnings (may be negative), compared with the caller's minimum (BR-FIN-002). Missing/negative amount, or liquid assets + segregated account above total assets → `LOAN_MATH_INVALID_TERMS`; missing/negative minimum → `LOAN_MATH_INVALID_PARAMETER`. |
+| `com.smss.loanmath.capital.LiquidityRequest` | record | STABLE | smss-loan-math#10 | Segregated collateral account is a separate input, never counted. |
+| `com.smss.loanmath.capital.LiquidityResult` | record | STABLE | smss-loan-math#10 | `parametersUsed()` is empty. |
+| `com.smss.loanmath.capital.CoreCapitalRequest` | record | STABLE | smss-loan-math#10 | Minimum capital (BR-FIN-002) as RuleValue. |
+| `com.smss.loanmath.capital.CoreCapitalResult` | record | STABLE | smss-loan-math#10 | Surplus (positive) or shortfall (negative), `meetsMinimum` when ≥ 0. `parametersUsed()` echoes the minimum. |
 
 ## Golden vectors
 
 - Format: `golden-vectors.schema.json` (JSON Schema 2020-12). Each vector has `id` (`TV-<AREA>-NN`,
   never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
-  SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0), CLASSIFICATION / PROVISIONING / PAR (0.5.0), EAR and PAYOFF (0.7.0) vectors have typed input/expected shapes; other capabilities get theirs
+  SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0), CLASSIFICATION / PROVISIONING / PAR (0.5.0), EAR, PAYOFF (0.7.0), LIQUIDITY and CORE_CAPITAL (0.8.0) vectors have typed input/expected shapes; other capabilities get theirs
   additively with the tickets that add vectors. Readers ignore unknown properties.
-- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ). 0.5.0 adds TV-CLS-01 (general band edges 5/6, 30/31, 60/61, 90/91), TV-CLS-02 (housing edges 90/91, 180/181, 360/361 with a caller-supplied 0–90 treatment), TV-CLS-03 (housing bands without the 0–90 treatment: `expected.errorCode`), TV-CLS-04 (restructured held class), TV-PRV-01 / TV-PRV-02 (BR-LSV-007 rates, half-shilling rounding) and TV-PAR-01 / TV-PAR-02 (PAR 1/30/60/90 edges, zero total). A CLASSIFICATION vector runs one `classify` call per loan with the shared bands; an `expected.errorCode` means every call must fail with that `LoanMathInputException` code. 0.6.0 runs TV-EAR-01 through `EffectiveAnnualRate` (no new vector). 0.7.0 adds TV-PAY-01 (TV-SCH-01 after instalment 2, D mid-period), TV-PAY-02 (D on the due date: scheduled interest) and TV-PAY-03 (overdue interest, fees and a half-shilling penalty; total rounded).
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ). 0.5.0 adds TV-CLS-01 (general band edges 5/6, 30/31, 60/61, 90/91), TV-CLS-02 (housing edges 90/91, 180/181, 360/361 with a caller-supplied 0–90 treatment), TV-CLS-03 (housing bands without the 0–90 treatment: `expected.errorCode`), TV-CLS-04 (restructured held class), TV-PRV-01 / TV-PRV-02 (BR-LSV-007 rates, half-shilling rounding) and TV-PAR-01 / TV-PAR-02 (PAR 1/30/60/90 edges, zero total). A CLASSIFICATION vector runs one `classify` call per loan with the shared bands; an `expected.errorCode` means every call must fail with that `LoanMathInputException` code. 0.6.0 runs TV-EAR-01 through `EffectiveAnnualRate` (no new vector). 0.7.0 adds TV-PAY-01 (TV-SCH-01 after instalment 2, D mid-period), TV-PAY-02 (D on the due date: scheduled interest) and TV-PAY-03 (overdue interest, fees and a half-shilling penalty; total rounded). 0.8.0 adds TV-LIQ-01 (segregated collateral account not counted), TV-LIQ-02 (half-up ratio), TV-LIQ-03 (zero total assets), TV-CAP-01 (surplus), TV-CAP-02 (current-year loss, shortfall), TV-CAP-03 (higher BoT minimum) and TV-CAP-04 (exactly at the minimum).
 - `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
   `NotYetImplementedException`; an implemented one must match every stated output to the shilling
   (percent values after half-up rounding to the stated decimals). A vector without an adapter

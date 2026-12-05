@@ -114,6 +114,14 @@
         {
           "if": { "properties": { "capability": { "const": "PAYOFF" } } },
           "then": { "properties": { "inputs": { "$ref": "#/$defs/payoffInputs" }, "expected": { "$ref": "#/$defs/payoffExpected" } } }
+        },
+        {
+          "if": { "properties": { "capability": { "const": "LIQUIDITY" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/liquidityInputs" }, "expected": { "$ref": "#/$defs/liquidityExpected" } } }
+        },
+        {
+          "if": { "properties": { "capability": { "const": "CORE_CAPITAL" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/coreCapitalInputs" }, "expected": { "$ref": "#/$defs/coreCapitalExpected" } } }
         }
       ]
     },
@@ -431,6 +439,55 @@
         "fees": { "$ref": "#/$defs/money" },
         "penalties": { "$ref": "#/$defs/money" },
         "total": { "$ref": "#/$defs/money", "description": "Sum of the components, half-up to whole shillings." }
+      }
+    },
+    "nonNegativeMoney": {
+      "description": "A money value that may not be negative.",
+      "allOf": [{ "$ref": "#/$defs/money" }, { "not": { "pattern": "^-" } }]
+    },
+    "liquidityInputs": {
+      "description": "§15.8 (0.8.0). Mirrors com.smss.loanmath.capital.LiquidityRequest. All amounts non-negative; liquid assets + segregatedCollateralAccount must not exceed totalAssets.",
+      "type": "object",
+      "required": ["cash", "bankBalances", "segregatedCollateralAccount", "eligibleTreasuryBillsAndBonds", "totalAssets"],
+      "properties": {
+        "cash": { "$ref": "#/$defs/nonNegativeMoney" },
+        "bankBalances": { "$ref": "#/$defs/nonNegativeMoney", "description": "Bank balances excluding the segregated collateral account." },
+        "segregatedCollateralAccount": { "$ref": "#/$defs/nonNegativeMoney", "description": "Separate input; never counted as a liquid asset." },
+        "eligibleTreasuryBillsAndBonds": { "$ref": "#/$defs/nonNegativeMoney" },
+        "totalAssets": { "$ref": "#/$defs/nonNegativeMoney" }
+      }
+    },
+    "liquidityExpected": {
+      "description": "Liquid assets ratio = (cash + bankBalances + eligibleTreasuryBillsAndBonds) ÷ totalAssets.",
+      "type": "object",
+      "required": ["liquidAssets", "totalAssets", "liquidAssetsRatio"],
+      "properties": {
+        "liquidAssets": { "$ref": "#/$defs/money" },
+        "totalAssets": { "$ref": "#/$defs/money" },
+        "liquidAssetsRatio": { "type": "string", "pattern": "^[01]\\.[0-9]{6}$", "description": "Decimal fraction, half-up to 6 decimals; 0.000000 when total assets are zero." }
+      }
+    },
+    "coreCapitalInputs": {
+      "description": "§15.8 (0.8.0). Mirrors com.smss.loanmath.capital.CoreCapitalRequest. minimumCapital is BR-FIN-002 from the rule engine (a RuleValue in the API). Only retainedEarnings may be negative.",
+      "type": "object",
+      "required": ["paidUpShareCapital", "capitalGrants", "reserves", "retainedEarnings", "minimumCapital"],
+      "properties": {
+        "paidUpShareCapital": { "$ref": "#/$defs/nonNegativeMoney" },
+        "capitalGrants": { "$ref": "#/$defs/nonNegativeMoney" },
+        "reserves": { "$ref": "#/$defs/nonNegativeMoney" },
+        "retainedEarnings": { "$ref": "#/$defs/money", "description": "Incl. current-year profit or loss; may be negative." },
+        "minimumCapital": { "$ref": "#/$defs/nonNegativeMoney" }
+      }
+    },
+    "coreCapitalExpected": {
+      "description": "Core capital = paidUpShareCapital + capitalGrants + reserves + retainedEarnings, compared with minimumCapital. Exact sums, no rounding.",
+      "type": "object",
+      "required": ["coreCapital", "minimumCapital", "surplusOrShortfall", "meetsMinimum"],
+      "properties": {
+        "coreCapital": { "$ref": "#/$defs/money" },
+        "minimumCapital": { "$ref": "#/$defs/money" },
+        "surplusOrShortfall": { "$ref": "#/$defs/money", "description": "coreCapital − minimumCapital; negative is a shortfall." },
+        "meetsMinimum": { "type": "boolean" }
       }
     }
   }

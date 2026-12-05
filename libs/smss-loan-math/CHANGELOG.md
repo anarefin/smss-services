@@ -18,6 +18,30 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.8.0] - 2026-12-05
+
+### Added (smss-loan-math#10, §15.8, TV-LIQ-01..03, TV-CAP-01..04)
+- `CapitalAndLiquidity.liquidAssetsRatio` is implemented: (cash + bank balances excluding the
+  segregated collateral account + eligible T-bills and bonds) ÷ total assets, a decimal fraction
+  half-up to 6 decimals. The segregated collateral account is a separate input and is never counted.
+  Total assets of zero give 0.000000, never a division error. `parametersUsed()` is empty.
+- `CapitalAndLiquidity.coreCapital` is implemented: paid-up share capital + capital grants + reserves
+  + retained earnings (incl. current-year profit or loss, which may be negative), compared with the
+  minimum core capital the caller takes from the rule engine (BR-FIN-002: TZS 20,000,000 or the
+  higher amount BoT set for the MFI; never held by the library). Returns `surplusOrShortfall`
+  (negative is a shortfall) and `meetsMinimum`; `parametersUsed()` echoes the minimum. Exact sums,
+  no rounding.
+- Invalid input: a missing or negative amount (retained earnings may be negative), or liquid assets
+  plus the segregated collateral account above total assets → `LOAN_MATH_INVALID_TERMS`; a missing
+  or negative minimum → `LOAN_MATH_INVALID_PARAMETER`.
+- The capital types are now STABLE (no shape change). Golden vectors TV-LIQ-01..03 and
+  TV-CAP-01..04; the bundle schema gains typed LIQUIDITY and CORE_CAPITAL shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.8.0"` in finance and compliance-reporting. Pass the minimum core capital
+  as a `RuleValue` from `POST /evaluate` and record its rule key and version and
+  `LoanMathInfo.version()` with the result.
+
 ## [0.7.0] - 2026-12-05
 
 ### Added (smss-loan-math#06, §15.7, TV-PAY-01..03)

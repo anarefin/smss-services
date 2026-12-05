@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -1204,6 +1204,143 @@
         "fees": "5000.00",
         "penalties": "1234.50",
         "total": "719750.00"
+      }
+    },
+    {
+      "id": "TV-LIQ-01",
+      "capability": "LIQUIDITY",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up)",
+      "description": "Cash 5,250,000 + bank balances 18,400,000 + eligible T-bills and bonds 9,350,000 = 33,000,000; the segregated collateral account 12,000,000 is not counted; 33,000,000 ÷ 142,800,000 = 0.2310924... → 0.231092.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "cash": "5250000.00",
+        "bankBalances": "18400000.00",
+        "segregatedCollateralAccount": "12000000.00",
+        "eligibleTreasuryBillsAndBonds": "9350000.00",
+        "totalAssets": "142800000.00"
+      },
+      "expected": {
+        "liquidAssets": "33000000.00",
+        "totalAssets": "142800000.00",
+        "liquidAssetsRatio": "0.231092"
+      }
+    },
+    {
+      "id": "TV-LIQ-02",
+      "capability": "LIQUIDITY",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up)",
+      "description": "Half-up rounding of the ratio: 2,000,000 ÷ 3,000,000 = 0.6666666... → 0.666667.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "cash": "2000000.00",
+        "bankBalances": "0.00",
+        "segregatedCollateralAccount": "0.00",
+        "eligibleTreasuryBillsAndBonds": "0.00",
+        "totalAssets": "3000000.00"
+      },
+      "expected": {
+        "liquidAssets": "2000000.00",
+        "totalAssets": "3000000.00",
+        "liquidAssetsRatio": "0.666667"
+      }
+    },
+    {
+      "id": "TV-LIQ-03",
+      "capability": "LIQUIDITY",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up)",
+      "description": "Total assets of zero: the ratio is 0.000000, not a division error.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "cash": "0.00",
+        "bankBalances": "0.00",
+        "segregatedCollateralAccount": "0.00",
+        "eligibleTreasuryBillsAndBonds": "0.00",
+        "totalAssets": "0.00"
+      },
+      "expected": {
+        "liquidAssets": "0.00",
+        "totalAssets": "0.00",
+        "liquidAssetsRatio": "0.000000"
+      }
+    },
+    {
+      "id": "TV-CAP-01",
+      "capability": "CORE_CAPITAL",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
+      "description": "Paid-up share capital 15,000,000 + capital grants 3,000,000 + reserves 2,500,000 + retained earnings 1,200,000 = 21,700,000 against the TZS 20,000,000 minimum: surplus 1,700,000.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "paidUpShareCapital": "15000000.00",
+        "capitalGrants": "3000000.00",
+        "reserves": "2500000.00",
+        "retainedEarnings": "1200000.00",
+        "minimumCapital": "20000000.00"
+      },
+      "expected": {
+        "coreCapital": "21700000.00",
+        "minimumCapital": "20000000.00",
+        "surplusOrShortfall": "1700000.00",
+        "meetsMinimum": true
+      }
+    },
+    {
+      "id": "TV-CAP-02",
+      "capability": "CORE_CAPITAL",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
+      "description": "Current-year loss: retained earnings −750,000.50 give core capital 19,749,999.50, a shortfall of 250,000.50 against 20,000,000.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "paidUpShareCapital": "15000000.00",
+        "capitalGrants": "3000000.00",
+        "reserves": "2500000.00",
+        "retainedEarnings": "-750000.50",
+        "minimumCapital": "20000000.00"
+      },
+      "expected": {
+        "coreCapital": "19749999.50",
+        "minimumCapital": "20000000.00",
+        "surplusOrShortfall": "-250000.50",
+        "meetsMinimum": false
+      }
+    },
+    {
+      "id": "TV-CAP-03",
+      "capability": "CORE_CAPITAL",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
+      "description": "Higher minimum set by BoT for the MFI (50,000,000): core capital 21,700,000 falls short by 28,300,000.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "paidUpShareCapital": "15000000.00",
+        "capitalGrants": "3000000.00",
+        "reserves": "2500000.00",
+        "retainedEarnings": "1200000.00",
+        "minimumCapital": "50000000.00"
+      },
+      "expected": {
+        "coreCapital": "21700000.00",
+        "minimumCapital": "50000000.00",
+        "surplusOrShortfall": "-28300000.00",
+        "meetsMinimum": false
+      }
+    },
+    {
+      "id": "TV-CAP-04",
+      "capability": "CORE_CAPITAL",
+      "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
+      "description": "Core capital exactly at the minimum meets it: surplus 0.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "paidUpShareCapital": "20000000.00",
+        "capitalGrants": "0.00",
+        "reserves": "0.00",
+        "retainedEarnings": "0.00",
+        "minimumCapital": "20000000.00"
+      },
+      "expected": {
+        "coreCapital": "20000000.00",
+        "minimumCapital": "20000000.00",
+        "surplusOrShortfall": "0.00",
+        "meetsMinimum": true
       }
     }
   ]

@@ -13,6 +13,11 @@ import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualResult;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.capital.CapitalAndLiquidity;
+import com.smss.loanmath.capital.CoreCapitalRequest;
+import com.smss.loanmath.capital.CoreCapitalResult;
+import com.smss.loanmath.capital.LiquidityRequest;
+import com.smss.loanmath.capital.LiquidityResult;
 import com.smss.loanmath.dpd.DaysPastDue;
 import com.smss.loanmath.dpd.DpdRequest;
 import com.smss.loanmath.dpd.DpdResult;
@@ -85,7 +90,9 @@ class GoldenVectorRunnerTest {
             "PROVISIONING", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkProvisioning),
             "PAR", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkPar),
             "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar),
-            "PAYOFF", new Adapter(PayoffQuote.class, GoldenVectorRunnerTest::checkPayoff));
+            "PAYOFF", new Adapter(PayoffQuote.class, GoldenVectorRunnerTest::checkPayoff),
+            "LIQUIDITY", new Adapter(CapitalAndLiquidity.class, GoldenVectorRunnerTest::checkLiquidity),
+            "CORE_CAPITAL", new Adapter(CapitalAndLiquidity.class, GoldenVectorRunnerTest::checkCoreCapital));
 
     @TestFactory
     Stream<DynamicTest> LM01_everyGoldenVectorRuns() {
@@ -331,6 +338,45 @@ class GoldenVectorRunnerTest {
         expectMoney(id, out, "penalties", r.penalties());
         expectMoney(id, out, "total", r.total());
         assertEquals(List.of(), r.parametersUsed(), id + " parametersUsed is empty: the payoff takes no rule value");
+    }
+
+    // LIQUIDITY and CORE_CAPITAL (§15.8) -----------------------------------------------------------
+
+    private static void checkLiquidity(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        LiquidityResult r = CapitalAndLiquidity.liquidAssetsRatio(new LiquidityRequest(
+                money(in, "cash"),
+                money(in, "bankBalances"),
+                money(in, "segregatedCollateralAccount"),
+                money(in, "eligibleTreasuryBillsAndBonds"),
+                money(in, "totalAssets")));
+
+        JsonNode out = v.get("expected");
+        expectMoney(id, out, "liquidAssets", r.liquidAssets());
+        expectMoney(id, out, "totalAssets", r.totalAssets());
+        assertEquals(new BigDecimal(out.get("liquidAssetsRatio").asString()), r.liquidAssetsRatio(),
+                id + " liquidAssetsRatio");
+        assertEquals(List.of(), r.parametersUsed(), id + " parametersUsed is empty: the ratio takes no rule value");
+    }
+
+    private static void checkCoreCapital(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        RuleValue<Amount> minimum = RuleValue.of("golden-vector.minimum_core_capital", id, money(in, "minimumCapital"));
+        CoreCapitalResult r = CapitalAndLiquidity.coreCapital(new CoreCapitalRequest(
+                money(in, "paidUpShareCapital"),
+                money(in, "capitalGrants"),
+                money(in, "reserves"),
+                money(in, "retainedEarnings"),
+                minimum));
+
+        JsonNode out = v.get("expected");
+        expectMoney(id, out, "coreCapital", r.coreCapital());
+        expectMoney(id, out, "minimumCapital", r.minimumCapital());
+        expectMoney(id, out, "surplusOrShortfall", r.surplusOrShortfall());
+        assertEquals(out.get("meetsMinimum").asBoolean(), r.meetsMinimum(), id + " meetsMinimum");
+        assertEquals(List.of(minimum), r.parametersUsed(), id + " parametersUsed echoes the minimum (BR-FIN-002)");
     }
 
     // helpers ---------------------------------------------------------------------------------------

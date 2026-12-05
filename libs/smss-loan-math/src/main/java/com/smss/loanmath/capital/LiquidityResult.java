@@ -12,10 +12,11 @@ import java.util.List;
  *
  * @param liquidAssets cash + bank balances + eligible T-bills and bonds
  * @param totalAssets total assets
- * @param liquidAssetsRatio liquidAssets ÷ totalAssets (defined result when total assets are zero)
- * @param parametersUsed the rule values the result was calculated with, for the caller to record rule key and version
+ * @param liquidAssetsRatio liquidAssets ÷ totalAssets as a decimal fraction, half-up to 6 decimals; 0.000000 when
+ *        total assets are zero
+ * @param parametersUsed the rule values the result was calculated with (none: the ratio takes no rule value)
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#10")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#10")
 public record LiquidityResult(
         Amount liquidAssets,
         Amount totalAssets,
