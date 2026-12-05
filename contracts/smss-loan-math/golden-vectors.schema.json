@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/smss-loan-math/golden-vectors.schema.json",
+  "title": "smss-loan-math golden-vector bundle",
+  "description": "Language-neutral golden test vectors of smss-loan-math (§15, D-17). The Java library and the DFA Kotlin port must both reproduce every vector to the shilling. Money is a decimal string with exactly 2 decimals (NUMERIC(18,2)); posted amounts are whole shillings. Rates are annual decimal strings with exactly 6 decimals (NUMERIC(9,6)). Regulatory and [Default] values appear as plain input values; in production they come from the rule engine with rule key and version. Unknown properties must be ignored by readers (additive evolution).",
+  "type": "object",
+  "required": ["bundleSchema", "library", "vectors"],
+  "properties": {
+    "bundleSchema": {
+      "description": "File name of this schema inside the artifact and contracts/smss-loan-math/.",
+      "const": "golden-vectors.schema.json"
+    },
+    "library": {
+      "type": "object",
+      "required": ["artifact", "version"],
+      "properties": {
+        "artifact": { "const": "com.smss:smss-loan-math" },
+        "version": { "$ref": "#/$defs/semver", "description": "Library version this bundle belongs to; the bundle is released with it." }
+      }
+    },
+    "conventions": {
+      "type": "object",
+      "description": "Human-readable restatement of the money, rate and rounding conventions.",
+      "additionalProperties": { "type": "string" }
+    },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/vector" }
+    }
+  },
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "money": {
+      "description": "TZS amount, NUMERIC(18,2), as a plain decimal string with exactly 2 decimals, for example \"184600.00\".",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,15})\\.[0-9]{2}$"
+    },
+    "rate": {
+      "description": "Annual rate as a decimal fraction, NUMERIC(9,6), exactly 6 decimals: 36 % is \"0.360000\".",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,2})\\.[0-9]{6}$"
+    },
+    "percent": {
+      "description": "A rate in percent at the precision stated in the SRS, for example \"53.10\"; compare after rounding half-up to the same number of decimals.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+    },
+    "capability": {
+      "description": "§15 capability the vector exercises. New values are added additively with the tickets that add vectors.",
+      "enum": [
+        "SCHEDULE",
+        "ACCRUAL",
+        "BACK_DATED_RECALCULATION",
+        "DPD",
+        "CLASSIFICATION",
+        "PROVISIONING",
+        "PAR",
+        "EAR",
+        "PAYOFF",
+        "LIQUIDITY",
+        "CORE_CAPITAL"
+      ]
+    },
+    "vector": {
+      "type": "object",
+      "required": ["id", "capability", "source", "description", "sinceVersion", "inputs", "expected"],
+      "properties": {
+        "id": {
+          "description": "Stable vector ID, for example TV-SCH-01. Never reused or renumbered.",
+          "type": "string",
+          "pattern": "^TV-[A-Z]+-[0-9]{2,}$"
+        },
+        "capability": { "$ref": "#/$defs/capability" },
+        "source": { "type": "string", "minLength": 1, "description": "Where the numbers come from (SRS section, reviewed spreadsheet)." },
+        "description": { "type": "string", "minLength": 1 },
+        "sinceVersion": { "$ref": "#/$defs/semver" },
+        "inputs": { "type": "object" },
+        "expected": { "type": "object", "description": "Expected outputs; every money value to the shilling. Only the stated fields are compared." },
+        "notes": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "capability": { "const": "SCHEDULE" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/scheduleInputs" }, "expected": { "$ref": "#/$defs/scheduleExpected" } } }
+        },
+        {
+          "if": { "properties": { "capability": { "const": "EAR" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/earInputs" }, "expected": { "$ref": "#/$defs/earExpected" } } }
+        }
+      ]
+    },
+    "scheduleInputs": {
+      "description": "§15.1. Mirrors com.smss.loanmath.schedule.ScheduleRequest.",
+      "type": "object",
+      "required": ["principal", "annualRate", "method", "periodBasis", "instalments", "roundingUnit"],
+      "properties": {
+        "principal": { "$ref": "#/$defs/money" },
+        "annualRate": { "$ref": "#/$defs/rate" },
+        "method": { "enum": ["ANNUITY", "EQUAL_PRINCIPAL"] },
+        "periodBasis": { "enum": ["MONTHLY", "FIXED_DAYS", "ACTUAL_365"] },
+        "periodDays": { "type": "integer", "minimum": 1 },
+        "instalments": { "type": "integer", "minimum": 1 },
+        "roundingUnit": { "$ref": "#/$defs/money", "description": "Product rounding unit [Default] TZS 100, a rule-engine value." },
+        "disbursementDate": { "type": "string", "format": "date" },
+        "dueDates": { "type": "array", "items": { "type": "string", "format": "date" } },
+        "financedFeePerInstalment": { "$ref": "#/$defs/money" }
+      }
+    },
+    "scheduleExpected": {
+      "type": "object",
+      "required": ["lines"],
+      "properties": {
+        "instalmentAmount": { "$ref": "#/$defs/money" },
+        "totalInterest": { "$ref": "#/$defs/money" },
+        "totalFees": { "$ref": "#/$defs/money" },
+        "totalRepayable": { "$ref": "#/$defs/money" },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["number", "interest", "principal", "instalment", "balanceAfter"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1 },
+              "dueDate": { "type": "string", "format": "date" },
+              "interest": { "$ref": "#/$defs/money" },
+              "principal": { "$ref": "#/$defs/money" },
+              "fee": { "$ref": "#/$defs/money" },
+              "instalment": { "$ref": "#/$defs/money" },
+              "balanceAfter": { "$ref": "#/$defs/money" }
+            }
+          }
+        }
+      }
+    },
+    "earInputs": {
+      "description": "§15.6. Mirrors com.smss.loanmath.ear.EarRequest; basedOn/principal/feesDeductedAtPayout document how netAmountReceived was derived.",
+      "type": "object",
+      "required": ["netAmountReceived", "cashFlows", "periodsPerYear"],
+      "properties": {
+        "basedOn": { "type": "string", "pattern": "^TV-[A-Z]+-[0-9]{2,}$" },
+        "principal": { "$ref": "#/$defs/money" },
+        "feesDeductedAtPayout": { "$ref": "#/$defs/money" },
+        "netAmountReceived": { "$ref": "#/$defs/money" },
+        "periodsPerYear": { "type": "integer", "minimum": 1 },
+        "method": { "type": "string", "description": "EAR formula identifier (OI-16); a rule-engine value." },
+        "cashFlows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["period", "amount"],
+            "properties": {
+              "period": { "type": "integer", "minimum": 1 },
+              "amount": { "$ref": "#/$defs/money" }
+            }
+          }
+        }
+      }
+    },
+    "earExpected": {
+      "type": "object",
+      "required": ["periodicRatePercent", "nominalAnnualRatePercent", "effectiveAnnualRatePercent"],
+      "properties": {
+        "periodicRatePercent": { "$ref": "#/$defs/percent" },
+        "nominalAnnualRatePercent": { "$ref": "#/$defs/percent" },
+        "effectiveAnnualRatePercent": { "$ref": "#/$defs/percent" }
+      }
+    }
+  }
+}

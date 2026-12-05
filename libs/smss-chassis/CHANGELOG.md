@@ -18,6 +18,43 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 - Every Money factory and operation refuses a value beyond NUMERIC(18,2) (more than 16 integer
   digits) with `ArithmeticException`, so nothing is truncated on the way to the database.
 
+### Added (smss-chassis#04, §17.1 outbox, §18.3 envelope, D-30)
+- `OutboxPublisher` is implemented (was UNIMPLEMENTED, now STABLE): `OutboxPublisher.jdbc(dataSource,
+  source, clock, json, correlationId)`. `publish(OutboxMessage)` writes the outbox row in the caller's
+  transaction and refuses to run without an active Spring transaction on that `DataSource` (JPA or
+  JDBC transaction manager). The row holds the full §18.3 envelope: `event_id` UUID v7 (time-ordered),
+  `mfi_id` from `TenantContext` (none: `MissingTenantException`), `aggregate_seq` 1, 2, 3... per
+  (mfi_id, aggregate_id) with no gaps under concurrent writers or rollbacks, `occurred_at` from
+  `SmssClock` (truncated to microseconds), `correlation_id` from the supplier. Payload must serialise
+  to a JSON object.
+- `OutboxMessage(eventType, eventVersion, aggregateType, aggregateId, valueDate, payload)`: the
+  publisher assigns `aggregate_seq`.
+- `OutboxTables.migrationSql(schema)`: Flyway SQL for `outbox` and `outbox_aggregate_seq` with
+  `mfi_id uuid NOT NULL`, forced RLS and the `tenant_isolation` policy, plus the retention policies.
+- `OutboxRetentionJob` (decision proposal G6): deletes the service's own outbox rows older than the
+  retention (7 days [Default]) in batches (1000 [Default]); `@Scheduled` on
+  `smss.outbox.retention.cron` (default `0 17 * * * *`); runs without tenant only.
+- Test fixtures: `OutboxTestSupport.envelopes(dataSource, aggregateId)` and
+  `schemaErrors(schemaId, json)` for producer contract tests against published JSON Schemas.
+
+### Added (smss-chassis#05, §17.1 inbox, §18.3 consumer rules, D-30)
+- `InboxGuard` is implemented (was UNIMPLEMENTED, now STABLE): `InboxGuard.jdbc(dataSource,
+  transactionManager, clock)`. `handleOnce(consumer, envelope, handler)` starts and commits its own
+  transaction with `TenantContext` set from the envelope's `mfi_id`, inserts the inbox row
+  (consumer, event_id, processed_at from `SmssClock`) and then runs the handler in the same
+  transaction. A redelivered event_id returns `false` without running the handler (concurrent
+  duplicates included); a handler exception rolls the inbox row back and propagates. Refused
+  (`IllegalStateException`) inside an active transaction, so the commit always precedes the 2xx.
+- `EventsEndpoint`: body of a consumer's `POST /events` controller. `receive(caller, body, handler)`
+  accepts only the relay's service account (`RELAY_CLIENT_ID` = `cdc-relay`, configurable; 401
+  UNAUTHENTICATED without a caller, 403 FORBIDDEN otherwise), reads the §18.3 envelope with
+  `readEnvelope(JsonNode)` (400 VALIDATION_FAILED when malformed; unknown envelope and payload fields
+  ignored; payload handed over as a `JsonNode`) and answers 204 after the commit, also for a
+  redelivery.
+- `InboxTables.migrationSql(schema)`: Flyway SQL for `inbox (mfi_id, consumer, event_id,
+  processed_at)`, primary key `(mfi_id, consumer, event_id)`, `mfi_id uuid NOT NULL`, forced RLS and
+  the `tenant_isolation` policy.
+
 ### Added (smss-chassis#08, D-14: service-to-service client-credentials JWT)
 - `ServiceTokenProvider` is implemented (was UNIMPLEMENTED, now INCUBATING):
   `ServiceTokenProvider.clientCredentials(tokenUri, clientId, clientSecret)`.
@@ -56,6 +93,23 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
   The chassis takes `jakarta.persistence` from the service's classpath (data-jpa).
 - Callers that fed `Money.parse` exponent or "+"-signed text must send a plain decimal instead.
+- Add `OutboxTables.migrationSql("<schema>")` to a Flyway migration; drop any own outbox table.
+- Replace `OutboxPublisher.unimplemented()` with `OutboxPublisher.jdbc(dataSource, "<package>",
+  clock, objectMapper, correlationIdSupplier)` on the same tenant-scoped `DataSource` your
+  transaction manager uses, and call it in the `@Transactional` method that saves the entity.
+- Build messages with the constructor without `aggregateSeq`; a non-zero `aggregateSeq` is refused.
+- Register `new OutboxRetentionJob(dataSource, clock, retention, batchSize)` as a bean and enable
+  scheduling. Keep the retention longer than cdc-relay's delivery and retry window.
+- The publisher uses spring-jdbc from the service's classpath (`compileOnly` in the chassis).
+- Consumers: add `InboxTables.migrationSql("<schema>")` to a Flyway migration and drop any own inbox
+  table. Replace `InboxGuard.unimplemented()` with `InboxGuard.jdbc(dataSource, transactionManager,
+  clock)` on the tenant-scoped `DataSource` and the transaction manager over it. Expose
+  `@PostMapping("/events") ResponseEntity<Void> events(@RequestBody JsonNode body)` returning
+  `new EventsEndpoint(guard, "<package>").receive(caller, body, handler)`, with the caller from the
+  verified JWT (smss-chassis#08). Do not annotate the controller or the call `@Transactional`; the
+  handler's `@Transactional` service methods join the inbox transaction.
+- The test-fixtures variant now brings `com.networknt:json-schema-validator`; put your
+  `contracts/` on the test classpath under `contracts/` to validate payloads.
 - Service-to-service auth (#08): add `spring-boot-starter-oauth2-resource-server` (Spring Security 7
   is `compileOnly` in the chassis). Declare `JwtDecoder` with `ServiceSecurity.jwtDecoder(
   ${KEYCLOAK_ISSUER_URI}, ${KEYCLOAK_JWK_SET_URI}, ServiceSecurity.DEFAULT_AUDIENCE)` and

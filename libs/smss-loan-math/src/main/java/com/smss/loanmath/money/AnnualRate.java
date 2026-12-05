@@ -1,0 +1,48 @@
+package com.smss.loanmath.money;
+
+import com.smss.loanmath.Api;
+import com.smss.loanmath.LoanMathInputException;
+import com.smss.loanmath.Stability;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+/**
+ * A nominal annual rate as an exact decimal fraction at NUMERIC(9,6) (§15 preamble): 36 % is
+ * {@code 0.360000}. More than 6 decimals, more than 3 integer digits or a negative value is rejected
+ * with {@link LoanMathInputException#INVALID_RATE}; nothing is rounded silently.
+ */
+@Api(stability = Stability.STABLE, since = "0.1.0")
+public record AnnualRate(BigDecimal value) {
+
+    /** Stored scale: NUMERIC(9,6). */
+    public static final int SCALE = 6;
+
+    /** Stored precision: NUMERIC(9,6). */
+    public static final int PRECISION = 9;
+
+    public AnnualRate {
+        if (value.signum() < 0 || value.stripTrailingZeros().scale() > SCALE) {
+            throw new LoanMathInputException(LoanMathInputException.INVALID_RATE,
+                    "rate " + value.toPlainString() + " must be a non-negative annual decimal with at most " + SCALE + " decimals");
+        }
+        value = value.setScale(SCALE, RoundingMode.UNNECESSARY);
+        if (value.precision() > PRECISION) {
+            throw new LoanMathInputException(LoanMathInputException.INVALID_RATE,
+                    "rate " + value.toPlainString() + " exceeds NUMERIC(" + PRECISION + "," + SCALE + ")");
+        }
+    }
+
+    public static AnnualRate of(BigDecimal value) {
+        return new AnnualRate(value);
+    }
+
+    public static AnnualRate of(String value) {
+        return new AnnualRate(new BigDecimal(value));
+    }
+
+    /** Plain decimal string with 6 decimals, e.g. "0.360000". */
+    @Override
+    public String toString() {
+        return value.toPlainString();
+    }
+}

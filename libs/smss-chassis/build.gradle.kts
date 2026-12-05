@@ -71,6 +71,9 @@ dependencies {
     compileOnly(springBootBom)
     compileOnly("org.springframework:spring-webmvc")
     compileOnly("org.springframework:spring-tx")
+    // smss-chassis#04: the outbox publisher joins the caller's transaction through spring-jdbc
+    // (DataSourceUtils / JdbcTemplate); every service has it through spring-boot-starter-data-jpa.
+    compileOnly("org.springframework:spring-jdbc")
     compileOnly("jakarta.servlet:jakarta.servlet-api")
     compileOnly("jakarta.validation:jakarta.validation-api")
     compileOnly("tools.jackson.core:jackson-databind")
@@ -91,6 +94,9 @@ dependencies {
     // Kept equal to the Spring Boot 4.2.0 BOM (testcontainers 2.0.5, postgresql 42.7.14).
     "testFixturesApi"("org.testcontainers:testcontainers-postgresql:2.0.5")
     "testFixturesApi"("org.postgresql:postgresql:42.7.14")
+    // OutboxTestSupport (smss-chassis#04): producers validate outbox rows against their published
+    // JSON Schemas; brings Jackson 3 (tools.jackson) with it.
+    "testFixturesApi"(libs.json.schema.validator)
 
     // Tests only: prove tenant scoping through real JdbcTemplate and Hibernate (JPA) on PostgreSQL.
     testImplementation("org.springframework:spring-jdbc")

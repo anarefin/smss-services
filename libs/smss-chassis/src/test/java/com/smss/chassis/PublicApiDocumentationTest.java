@@ -1,6 +1,7 @@
 package com.smss.chassis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -84,6 +85,8 @@ class PublicApiDocumentationTest {
                 .filter(c -> c.getAnnotation(Api.class) != null)
                 .filter(c -> c.getAnnotation(Api.class).stability() == Stability.UNIMPLEMENTED)
                 .toList();
+        // Shrinks as delivering tickets ship (smss-chassis#02 TenantDataSource, #04 OutboxPublisher, ...).
+        assertFalse(unimplemented.isEmpty(), "expected the unimplemented capabilities, got " + unimplemented);
         int calls = 0;
         for (Class<?> type : unimplemented) {
             String ticket = type.getAnnotation(Api.class).ticket();
@@ -105,8 +108,7 @@ class PublicApiDocumentationTest {
                 }
             }
         }
-        // every UNIMPLEMENTED type had at least one entry point exercised (the count shrinks as tickets ship)
-        assertTrue(calls >= unimplemented.size(), "only " + calls + " entry points exercised for " + unimplemented);
+        assertTrue(calls >= unimplemented.size(), "only " + calls + " entry points exercised");
     }
 
     private static void expectNotYetImplemented(Class<?> type, Method m, Object target, String ticket) throws Exception {
