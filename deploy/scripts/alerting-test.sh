@@ -32,7 +32,10 @@ run_check() { local name="$1"; shift; local out; if out=$("$@" 2>&1); then ok "$
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/smss-alerting.XXXXXX")
 PROJECT="${ALERTING_PROJECT:-smss-alerting}"
-DC=(docker compose -p "$PROJECT" -f "$HERE/docker-compose.yml" --profile obs)
+SAMPLE="${ALERTING_SAMPLE:-aml}"
+# the sample service skeleton has no smss-chassis ServiceSecurity yet: see scripts/obs-smoke/skeleton-no-security.env
+printf 'services:\n  %s:\n    env_file: ["%s"]\n' "$SAMPLE" "$HERE/scripts/obs-smoke/skeleton-no-security.env" > "$WORK/override.yml"
+DC=(docker compose -p "$PROJECT" -f "$HERE/docker-compose.yml" -f "$WORK/override.yml" --profile obs)
 cleanup() {
   rm -rf "$WORK"
   [ "${ALERTING_LIVE:-1}" = 1 ] && [ "${ALERTING_KEEP:-0}" != 1 ] && "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1
@@ -103,7 +106,6 @@ PROM="http://127.0.0.1:$PROMETHEUS_HOST_PORT"; PAGER="http://127.0.0.1:$ONCALL_P
 # Alertmanager has no host port (monitoring network only): read its API from inside its own container.
 am_get() { "${DC[@]}" exec -T alertmanager wget -qO- "http://localhost:9093$1"; }
 ACKER=oncall-engineer-1
-SAMPLE="${ALERTING_SAMPLE:-aml}"
 docker image inspect "smss/$SAMPLE:dev" >/dev/null 2>&1 || { bad "live: image smss/$SAMPLE:dev missing" "build it first (see header)"; echo "$PASS passed, $FAIL failed"; exit 1; }
 
 echo "== live: starting project $PROJECT (ack target $SMSS_ALERT_P1_ACK_TARGET)"

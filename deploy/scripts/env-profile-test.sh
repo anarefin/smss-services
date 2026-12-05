@@ -103,6 +103,15 @@ for p in "${PROFILES[@]}"; do
     if [ -z "$img" ] || ! docker image inspect "$img" >/dev/null 2>&1; then
       bad "SIM_007_SMOKE [$p] $s sees $SWITCH=$want" "image '$img' not built (see header)"; continue
     fi
+    # --no-deps skips vault-bootstrap, which creates each service's subpath of the vault-tokens volume; a missing
+    # subpath stops the container from starting. Create the subpaths (empty) in this throwaway project's volumes.
+    jq -r --arg s "$s" '.services[$s].volumes[]? | select(.type=="volume" and .volume.subpath) | "\(.source) \(.volume.subpath)"' <<<"$cfg" |
+      while read -r src sub; do
+        vol="${PROJECT}_$src"
+        docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create \
+          --label "com.docker.compose.project=$PROJECT" --label "com.docker.compose.volume=$src" "$vol" >/dev/null
+        docker run --rm --pull never --user 0 --entrypoint mkdir -v "$vol:/v" "$img" -p "/v/$sub" >/dev/null 2>&1
+      done
     seen=$(dc "$p" run --rm --no-deps --pull never --entrypoint printenv "$s" "$SWITCH" 2>/dev/null | tr -d '\r')
     [ "$seen" = "$want" ] && ok "SIM_007_SMOKE [$p] $s sees $SWITCH=$want" \
       || bad "SIM_007_SMOKE [$p] $s sees $SWITCH=$want" "container saw '$seen'"

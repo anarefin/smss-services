@@ -86,8 +86,12 @@ for svc in $(grep -v '^#' "$HERE/bootstrap/services.list"); do
 done
 
 echo "== AC3 database bootstrap: schema + non-superuser role per service, no BYPASSRLS, level 3 database"
-n=$(psql_admin -d smss -c "SELECT count(*) FROM pg_roles r JOIN pg_namespace n ON n.nspname=r.rolname AND n.nspowner=r.oid WHERE NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole AND NOT r.rolcreatedb")
+n=$(psql_admin -d smss -c "SELECT count(*) FROM pg_roles r JOIN pg_namespace n ON n.nspname=r.rolname AND n.nspowner=r.oid WHERE NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND r.rolname NOT LIKE '%\_maintenance'")
 [ "$n" = 18 ] && ok "PC02_AC3 18 service roles own their schema, none SUPERUSER/BYPASSRLS" || bad "PC02_AC3 roles/schemas" "got $n"
+# CHANGE-REQUESTS #13: each service also gets a NOLOGIN <svc>_maintenance role owning the schema that holds the
+# smss-chassis SECURITY DEFINER retention/sweep functions.
+n=$(psql_admin -d smss -c "SELECT count(*) FROM pg_roles r JOIN pg_namespace n ON n.nspname=r.rolname AND n.nspowner=r.oid WHERE r.rolname LIKE '%\_maintenance' AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls")
+[ "$n" = 18 ] && ok "PC02_AC3 CR13 18 NOLOGIN maintenance roles own their schema, none SUPERUSER/BYPASSRLS" || bad "PC02_AC3 maintenance roles" "got $n"
 check "PC02_AC3 FR-PLT-011 no service role has BYPASSRLS" test "$(psql_admin -d smss -c "SELECT count(*) FROM pg_roles WHERE rolname IN ($(grep -v '^#' "$HERE/bootstrap/services.list" | tr '-' '_' | sed "s/.*/'&'/" | paste -sd, -)) AND rolbypassrls")" = 0
 if psql_as aml smss -c "CREATE TABLE finance.intruder(id int)" >/dev/null 2>&1; then bad "PC02_AC3 aml cannot write finance schema"; else ok "PC02_AC3 aml cannot write finance schema"; fi
 rls=$(psql_as aml smss <<'SQL'
@@ -104,7 +108,7 @@ SQL
 )
 [ "$(tail -1 <<<"$rls")" = 0 ] && ok "PC02_AC3 FORCE RLS applies to the owning service role (no tenant -> zero rows)" || bad "PC02_AC3 RLS" "$rls"
 "${DC[@]}" exec -T postgres sh /opt/smss/create-mfi-database.sh smss_mfi_smoke >/dev/null 2>&1
-n=$(psql_admin -d smss_mfi_smoke -c "SELECT count(*) FROM pg_namespace n JOIN pg_roles r ON r.oid=n.nspowner AND r.rolname=n.nspname")
+n=$(psql_admin -d smss_mfi_smoke -c "SELECT count(*) FROM pg_namespace n JOIN pg_roles r ON r.oid=n.nspowner AND r.rolname=n.nspname WHERE r.rolname NOT LIKE '%\_maintenance'")
 [ "$n" = 18 ] && ok "PC02_AC3 level 3 MFI database has the 18 service schemas" || bad "PC02_AC3 level 3 database" "got $n"
 check "PC02_AC3 service role can use its schema in the level 3 database" psql_as loan_servicing smss_mfi_smoke -c "CREATE TABLE t(id int); DROP TABLE t;"
 

@@ -34,6 +34,7 @@ services:
     networks: [smss-internal]
     logging: { driver: json-file, options: { labels: "com.docker.compose.service,com.docker.compose.project" } }
   aml:
+    env_file: ["$HERE/scripts/obs-smoke/skeleton-no-security.env"]   # skeleton has no ServiceSecurity yet
     environment:
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: DEBUG   # DispatcherServlet logs inside the request
 EOF
