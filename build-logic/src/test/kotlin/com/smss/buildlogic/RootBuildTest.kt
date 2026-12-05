@@ -13,6 +13,7 @@ class RootBuildTest {
         File(repoRoot, "CLAUDE.md").readLines()
             .mapNotNull { Regex("""^\| `([^`]+)/` \|""").find(it)?.groupValues?.get(1) }
             .filter { it != "deploy" } // platform-compose is the root build itself
+            .filter { it != "apps/dfa-android" } // D-15: the DFA is a separate Android Gradle build
             .toSet()
 
     /** Module directories declared in settings.gradle.kts (the `smssModules` list). */
@@ -26,8 +27,23 @@ class RootBuildTest {
     @Test
     fun PC01_rootBuildListsEveryPackageFromRootPackageTableAsItsOwnModule() {
         val packages = packageDirs()
-        assertTrue(packages.size >= 23, "package table parsed: $packages")
+        assertTrue(packages.size >= 22, "package table parsed: $packages")
         assertEquals(packages.sorted(), settingsModules().sorted())
+    }
+
+    @Test
+    fun PC01_dfaAndroidIsASeparateAndroidBuildNotIncludedInTheRootBuild() {
+        // D-15 (DECISIONS.md wins over the package table): apps/dfa-android is its own Android Gradle build.
+        assertTrue("apps/dfa-android" !in settingsModules(), "settings.gradle.kts must not include apps/dfa-android")
+    }
+
+    @Test
+    fun PC01_cleanCheckoutBuildScriptBuildsEveryModuleWithOneCommand() {
+        val script = File(repoRoot, "deploy/scripts/clean-build-check.sh")
+        assertTrue(script.isFile && script.canExecute(), "executable deploy/scripts/clean-build-check.sh")
+        val text = script.readText()
+        // Builds a pristine export of HEAD (no local build output, no untracked files) with one Gradle command.
+        listOf("git archive", "HEAD", "./gradlew", "build").forEach { assertTrue(text.contains(it), "script uses '$it'") }
     }
 
     @Test

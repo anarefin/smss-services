@@ -63,7 +63,7 @@ tasks.register<Exec>("dockerImage") {
     commandLine("docker", "build", "-t", "smss/${project.name}:$imageTag", "-f", "Dockerfile", ".")
 }
 
-// D-32(c): >= 90 % line coverage on the `service` package; `check` (and so `build`) fails below it.
+// D-32(c): >= 90 % line coverage on the `service` package and its subpackages; `check` (and so `build`) fails below it.
 // A skeleton without a `service` package has nothing to measure and passes.
 // Local escape hatch only (never in CI): -PenforceCoverage=false
 val enforceCoverage = providers.gradleProperty("enforceCoverage").map { it.toBoolean() }.getOrElse(true)
@@ -78,7 +78,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     violationRules {
         rule {
             element = "PACKAGE"
-            includes = listOf("com.smss.*.service")
+            includes = listOf("com.smss.*.service", "com.smss.*.service.*")
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"

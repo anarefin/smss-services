@@ -39,7 +39,8 @@ dependencyResolutionManagement {
     }
 }
 
-// One entry per package directory from the root CLAUDE.md package table (checked by build-logic tests).
+// One entry per package directory from the root CLAUDE.md package table (checked by build-logic tests),
+// except apps/dfa-android: the DFA is a separate Android Gradle build (D-15), built on its own.
 val smssModules = listOf(
     // Libraries (published artifacts)
     "libs/smss-chassis", "libs/smss-loan-math",
@@ -49,8 +50,8 @@ val smssModules = listOf(
     "services/exceptions-recon", "services/finance", "services/institution-iam", "services/integration-hub",
     "services/loan-servicing", "services/migration-service", "services/notifications",
     "services/payment-tracker", "services/provider-sim", "services/rule-engine", "services/sector-reports",
-    // Channels (each owner adds its own build script)
-    "apps/web-workspace", "apps/dfa-android",
+    // Channels (each owner adds its own build script); apps/dfa-android is its own Android build (D-15)
+    "apps/web-workspace",
     // Acceptance suite (D-19)
     "tests/e2e",
 )

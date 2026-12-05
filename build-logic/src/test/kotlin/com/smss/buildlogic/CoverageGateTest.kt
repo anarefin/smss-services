@@ -44,6 +44,28 @@ class CoverageGateTest {
             .build(":services:demo:check")
     }
 
+    @Test
+    fun PC01_coverageGateAlsoCoversSubpackagesOfTheServicePackage() {
+        val fx = Fixture().apply {
+            module("services/demo", """plugins { id("smss.spring-service") }""")
+            file("services/demo/src/main/java/com/smss/demo/service/loan/Calc.java", serviceClass.replace("demo.service;", "demo.service.loan;"))
+            file(
+                "services/demo/src/test/java/com/smss/demo/service/loan/CalcTest.java",
+                """
+                package com.smss.demo.service.loan;
+                import org.junit.jupiter.api.Test;
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+                class CalcTest { @Test void t() { assertEquals(2, new Calc().a(1)); } }
+                """,
+            )
+        }
+        val result = fx.fail(":services:demo:check")
+        assertTrue(
+            result.output.contains("lines covered ratio is"),
+            "coverage gate must include com.smss.<svc>.service.* subpackages:\n" + result.output.takeLast(1500),
+        )
+    }
+
     private val branchyLib = """
         package com.smss.demo;
         public final class Sign {

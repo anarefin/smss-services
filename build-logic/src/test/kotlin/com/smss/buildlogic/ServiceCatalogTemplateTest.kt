@@ -46,4 +46,25 @@ class ServiceCatalogTemplateTest {
         // CHANGE-REQUESTS #5: the Temporal SDK version smss-chassis compiles against (D-24)
         assertTrue(out.contains("TEMPORAL=io.temporal:temporal-sdk:1.41.1"), out)
     }
+
+    @Test
+    fun PC01_serviceUsingAnotherServicesCatalogFailsTheBuild() {
+        val toml = template.readText()
+        val fx = Fixture().apply {
+            settingsPlugins = "id(\"smss.service-catalogs\")"
+            module("services/teller", """plugins { id("smss.java-conventions") }""")
+            module(
+                "services/loan-desk",
+                """
+                plugins { id("smss.java-conventions") }
+                dependencies { implementation(smssTeller.smss.chassis) }
+                """,
+            )
+        }
+        fx.file("services/teller/gradle/smss.versions.toml", toml)
+        fx.file("services/loan-desk/gradle/smss.versions.toml", toml)
+
+        val out = fx.fail(":services:loan-desk:help").output
+        assertTrue(out.contains("smssTeller") && out.contains("D-16"), out.takeLast(2000))
+    }
 }

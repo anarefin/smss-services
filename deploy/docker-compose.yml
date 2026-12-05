@@ -480,9 +480,10 @@ services:
     cpus: 0.25
     command:
       - --config.file=/etc/prometheus/prometheus.yml
-      # 35 days: the monthly availability report (NFR-AVL-001, platform-compose#05) needs the whole previous month
+      # 35 days: the monthly availability report (NFR-AVL-001, platform-compose#05) needs the whole previous month.
+      # No retention.size cap: a size cap could drop samples inside the 35-day window. Sizing: the dev stack
+      # (18 services + infra, 15 s scrape) stays well under 1 GB for 35 days; the volume is the only limit.
       - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-35d}
-      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro

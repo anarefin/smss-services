@@ -183,4 +183,12 @@ class ObservabilityStackTest {
         val mfis = File(deploy, "grafana/mfis.list").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
         assertTrue(mfis.size >= 2 && mfis.all { Regex("[0-9a-f-]{36} [a-z0-9-]+").matches(it) }, "synthetic MFIs: $mfis")
     }
+
+    @Test
+    fun NFR_AVL_001_prometheusKeepsAtLeast35DaysWithNoSizeCapThatCouldCutTheMonthlyWindow() {
+        val compose = File(deploy, "docker-compose.yml").readText()
+        assertFalse(compose.contains("storage.tsdb.retention.size"), "no size cap on Prometheus retention")
+        val days = Regex("storage\\.tsdb\\.retention\\.time=\\$\\{PROMETHEUS_RETENTION:-(\\d+)d}").find(compose)
+        assertTrue(days != null && days.groupValues[1].toInt() >= 35, "retention.time default >= 35d")
+    }
 }
