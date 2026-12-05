@@ -26,8 +26,23 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   - `CursorPageRequest`, `CursorPage`, `Cursors`: cursor pagination, default 50, max 500.
   - `IfMatch`: If-Match check (428 / 412 VERSION_CONFLICT) and `etag(version)`.
   - `SmssJsonModule`: Jackson 3 module for Money as two-decimal strings and ISO-8601 dates/timestamps.
+- smss-chassis#07, Money (§17.1, §21.4 as amended by D-28 / D-32):
+  - `MoneyConverter`: auto-applied JPA converter, Money <-> NUMERIC(18,2), exact on read.
+  - `Money.divide(BigDecimal, RoundingMode)`; `Money.PRECISION` (18).
+  - Every Money factory and operation refuses a value beyond NUMERIC(18,2) (more than 16 integer
+    digits) with `ArithmeticException`.
+
+### Changed
+- smss-chassis#07: `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict
+  plain decimal `-?digits[.d{1,2}]`, at most 20 characters, checked before any `BigDecimal` is built.
+  Exponents ("1e9"), "+", whitespace, grouping and non-ASCII digits now throw `NumberFormatException`
+  (JSON: invalid-money error) instead of being parsed (blocks BigDecimal exponent amplification).
 
 ### Upgrade notes
+- Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
+  `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
+  (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
+  The chassis takes `jakarta.persistence` from the service's classpath (data-jpa).
 - Add `@RestControllerAdvice public class ApiExceptionHandler extends ProblemAdvice {}` and
   `@Bean SmssJsonModule smssJsonModule()` to the service. Remove any own problem+json handler.
 - The new types use Spring MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 from the

@@ -53,6 +53,8 @@ dependencies {
     compileOnly("jakarta.servlet:jakarta.servlet-api")
     compileOnly("jakarta.validation:jakarta.validation-api")
     compileOnly("tools.jackson.core:jackson-databind")
+    // smss-chassis#07: JPA AttributeConverter for Money (services have jakarta.persistence via data-jpa).
+    compileOnly("jakarta.persistence:jakarta.persistence-api")
 
     testImplementation("org.springframework:spring-webmvc")
     testImplementation("org.springframework:spring-tx")
@@ -68,6 +70,13 @@ dependencies {
     testImplementation(libs.json.schema.validator)
     testImplementation("tools.jackson.core:jackson-databind")
     testImplementation(gradleTestKit())
+
+    // smss-chassis#07: Money through Hibernate into a real PostgreSQL NUMERIC(18,2) column.
+    testImplementation("jakarta.persistence:jakarta.persistence-api")
+    testImplementation("org.hibernate.orm:hibernate-core")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testRuntimeOnly("org.postgresql:postgresql")
 }
 
 tasks.test {
@@ -81,3 +90,21 @@ tasks.test {
     // -PupdateApiBaseline=true rewrites contracts/smss-chassis/public-api.txt (additive changes only).
     systemProperty("smss.chassis.updateApiBaseline", providers.gradleProperty("updateApiBaseline").getOrElse("false"))
 }
+
+// smss-chassis#07 AC 5: 100 % branch (and line) coverage on the money package, always enforced.
+val moneyCoverage = tasks.register<JacocoCoverageVerification>("moneyCoverageVerification") {
+    description = "Fails unless com.smss.chassis.money has 100 % branch and line coverage."
+    group = "verification"
+    dependsOn(tasks.test)
+    executionData(tasks.test.map { t -> t.extensions.getByType<JacocoTaskExtension>().destinationFile!! })
+    sourceDirectories.from(sourceSets.main.map { it.allJava.srcDirs })
+    classDirectories.from(sourceSets.main.map { m -> m.output.classesDirs.asFileTree.matching { include("com/smss/chassis/money/**") } })
+    violationRules {
+        rule {
+            element = "BUNDLE"
+            limit { counter = "BRANCH"; value = "COVEREDRATIO"; minimum = "1.0".toBigDecimal() }
+            limit { counter = "LINE"; value = "COVEREDRATIO"; minimum = "1.0".toBigDecimal() }
+        }
+    }
+}
+tasks.check { dependsOn(moneyCoverage) }
