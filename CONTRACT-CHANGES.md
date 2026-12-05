@@ -29,6 +29,7 @@ The single record of every **published** contract change and of which consuming 
 |---|---|---|---|---|---|---|---|
 | CC-000 | 2026-12-05 | loan-servicing | `loan.RepaymentAllocated` — `contracts/loan-servicing/events/RepaymentAllocated.json` | ADDITIVE | 1.0 → 1.1 | EXAMPLE | EXAMPLE |
 | CC-001 | 2026-12-05 | smss-chassis | smss-chassis public API 0.1.0 (`contracts/smss-chassis/public-api.md`, `public-api.txt`) + §18.3 envelope, `exception.Raised`, `exception.Resolved`, `platform.UsageReported` — `contracts/smss-chassis/events/*.json` | ADDITIVE | — → 0.1.0 / schemas v1 | smss-chassis#01, D-16, D-30, D-04, D-23 | PROPOSED |
+| CC-002 | 2026-12-05 | smss-loan-math | smss-loan-math public API 0.1.0 (`contracts/smss-loan-math/public-api.md`, `public-api.txt`) + golden-vector bundle `contracts/smss-loan-math/golden-vectors.json` and schema `golden-vectors.schema.json` | ADDITIVE | — → 0.1.0 / bundle 0.1.0 | smss-loan-math#01, §15, D-17, D-32 | PROPOSED |
 
 ## Changes
 
@@ -87,3 +88,24 @@ The single record of every **published** contract change and of which consuming 
 - [ ] rule-engine: PENDING — — —
 - [ ] sector-reports: PENDING — — —
 - [ ] web-workspace: PENDING — — —
+
+### CC-002 — Publish smss-loan-math 0.1.0 public API, conventions and golden-vector bundle
+
+- **Owner:** smss-loan-math
+- **Contract file(s):** `contracts/smss-loan-math/public-api.md`, `contracts/smss-loan-math/public-api.txt`, `contracts/smss-loan-math/golden-vectors.json`, `contracts/smss-loan-math/golden-vectors.schema.json`
+- **Kind / version:** ADDITIVE (first publication), artifact `com.smss:smss-loan-math:0.1.0`, with the bundle as `com.smss:smss-loan-math:0.1.0:golden-vectors@json` and its schema as `:golden-vectors-schema@json`
+- **Source:** smss-loan-math#01 / §15 preamble, D-17, D-32
+- **Contract MR:** `contracts/smss-loan-math/CC-002-publish-smss-loan-math` (!—)
+- **What changed:** first loan-math artifact. One entry point per §15 capability (`ScheduleGenerator` 15.1, `DailyAccrual` 15.2, `BackDatedRecalculation` 15.3, `DaysPastDue` 15.4, `PortfolioQuality` 15.5, `EffectiveAnnualRate` 15.6, `PayoffQuote` 15.7, `CapitalAndLiquidity` 15.8) with request/result records in domain terms, all UNIMPLEMENTED (calls throw `NotYetImplementedException` naming the delivering ticket). STABLE conventions: `Amount` (exact NUMERIC(18,2), posted amounts half-up to whole shillings), `AnnualRate` (NUMERIC(9,6) annual decimal), `RuleValue` (every regulatory/[Default] value is a caller input with rule key + version; results echo them in `parametersUsed()`), `LoanMathInputException` stable codes. Golden-vector bundle format (JSON Schema 2020-12) with TV-SCH-01 and TV-EAR-01, versioned with the library. Compatibility rules in `libs/smss-loan-math/CHANGELOG.md`.
+- **What consumers must do:** pin `smss-loan-math = "0.1.0"` in `services/<name>/gradle/smss.versions.toml` and declare it by coordinates (never `project(...)`); code against the entry points, passing rule-engine values as `RuleValue` and storing `parametersUsed()` + `LoanMathInfo.version()` on each decision; upgrade to the MINOR that implements a capability before calling it. dfa-mobile downloads `com.smss:smss-loan-math:<version>:golden-vectors@json` and runs every vector in its Kotlin port. Mark `N/A` if the service does no §15 calculation.
+- **Old version removal (BREAKING only):** n/a
+
+**Consumer adoption**
+
+- [ ] collections: PENDING — — —
+- [ ] compliance-reporting: PENDING — — —
+- [ ] customer-origination: PENDING — — —
+- [ ] dfa-mobile: PENDING — — —
+- [ ] finance: PENDING — — —
+- [ ] loan-servicing: PENDING — — —
+- [ ] migration-service: PENDING — — —

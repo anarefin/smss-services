@@ -1,0 +1,71 @@
+{
+  "bundleSchema": "golden-vectors.schema.json",
+  "library": {
+    "artifact": "com.smss:smss-loan-math",
+    "version": "0.1.0"
+  },
+  "conventions": {
+    "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
+    "posting": "every posted amount is rounded half-up to whole shillings",
+    "rate": "annual decimal fraction with exactly 6 decimals (NUMERIC(9,6)); 36 % is 0.360000",
+    "parameters": "regulatory and [Default] values are plain inputs here; in production they come from the rule engine with rule key and version",
+    "comparison": "expected money must match to the shilling; percent values match after half-up rounding to the stated decimals"
+  },
+  "vectors": [
+    {
+      "id": "TV-SCH-01",
+      "capability": "SCHEDULE",
+      "source": "SRS §15.1 worked example",
+      "description": "Equal-instalment (annuity) reducing-balance schedule, monthly, 6 instalments, rounding unit TZS 100; the last instalment takes the remaining principal.",
+      "sinceVersion": "0.1.0",
+      "inputs": {
+        "principal": "1000000.00",
+        "annualRate": "0.360000",
+        "method": "ANNUITY",
+        "periodBasis": "MONTHLY",
+        "instalments": 6,
+        "roundingUnit": "100.00"
+      },
+      "expected": {
+        "instalmentAmount": "184600.00",
+        "lines": [
+          { "number": 1, "interest": "30000.00", "principal": "154600.00", "instalment": "184600.00", "balanceAfter": "845400.00" },
+          { "number": 2, "interest": "25362.00", "principal": "159238.00", "instalment": "184600.00", "balanceAfter": "686162.00" },
+          { "number": 3, "interest": "20585.00", "principal": "164015.00", "instalment": "184600.00", "balanceAfter": "522147.00" },
+          { "number": 4, "interest": "15664.00", "principal": "168936.00", "instalment": "184600.00", "balanceAfter": "353211.00" },
+          { "number": 5, "interest": "10596.00", "principal": "174004.00", "instalment": "184600.00", "balanceAfter": "179207.00" },
+          { "number": 6, "interest": "5376.00", "principal": "179207.00", "instalment": "184583.00", "balanceAfter": "0.00" }
+        ],
+        "totalInterest": "107583.00",
+        "totalRepayable": "1107583.00"
+      }
+    },
+    {
+      "id": "TV-EAR-01",
+      "capability": "EAR",
+      "source": "SRS §15.6 test vector",
+      "description": "TV-SCH-01 with a 2 % processing fee (TZS 20,000) deducted at payout: internal rate of the instalments against the net amount received.",
+      "sinceVersion": "0.1.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principal": "1000000.00",
+        "feesDeductedAtPayout": "20000.00",
+        "netAmountReceived": "980000.00",
+        "periodsPerYear": 12,
+        "cashFlows": [
+          { "period": 1, "amount": "184600.00" },
+          { "period": 2, "amount": "184600.00" },
+          { "period": 3, "amount": "184600.00" },
+          { "period": 4, "amount": "184600.00" },
+          { "period": 5, "amount": "184600.00" },
+          { "period": 6, "amount": "184583.00" }
+        ]
+      },
+      "expected": {
+        "periodicRatePercent": "3.6129",
+        "nominalAnnualRatePercent": "43.35",
+        "effectiveAnnualRatePercent": "53.10"
+      }
+    }
+  ]
+}

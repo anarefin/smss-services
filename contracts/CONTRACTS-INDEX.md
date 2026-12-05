@@ -21,6 +21,8 @@ Lint runs in `./gradlew build` (root `lintContracts` over all of `contracts/`, a
 
 **Published:** smss-chassis — `contracts/smss-chassis/public-api.md` (library API, artifact `com.smss:smss-chassis`), `events/EventEnvelope.json` (§18.3, D-30), `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04), `events/UsageReported.json` (D-23) — CC-001.
 
+**Published:** smss-loan-math — `contracts/smss-loan-math/public-api.md` (library API and conventions, artifact `com.smss:smss-loan-math`, signature baseline `public-api.txt`), `golden-vectors.json` (golden-vector bundle, also downloadable as `com.smss:smss-loan-math:<version>:golden-vectors@json`, D-17) and its JSON Schema `golden-vectors.schema.json` — CC-002.
+
 ### 18.2 Key endpoints
 
 | Service              | Method and path                                                                          | Purpose                                                                                         |
