@@ -14,3 +14,4 @@ build/
 out/
 node_modules/
 *.class
+build-logic/.kotlin/
