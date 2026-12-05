@@ -6,7 +6,7 @@
 
 **Blocked by:** #03 Daily accrual with due-date true-up
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Payoff(D) = principal outstanding + interest accrued to D + fees and penalties due; each component is returned separately and the total is rounded to the shilling.
 - [x] No interest after D and no early-settlement fee component exists (BR-LSV-003; LC-02).
