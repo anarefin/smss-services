@@ -11,6 +11,38 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ## [Unreleased] (next MINOR, 0.3.0)
 
+### Added (smss-chassis#16, D-24, D-32 d: Temporal workers and workflow conventions)
+- New package `com.smss.chassis.workflow` (INCUBATING), compiled against `io.temporal:temporal-sdk`
+  1.41.1 as `compileOnly`.
+- `SmssTemporal`: worker bootstrap against the Compose Temporal server. `target(env)` (`TEMPORAL_ADDRESS`,
+  default `temporal:7233`), `namespace(env)` (`TEMPORAL_NAMESPACE`, default `smss`), lazy
+  `serviceStubs(target)`, `client(stubs, namespace)`, `workerFactory(client)`, `clientOptions(namespace)`,
+  `workerFactoryOptions()`, `tenantClientInterceptor()`, `tenantWorkerInterceptor()`. The interceptors
+  carry `TenantContext` in the Temporal header `smss-mfi-id` (`TENANT_HEADER`) from the start call (and
+  signal-with-start) into the workflow and on to activities, local activities, child workflows and
+  continue-as-new; workflow, signal, update and activity code runs inside `TenantContext.callAs`, so
+  the tenant never leaks to the next task on a reused worker thread. No header: no tenant (zero rows).
+- `WorkflowIds`: deterministic workflow IDs `<type>:<mfi_id>:<business-key>` (`of`,
+  `forCurrentTenant`, `mfiOf`).
+- `WorkflowStarter.startOnce(client, iface, options, start)` + `StartedWorkflow`: one workflow per
+  business key; a second start (running, or closed under REJECT_DUPLICATE) returns the existing run with
+  `started = false`. Refuses an ID not built by `WorkflowIds` for the current tenant.
+- `TaskQueues.name(service, purpose)`: task queue naming `<service>.<purpose>`.
+- `WorkflowConventions`: [Default] activity start-to-close 30 s, schedule-to-close 10 min, retry 1 s
+  doubling to 1 min, 10 attempts, `IllegalArgumentException` and `MissingTenantException` not retried;
+  workflow task timeout 10 s, no execution timeout, ID reuse REJECT_DUPLICATE. `retryOptions()`,
+  `activityOptions([overrides])`, `workflowOptions(queue, id[, overrides])`.
+- `ActivityIdempotency`: `currentKey()` (stable across retries: UUID v3 of namespace, workflow ID,
+  run ID, activity ID), `keyOf(...)`, `jdbc(dataSource, clock[, retention])` (7 days [Default]).
+  `runOnce(key, work)` claims the key in `idempotency_key` in the caller's transaction, so the entity,
+  the outbox row and the key commit together and a retry after a crash writes nothing (`false`). Same
+  rules as the outbox: refused outside a transaction on that `DataSource`, needs a tenant; a key held by
+  an HTTP request is 409 IDEMPOTENCY_CONFLICT; an expired key is free again.
+- Test fixtures: `com.smss.chassis.testing.TemporalTestKit` (in-process Temporal test server with time
+  skipping, chassis interceptors, namespace `smss`): `start([initialTime])`, `newWorker`, `startWorkers`,
+  `client`, `now`, `sleep`, `environment`. The test-fixtures variant now brings
+  `io.temporal:temporal-sdk` and `io.temporal:temporal-testing` 1.41.1.
+
 ### Added (smss-chassis#14, FR-SHR-091: role-based masking of personal data)
 - `Masker` is implemented (was UNIMPLEMENTED, now INCUBATING): `Masker.of(MaskingPolicy)`.
   `apply(kind, value, viewer)` returns the value in full, masked (the policy's visible suffix kept,
@@ -185,6 +217,15 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   e.g. `1E-999999999`, `1E+999999999`). Overflow messages report precision and scale, never the digits.
 
 ### Upgrade notes
+- Workflows (#16): add `implementation("io.temporal:temporal-sdk:1.41.1")` (the chassis has it
+  `compileOnly`). Build the client and worker factory with `SmssTemporal.client(...)` /
+  `SmssTemporal.workerFactory(client)` (or add `tenantClientInterceptor()` / `tenantWorkerInterceptor()` to
+  your own options); start the factory on `ApplicationReadyEvent`, shut it down on context close. Name
+  queues with `TaskQueues.name("<package>", "<purpose>")`, IDs with `WorkflowIds.forCurrentTenant(...)`,
+  start with `WorkflowStarter.startOnce`. Use `WorkflowConventions.activityOptions()` in every workflow.
+  Each activity calls a `@Transactional` service method that wraps its entity and outbox writes in
+  `ActivityIdempotency.runOnce(ActivityIdempotency.currentKey(), ...)`; the store needs
+  `IdempotencyTables.migrationSql` (#06). Unit-test workflows with `TemporalTestKit` from the test fixtures.
 - Field encryption (#13): replace `FieldProtector.unimplemented()` with
   `FieldProtector.vault(URI.create(${VAULT_ADDR}), ${VAULT_TOKEN})` (both already in the Compose
   service environment). Add `ProtectedColumns.migrationSql("<schema>", "<table>", "nida")` (and

@@ -121,6 +121,15 @@ dependencies {
     )
     security.forEach { compileOnly(it); testImplementation(it) }
     testImplementation("ch.qos.logback:logback-classic")
+
+    // smss-chassis#16 (D-24, D-32 d): Temporal workers and workflow conventions. compileOnly keeps the
+    // POM free of runtime dependencies: a workflow service adds io.temporal:temporal-sdk itself (same
+    // version, see CHANGELOG). The test kit (test fixtures) brings the in-process time-skipping test
+    // server with io.temporal:temporal-testing.
+    val temporalVersion = "1.41.1"
+    compileOnly("io.temporal:temporal-sdk:$temporalVersion")
+    "testFixturesApi"("io.temporal:temporal-sdk:$temporalVersion")
+    "testFixturesApi"("io.temporal:temporal-testing:$temporalVersion")
 }
 
 tasks.test {
