@@ -1,0 +1,5 @@
+# Web entry points probed for availability (platform-compose#05, NFR-AVL-001), file_sd for job smss-availability-web.
+# Empty until web-workspace (BFF + SPA) is in the Compose project with an APISIX route; then add, for example:
+# - targets: ['https://apisix:9443/']
+#   labels: {entrypoint: web, endpoint: web/workspace}
+[]

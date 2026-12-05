@@ -1,0 +1,60 @@
+# Scrape configs added by platform-compose#05 (alerting and availability), loaded through `scrape_config_files`
+# in prometheus/prometheus.yml. Mounted at /etc/prometheus/alerting/; generated probe targets (render.sh, from
+# bootstrap/services.list) are in /etc/prometheus/alerting-rules/targets/.
+scrape_configs:
+  # Readiness of every service is probed by platform-compose#04's job `smss-readiness` (prometheus/prometheus.yml,
+  # blackbox-exporter); ReadinessFailing reads probe_success{job="smss-readiness"}.
+
+  # NFR-AVL-001: API entry points through APISIX, as a client sees them
+  - job_name: smss-availability
+    scrape_interval: 30s
+    metrics_path: /probe
+    params: {module: [http_api_entrypoint]}
+    file_sd_configs:
+      - files: [/etc/prometheus/alerting-rules/targets/availability-api.yml]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: alerting-blackbox:9115
+
+  # NFR-AVL-001: web entry points through APISIX; recorded under the same job name so the bands include them
+  - job_name: smss-availability-web
+    scrape_interval: 30s
+    metrics_path: /probe
+    params: {module: [http_web_entrypoint]}
+    file_sd_configs:
+      - files: [/etc/prometheus/alerting/availability-web.yml]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: alerting-blackbox:9115
+      - target_label: job
+        replacement: smss-availability
+
+  # replication slots: WAL retention and relay backlog (postgres-exporter/queries.yaml)
+  - job_name: postgres-exporter
+    static_configs:
+      - targets: [postgres-exporter:9187]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]
+
+  - job_name: oncall-pager
+    static_configs:
+      - targets: [oncall-pager:8080]
+
+  - job_name: alerting-blackbox
+    static_configs:
+      - targets: [alerting-blackbox:9115]
+
+  # platform-compose#04's readiness/liveness prober: if it is down, ReadinessFailing is blind
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: [blackbox-exporter:9115]

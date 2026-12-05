@@ -84,7 +84,7 @@ done
 echo "== AC2 every service from the template is scraped for health, readiness and metrics, no extra configuration"
 targets=$(curl -fsS "$PROM/api/v1/targets")
 for svc in $(grep -v '^#' "$WORK/services.list"); do
-  n=$(jq --arg s "$svc" '[.data.activeTargets[] | select(.labels.service==$s) | .labels.job] | unique | length' <<<"$targets")
+  n=$(jq --arg s "$svc" '[.data.activeTargets[] | select(.labels.service==$s and (.labels.job | test("^smss-(metrics|readiness|health)$"))) | .labels.job] | unique | length' <<<"$targets")
   [ "$n" = 3 ] && ok "NFR_OPS_001_AC2 $svc has metrics, readiness and health targets" || bad "NFR_OPS_001_AC2 $svc targets" "$n jobs"
 done
 for svc in aml sample-svc; do

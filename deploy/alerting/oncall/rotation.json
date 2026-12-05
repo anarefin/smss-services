@@ -1,0 +1,9 @@
+{
+  "_comment": "On-call rotation (NFR-OPS-002), 24x7. Weekly handover Monday 08:00 EAT counted from the anchor. Role handles only, no personal contact data: paging is simulated in this edition (INT-005).",
+  "utc_offset_hours": 3,
+  "anchor": "2026-01-05T08:00:00",
+  "rotation_days": 7,
+  "primary": ["oncall-engineer-1", "oncall-engineer-2", "oncall-engineer-3"],
+  "escalation": ["platform-lead", "operations-manager"],
+  "ticket-queue": ["ops-ticket-queue"]
+}

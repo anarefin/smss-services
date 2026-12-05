@@ -1,0 +1,147 @@
+# promtool rule unit tests (platform-compose#05). Run through deploy/scripts/alerting-test.sh, which renders
+# the templates with params.env into a temp dir next to these tests.
+rule_files: [service-health.yml, oncall.yml]
+evaluation_interval: 15s
+tests:
+  # NFR-OPS-002 service down pages P1 with a per-service incident key
+  - name: NFR_OPS_002_service_down_is_P1
+    interval: 15s
+    input_series:
+      - series: 'up{job="smss-services", instance="aml:8080"}'
+        values: '1 1 0x10'
+      - series: 'up{job="smss-services", instance="finance:8080"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: ServiceDown/aml, service: aml, job: smss-services, instance: "aml:8080"}
+            exp_annotations:
+              summary: "Service aml is down"
+              description: "Prometheus cannot scrape aml:8080 (job smss-services) for 1 minute. Page on-call (P1, 24x7, acknowledge within 15m)."
+
+  # readiness failing while the process still answers metrics: P1; not raised when the service is down
+  - name: NFR_OPS_002_readiness_failing_is_P1_unless_service_down
+    interval: 15s
+    input_series:
+      - series: 'up{job="smss-services", instance="aml:8080"}'
+        values: '1x20'
+      - series: 'probe_success{job="smss-readiness", probe="readiness", service="aml", instance="aml"}'
+        values: '1 0x20'
+      - series: 'up{job="smss-services", instance="finance:8080"}'
+        values: '0x20'
+      - series: 'probe_success{job="smss-readiness", probe="readiness", service="finance", instance="finance"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ReadinessFailing
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: ReadinessFailing/aml, service: aml, job: smss-readiness, probe: readiness, instance: aml}
+            exp_annotations:
+              summary: "Service aml is running but not ready"
+              description: "/actuator/health/readiness on aml has failed for 2 minutes; APISIX traffic to it fails."
+
+  # security: an application cannot raise or mask ReadinessFailing with its own metrics. Should a probe series
+  # survive the application scrape (job smss-metrics or apisix; Prometheus renames a scraped `job` label to
+  # exported_job), the rule still reads only the trusted probe job smss-readiness.
+  - name: NFR_OPS_002_readiness_failing_ignores_spoofed_app_probe_metrics
+    interval: 15s
+    input_series:
+      - series: 'up{job="smss-metrics", instance="aml", service="aml"}'
+        values: '1x20'
+      - series: 'up{job="smss-metrics", instance="finance", service="finance"}'
+        values: '1x20'
+      # finance is ready according to the trusted probe, but aml spoofs a failing readiness probe for it
+      - series: 'probe_success{job="smss-readiness", probe="readiness", service="finance", instance="finance"}'
+        values: '1x20'
+      - series: 'probe_success{job="smss-metrics", exported_job="smss-readiness", probe="readiness", service="finance", instance="aml"}'
+        values: '0x20'
+      - series: 'probe_success{job="apisix", probe="readiness", service="finance", instance="apisix:9091"}'
+        values: '0x20'
+      # aml is really not ready, and spoofs a passing readiness probe for itself to mask the alert
+      - series: 'probe_success{job="smss-readiness", probe="readiness", service="aml", instance="aml"}'
+        values: '0x20'
+      - series: 'probe_success{job="smss-metrics", exported_job="smss-readiness", probe="readiness", service="aml", instance="aml"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ReadinessFailing
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: ReadinessFailing/aml, service: aml, job: smss-readiness, probe: readiness, instance: aml}
+            exp_annotations:
+              summary: "Service aml is running but not ready"
+              description: "/actuator/health/readiness on aml has failed for 2 minutes; APISIX traffic to it fails."
+
+  - name: NFR_OPS_002_gateway_and_database_down_are_P1
+    interval: 15s
+    input_series:
+      - series: 'up{job="apisix", instance="apisix:9091"}'
+        values: '0x10'
+      - series: 'pg_up{job="postgres-exporter", instance="postgres-exporter:9187"}'
+        values: '0x10'
+      - series: 'up{job="oncall-pager", instance="oncall-pager:8080"}'
+        values: '0x30'
+      - series: 'up{job="blackbox-exporter", instance="blackbox-exporter:9115"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GatewayDown
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: GatewayDown/apisix, job: apisix, instance: "apisix:9091"}
+            exp_annotations:
+              summary: "APISIX gateway is down"
+              description: "Prometheus cannot scrape apisix:9091 for 1 minute: every web and API entry point is unavailable."
+      - eval_time: 2m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: DatabaseDown/postgres-exporter:9187, job: postgres-exporter, instance: "postgres-exporter:9187"}
+            exp_annotations:
+              summary: "PostgreSQL is not reachable"
+              description: "postgres-exporter:9187 reports pg_up = 0 for 1 minute."
+      - eval_time: 6m
+        alertname: MonitoringComponentDown
+        exp_alerts:
+          - exp_labels: {severity: P3, incident: MonitoringComponentDown/oncall-pager, job: oncall-pager, instance: "oncall-pager:8080"}
+            exp_annotations:
+              summary: "Monitoring component oncall-pager is down"
+              description: "oncall-pager:8080 has not been scrapeable for 5 minutes; alerting or probes may be blind."
+          - exp_labels: {severity: P3, incident: MonitoringComponentDown/blackbox-exporter, job: blackbox-exporter, instance: "blackbox-exporter:9115"}
+            exp_annotations:
+              summary: "Monitoring component blackbox-exporter is down"
+              description: "blackbox-exporter:9115 has not been scrapeable for 5 minutes; alerting or probes may be blind."
+
+  # NFR-OPS-002: an unacknowledged P1 escalates after the ack target (params.env: 15m)
+  - name: NFR_OPS_002_unacknowledged_P1_escalates_after_ack_target
+    interval: 15s
+    input_series:
+      - series: 'up{job="smss-services", instance="aml:8080"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: P1Unacknowledged
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: P1Unacknowledged
+        exp_alerts:
+          - exp_labels: {severity: P1, escalation: "true", source_alert: ServiceDown, incident: ServiceDown/aml, service: aml, job: smss-services, instance: "aml:8080"}
+            exp_annotations:
+              summary: "P1 ServiceDown/aml not acknowledged within 15m: escalating"
+              description: "The P1 incident ServiceDown/aml has been firing for 15m without acknowledgement (NFR-OPS-002). Paging the escalation tier."
+
+  # the same alert on platform-compose#04's labelling (job smss-metrics, instance = service name, service label)
+  - name: NFR_OPS_002_service_down_with_obs_stack_labels
+    interval: 15s
+    input_series:
+      - series: 'up{job="smss-metrics", instance="finance", service="finance"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: ServiceDown/finance, service: finance, job: smss-metrics, instance: finance}
+            exp_annotations:
+              summary: "Service finance is down"
+              description: "Prometheus cannot scrape finance (job smss-metrics) for 1 minute. Page on-call (P1, 24x7, acknowledge within 15m)."

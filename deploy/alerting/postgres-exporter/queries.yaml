@@ -1,0 +1,34 @@
+# postgres-exporter custom query (platform-compose#05): one series per replication slot of the cluster
+# (pg_replication_slots is a cluster-wide catalog view, so level 3 MFI databases on the same instance are covered).
+#   smss_replication_slot_retained_wal_bytes  WAL kept for the slot (current LSN - restart_lsn)   -> NFR-ARC-003 alert
+#   smss_replication_slot_backlog_bytes       WAL not yet confirmed by the consumer (current - confirmed_flush_lsn)
+#   smss_replication_slot_active              1 when a consumer (cdc-relay) is connected
+# Reads only catalog views; never a service schema (one owner per record).
+smss_replication_slot:
+  query: |
+    SELECT slot_name,
+           coalesce(database, '') AS database,
+           slot_type,
+           CASE WHEN active THEN 1 ELSE 0 END AS active,
+           coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn), 0) AS retained_wal_bytes,
+           coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn), 0) AS backlog_bytes
+    FROM pg_replication_slots
+  metrics:
+    - slot_name:
+        usage: LABEL
+        description: Replication slot name
+    - database:
+        usage: LABEL
+        description: Database the logical slot belongs to
+    - slot_type:
+        usage: LABEL
+        description: logical or physical
+    - active:
+        usage: GAUGE
+        description: 1 when a consumer is connected to the slot
+    - retained_wal_bytes:
+        usage: GAUGE
+        description: WAL bytes retained for the slot
+    - backlog_bytes:
+        usage: GAUGE
+        description: WAL bytes not yet confirmed by the slot consumer

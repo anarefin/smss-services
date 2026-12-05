@@ -1,0 +1,70 @@
+# promtool rule unit tests: availability bands and targets (NFR-AVL-001). promtool time 0 = 1970-01-01 00:00 UTC
+# = 03:00 EAT, so 3h = 06:00 EAT (band opens) and 19h = 22:00 EAT (band closes).
+rule_files: [availability.yml]
+evaluation_interval: 30s
+tests:
+  - name: NFR_AVL_001_probe_samples_split_into_06_22_EAT_and_outside
+    interval: 30s
+    input_series:
+      - series: 'probe_success{job="smss-availability", entrypoint="api", endpoint="api/finance", instance="https://apisix:9443/api/finance/v1/"}'
+        values: '1x2880'
+    promql_expr_test:
+      - expr: smss:availability:out_of_hours
+        eval_time: 2h59m30s
+        exp_samples:
+          - labels: 'smss:availability:out_of_hours{job="smss-availability", entrypoint="api", endpoint="api/finance", instance="https://apisix:9443/api/finance/v1/"}'
+            value: 1
+      - expr: smss:availability:in_hours
+        eval_time: 2h59m30s
+        exp_samples: []
+      - expr: smss:availability:in_hours
+        eval_time: 3h
+        exp_samples:
+          - labels: 'smss:availability:in_hours{job="smss-availability", entrypoint="api", endpoint="api/finance", instance="https://apisix:9443/api/finance/v1/"}'
+            value: 1
+      - expr: smss:availability:in_hours
+        eval_time: 18h59m30s
+        exp_samples:
+          - labels: 'smss:availability:in_hours{job="smss-availability", entrypoint="api", endpoint="api/finance", instance="https://apisix:9443/api/finance/v1/"}'
+            value: 1
+      - expr: smss:availability:out_of_hours
+        eval_time: 19h
+        exp_samples:
+          - labels: 'smss:availability:out_of_hours{job="smss-availability", entrypoint="api", endpoint="api/finance", instance="https://apisix:9443/api/finance/v1/"}'
+            value: 1
+
+  - name: NFR_AVL_001_in_hours_availability_over_a_window
+    interval: 30s
+    input_series:
+      # 06:00-08:00 EAT: 240 samples, 6 failed (3 minutes down) -> 97.5 %
+      - series: 'probe_success{job="smss-availability", entrypoint="api", endpoint="api/aml", instance="x"}'
+        values: '1x359 0x5 1x234'
+    promql_expr_test:
+      - expr: avg_over_time(smss:availability:in_hours[2h])
+        eval_time: 4h59m30s
+        exp_samples:
+          - labels: '{job="smss-availability", entrypoint="api", endpoint="api/aml", instance="x"}'
+            value: 0.975
+
+  - name: NFR_AVL_001_targets_are_published_from_parameters
+    promql_expr_test:
+      - expr: smss:availability_target:in_hours
+        eval_time: 0
+        exp_samples: [{labels: 'smss:availability_target:in_hours', value: 0.995}]
+      - expr: smss:availability_target:out_of_hours
+        eval_time: 0
+        exp_samples: [{labels: 'smss:availability_target:out_of_hours', value: 0.99}]
+
+  - name: NFR_AVL_001_entry_point_unavailable_alerts
+    interval: 30s
+    input_series:
+      - series: 'probe_success{job="smss-availability", entrypoint="api", endpoint="api/aml", instance="x"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: EntryPointUnavailable
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: EntryPointUnavailable/api/aml, job: smss-availability, entrypoint: api, endpoint: api/aml, instance: x}
+            exp_annotations:
+              summary: 'api/aml is unavailable through APISIX'
+              description: 'The availability probe of api/aml (x) has failed for 5 minutes; this counts against NFR-AVL-001.'

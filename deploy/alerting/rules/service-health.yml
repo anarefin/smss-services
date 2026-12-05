@@ -1,0 +1,62 @@
+# Service-down and readiness alerts (platform-compose#05, NFR-OPS-002). Template: @SMSS_...@ filled by render.sh.
+# Every alert carries `severity` (P1 | P2 | P3, routed by alertmanager.yml) and `incident`, the key the on-call
+# pager acknowledges and Alertmanager silences on.
+groups:
+  - name: smss-service-health
+    interval: 15s
+    rules:
+      - alert: ServiceDown
+        expr: label_replace(up{job=~"smss-services|smss-metrics"}, "service", "$1", "instance", "([^:]+).*") == 0
+        for: 1m
+        labels:
+          severity: P1
+          incident: 'ServiceDown/{{ $labels.service }}'
+        annotations:
+          summary: 'Service {{ $labels.service }} is down'
+          description: 'Prometheus cannot scrape {{ $labels.instance }} (job {{ $labels.job }}) for 1 minute. Page on-call (P1, 24x7, acknowledge within @SMSS_ALERT_P1_ACK_TARGET@).'
+
+      - alert: ReadinessFailing
+        # Only the trusted probe job counts: application scrapes (job smss-metrics, apisix) drop any incoming
+        # `probe` label and probe_* series, and a scraped `job` label is renamed exported_job by Prometheus,
+        # so an application cannot raise or mask this alert with its own metrics.
+        expr: |
+          probe_success{job="smss-readiness", probe="readiness"} == 0
+          unless on (service)
+          (label_replace(up{job=~"smss-services|smss-metrics"}, "service", "$1", "instance", "([^:]+).*") == 0)
+        for: 2m
+        labels:
+          severity: P1
+          incident: 'ReadinessFailing/{{ $labels.service }}'
+        annotations:
+          summary: 'Service {{ $labels.service }} is running but not ready'
+          description: '/actuator/health/readiness on {{ $labels.instance }} has failed for 2 minutes; APISIX traffic to it fails.'
+
+      - alert: GatewayDown
+        expr: up{job="apisix"} == 0
+        for: 1m
+        labels:
+          severity: P1
+          incident: GatewayDown/apisix
+        annotations:
+          summary: APISIX gateway is down
+          description: 'Prometheus cannot scrape {{ $labels.instance }} for 1 minute: every web and API entry point is unavailable.'
+
+      - alert: DatabaseDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: P1
+          incident: 'DatabaseDown/{{ $labels.instance }}'
+        annotations:
+          summary: PostgreSQL is not reachable
+          description: '{{ $labels.instance }} reports pg_up = 0 for 1 minute.'
+
+      - alert: MonitoringComponentDown
+        expr: up{job=~"alertmanager|oncall-pager|alerting-blackbox|blackbox-exporter|postgres-exporter"} == 0
+        for: 5m
+        labels:
+          severity: P3
+          incident: 'MonitoringComponentDown/{{ $labels.job }}'
+        annotations:
+          summary: 'Monitoring component {{ $labels.job }} is down'
+          description: '{{ $labels.instance }} has not been scrapeable for 5 minutes; alerting or probes may be blind.'

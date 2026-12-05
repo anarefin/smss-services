@@ -1,23 +1,39 @@
 # Prometheus (platform-compose#04, NFR-OPS-001). Every service in bootstrap/services.list is scraped with no
 # per-service configuration: obs-bootstrap writes the file_sd target list from it (obs/bootstrap.sh).
 #   smss-metrics    GET /actuator/prometheus                 up{job="smss-metrics", service=...}
-#   smss-readiness  GET /actuator/health/readiness (blackbox) probe_success{probe="readiness", service=...}
+#   smss-readiness  GET /actuator/health/readiness (blackbox) probe_success{job="smss-readiness", probe="readiness", service=...}
 #   smss-health     GET /actuator/health/liveness  (blackbox) probe_success{probe="health", service=...}
 # A failing readiness check shows as probe_success 0 on the smss-readiness target of that service.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
-rule_files: [/etc/prometheus/rules/*.yml]
+# Recording rules for the dashboards (#04) and the alert rules (platform-compose#05), which the alerting-config
+# one-shot renders from deploy/alerting/rules into the alerting-rules volume. The probe and exporter scrape jobs
+# of #05 are in deploy/alerting/prometheus/scrape-*.yml; notifications go to Alertmanager.
+rule_files:
+  - /etc/prometheus/rules/*.yml
+  - alerting-rules/*.yml
+scrape_config_files: [alerting/scrape-*.yml]
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
 
 scrape_configs:
   - job_name: smss-metrics
     metrics_path: /actuator/prometheus
+    # Application metrics are untrusted input: an app must not be able to forge the probe series the alert
+    # rules read (ReadinessFailing selects job="smss-readiness"; see alerting/rules/service-health.yml).
+    # Drop any incoming `probe` label and any probe_* series. (Metric relabelling never touches `up`.)
     file_sd_configs:
       - files: [/etc/prometheus/sd/smss-services.json]
         refresh_interval: 30s
     relabel_configs:
       - { source_labels: [service], target_label: instance }
+    metric_relabel_configs:
+      - { action: labeldrop, regex: probe }
+      - { source_labels: [__name__], regex: "probe_.*", action: drop }
 
   - job_name: smss-readiness
     metrics_path: /probe
@@ -47,3 +63,6 @@ scrape_configs:
     static_configs:
       - targets: [apisix:9091]
         labels: { service: apisix }
+    metric_relabel_configs:
+      - { action: labeldrop, regex: probe }
+      - { source_labels: [__name__], regex: "probe_.*", action: drop }

@@ -1,0 +1,37 @@
+# Outbox relay backlog and replication-slot WAL retention (platform-compose#05; NFR-ARC-003 owned by cdc-relay).
+# Source: postgres-exporter custom query on pg_replication_slots (postgres-exporter/queries.yaml), one series per
+# slot, so level 1, level 2 and every level 3 MFI database slot are covered without configuration.
+# Threshold SMSS_ALERT_WAL_RETENTION_BYTES mirrors the cdc-relay [Default] (10 GB) until its contract publishes it.
+groups:
+  - name: smss-relay
+    interval: 30s
+    rules:
+      - alert: ReplicationSlotWalRetention
+        expr: smss_replication_slot_retained_wal_bytes > @SMSS_ALERT_WAL_RETENTION_BYTES@
+        for: 5m
+        labels:
+          severity: P2
+          incident: 'ReplicationSlotWalRetention/{{ $labels.slot_name }}'
+        annotations:
+          summary: 'Replication slot {{ $labels.slot_name }} retains {{ $value | humanize }}B of WAL'
+          description: 'Slot {{ $labels.slot_name }} (database {{ $labels.database }}) holds more WAL than the @SMSS_ALERT_WAL_RETENTION_BYTES@-byte threshold (NFR-ARC-003) for 5 minutes; PostgreSQL disk is at risk.'
+
+      - alert: RelayBacklog
+        expr: smss_replication_slot_backlog_bytes > @SMSS_ALERT_RELAY_BACKLOG_BYTES@
+        for: 10m
+        labels:
+          severity: P2
+          incident: 'RelayBacklog/{{ $labels.slot_name }}'
+        annotations:
+          summary: 'cdc-relay is {{ $value | humanize }}B behind on slot {{ $labels.slot_name }}'
+          description: 'WAL not yet confirmed by the relay on slot {{ $labels.slot_name }} (database {{ $labels.database }}) has exceeded @SMSS_ALERT_RELAY_BACKLOG_BYTES@ bytes for 10 minutes: outbox events are delayed.'
+
+      - alert: ReplicationSlotInactive
+        expr: smss_replication_slot_active == 0
+        for: 10m
+        labels:
+          severity: P2
+          incident: 'ReplicationSlotInactive/{{ $labels.slot_name }}'
+        annotations:
+          summary: 'No consumer on replication slot {{ $labels.slot_name }}'
+          description: 'Slot {{ $labels.slot_name }} (database {{ $labels.database }}) has had no active consumer for 10 minutes: the relay is not delivering outbox events and WAL accumulates.'

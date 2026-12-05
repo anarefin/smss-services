@@ -1,0 +1,31 @@
+# Availability of the APISIX-fronted web and API entry points (platform-compose#05, NFR-AVL-001).
+# probe_success comes from the blackbox exporter (job smss-availability, targets in availability-targets.yml).
+# Each probe sample is recorded into exactly one band: in_hours (@SMSS_AVAILABILITY_HOURS_START_EAT@:00 to
+# @SMSS_AVAILABILITY_HOURS_END_EAT@:00 EAT, UTC+3 without daylight saving) or out_of_hours. Monthly availability
+# per band = avg_over_time(<band>[month]); availability_report.py renders it against the targets below.
+groups:
+  - name: smss-availability
+    interval: 30s
+    rules:
+      - record: smss:availability:in_hours
+        expr: |
+          probe_success{job="smss-availability"}
+          and on () ((hour() + 3) % 24 >= @SMSS_AVAILABILITY_HOURS_START_EAT@ < @SMSS_AVAILABILITY_HOURS_END_EAT@)
+      - record: smss:availability:out_of_hours
+        expr: |
+          probe_success{job="smss-availability"}
+          unless on () ((hour() + 3) % 24 >= @SMSS_AVAILABILITY_HOURS_START_EAT@ < @SMSS_AVAILABILITY_HOURS_END_EAT@)
+      - record: smss:availability_target:in_hours
+        expr: vector(@SMSS_AVAILABILITY_TARGET_IN_HOURS@)
+      - record: smss:availability_target:out_of_hours
+        expr: vector(@SMSS_AVAILABILITY_TARGET_OUT_OF_HOURS@)
+
+      - alert: EntryPointUnavailable
+        expr: probe_success{job="smss-availability"} == 0
+        for: 5m
+        labels:
+          severity: P2
+          incident: 'EntryPointUnavailable/{{ $labels.endpoint }}'
+        annotations:
+          summary: '{{ $labels.endpoint }} is unavailable through APISIX'
+          description: 'The availability probe of {{ $labels.endpoint }} ({{ $labels.instance }}) has failed for 5 minutes; this counts against NFR-AVL-001.'

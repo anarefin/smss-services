@@ -1,0 +1,9 @@
+# Principals allowed to call the on-call pager (platform-compose#05). credentials-init generates one bearer token
+# per line into the bootstrap-creds volume (oncall/<principal>); nothing secret is committed.
+# `alertmanager` may only post webhooks; every other principal may acknowledge. Keep in step with rotation.json.
+alertmanager
+oncall-engineer-1
+oncall-engineer-2
+oncall-engineer-3
+platform-lead
+operations-manager
