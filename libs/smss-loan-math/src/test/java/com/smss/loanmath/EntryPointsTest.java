@@ -52,6 +52,7 @@ import com.smss.loanmath.schedule.ScheduleMethod;
 import com.smss.loanmath.schedule.ScheduleRequest;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -87,8 +88,9 @@ class EntryPointsTest {
                 new Call("15.2", "smss-loan-math#03", () -> DailyAccrual.accrue(new AccrualRequest(D, p, r,
                         BigDecimal.ZERO, Amount.zero(), null, AccrualStop.NONE))),
                 new Call("15.3", "smss-loan-math#09", () -> BackDatedRecalculation.recalculate(new RecalculationRequest(
-                        new BackDatedPayment("PAY-1", D.minusDays(3), Amount.of(184600)), D.minusDays(1), D, generated,
-                        List.of(), List.of(), TAU, RuleValue.of("loan.allocation_order", "1", List.of("OVERDUE_INTEREST"))))),
+                        new BackDatedPayment("PAY-1", D, Amount.of(184600)), D.minusDays(1), D, YearMonth.from(D), r,
+                        AccrualStop.NONE, generated, List.of(), List.of(), TAU, null,
+                        RuleValue.of("loan.allocation_order", "1", List.of(AllocationStep.OVERDUE_INTEREST))))),
                 // §15.3 supporting pure functions (penalty, allocation), decision G7
                 new Call("15.3", "smss-loan-math#08", () -> LatePenalty.charge(new PenaltyRequest(D,
                         new OverdueAmounts(Amount.of(154600), Amount.zero(), Amount.zero()), 10, Amount.zero(),
@@ -127,7 +129,7 @@ class EntryPointsTest {
 
     /** Tickets whose capability has shipped; their entry points return results (tested in their own classes). */
     private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03", "smss-loan-math#04",
-            "smss-loan-math#05", "smss-loan-math#06", "smss-loan-math#07", "smss-loan-math#08", "smss-loan-math#10");
+            "smss-loan-math#05", "smss-loan-math#06", "smss-loan-math#07", "smss-loan-math#08", "smss-loan-math#09", "smss-loan-math#10");
 
     @Test
     void LM02_implementedEntryPointsReturnAResult() throws Throwable {

@@ -61,6 +61,17 @@ import com.smss.loanmath.portfolio.ParResult;
 import com.smss.loanmath.portfolio.PortfolioQuality;
 import com.smss.loanmath.portfolio.ProvisionRequest;
 import com.smss.loanmath.portfolio.ProvisionResult;
+import com.smss.loanmath.recalculation.Adjustment;
+import com.smss.loanmath.recalculation.AdjustmentComponent;
+import com.smss.loanmath.recalculation.BackDatedPayment;
+import com.smss.loanmath.recalculation.BackDatedRecalculation;
+import com.smss.loanmath.recalculation.DayDpd;
+import com.smss.loanmath.recalculation.LoanEvent;
+import com.smss.loanmath.recalculation.LoanEventType;
+import com.smss.loanmath.recalculation.PenaltyTerms;
+import com.smss.loanmath.recalculation.PostedDay;
+import com.smss.loanmath.recalculation.RecalculationRequest;
+import com.smss.loanmath.recalculation.RecalculationResult;
 import com.smss.loanmath.schedule.PeriodBasis;
 import com.smss.loanmath.schedule.Schedule;
 import com.smss.loanmath.schedule.ScheduleGenerator;
@@ -70,6 +81,7 @@ import com.smss.loanmath.schedule.ScheduleRequest;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -109,6 +121,7 @@ class GoldenVectorRunnerTest {
             Map.entry("PAYOFF", new Adapter(PayoffQuote.class, GoldenVectorRunnerTest::checkPayoff)),
             Map.entry("PENALTY", new Adapter(LatePenalty.class, GoldenVectorRunnerTest::checkPenalty)),
             Map.entry("ALLOCATION", new Adapter(RepaymentAllocation.class, GoldenVectorRunnerTest::checkAllocation)),
+            Map.entry("BACK_DATED_RECALCULATION", new Adapter(BackDatedRecalculation.class, GoldenVectorRunnerTest::checkBackDated)),
             Map.entry("LIQUIDITY", new Adapter(CapitalAndLiquidity.class, GoldenVectorRunnerTest::checkLiquidity)),
             Map.entry("CORE_CAPITAL", new Adapter(CapitalAndLiquidity.class, GoldenVectorRunnerTest::checkCoreCapital)));
 
@@ -463,6 +476,55 @@ class GoldenVectorRunnerTest {
 
     private static ComponentAmounts components(JsonNode c) {
         return new ComponentAmounts(money(c, "interest"), money(c, "fees"), money(c, "penalties"), money(c, "principal"));
+    }
+
+    // BACK_DATED_RECALCULATION (§15.3, smss-loan-math#09) ------------------------------------------
+
+    private static void checkBackDated(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        JsonNode p = in.get("payment");
+        List<ScheduleLine> lines = new ArrayList<>();
+        in.get("schedule").forEach(l -> lines.add(new ScheduleLine(l.get("number").asInt(), LocalDate.parse(l.get("dueDate").asString()),
+                money(l, "interest"), money(l, "principal"), money(l, "fee"),
+                money(l, "interest").plus(money(l, "principal")).plus(money(l, "fee")), Amount.zero())));
+        List<LoanEvent> history = new ArrayList<>();
+        in.get("history").forEach(e -> history.add(new LoanEvent(LocalDate.parse(e.get("valueDate").asString()),
+                LoanEventType.valueOf(e.get("type").asString()), money(e, "amount"))));
+        List<PostedDay> posted = new ArrayList<>();
+        in.get("posted").forEach(d -> posted.add(new PostedDay(LocalDate.parse(d.get("date").asString()), money(d, "accruedInterest"),
+                money(d, "penalty"), d.get("daysPastDue").asInt())));
+        List<AllocationStep> steps = new ArrayList<>();
+        in.get("order").forEach(s -> steps.add(AllocationStep.valueOf(s.asString())));
+        RuleValue<Amount> tau = RuleValue.of("golden-vector.unpaid_tolerance", id, money(in, "unpaidTolerance"));
+        RuleValue<List<AllocationStep>> order = RuleValue.of("golden-vector.allocation_order", id, steps);
+        PenaltyTerms penalty = null;
+        if (in.has("penalty")) {
+            JsonNode t = in.get("penalty");
+            penalty = new PenaltyTerms(RuleValue.of("golden-vector.penalty.grace_days", id, t.get("graceDays").asInt()),
+                    RuleValue.of("golden-vector.penalty.basis", id, PenaltyBasis.valueOf(t.get("basis").asString())),
+                    RuleValue.of("golden-vector.penalty.rate", id, new PenaltyRate(new BigDecimal(t.get("rate").asString()),
+                            PenaltyRatePeriod.valueOf(t.get("ratePeriod").asString()))),
+                    RuleValue.of("golden-vector.penalty.cap", id, money(t, "cap")));
+        }
+        RecalculationResult r = BackDatedRecalculation.recalculate(new RecalculationRequest(
+                new BackDatedPayment(p.get("paymentRef").asString(), LocalDate.parse(p.get("valueDate").asString()), money(p, "amount")),
+                LocalDate.parse(in.get("lastProcessedDate").asString()), LocalDate.parse(in.get("postingDate").asString()),
+                YearMonth.parse(in.get("accountingPeriod").asString()), AnnualRate.of(in.get("annualRate").asString()),
+                in.has("accrualStop") ? AccrualStop.valueOf(in.get("accrualStop").asString()) : AccrualStop.NONE,
+                new Schedule(Amount.zero(), lines, Amount.zero(), Amount.zero(), Amount.zero(), List.of()),
+                history, posted, tau, penalty, order));
+
+        JsonNode out = v.get("expected");
+        assertEquals(out.get("recalculated").asBoolean(), r.recalculated(), id + " recalculated");
+        List<Adjustment> adjustments = new ArrayList<>();
+        out.get("adjustments").forEach(a -> adjustments.add(new Adjustment(AdjustmentComponent.valueOf(a.get("component").asString()),
+                money(a, "delta"), LocalDate.parse(a.get("valueDate").asString()), LocalDate.parse(a.get("postingDate").asString()),
+                YearMonth.parse(a.get("accountingPeriod").asString()))));
+        assertEquals(adjustments, r.adjustments(), id + " adjustments");
+        List<DayDpd> dpd = new ArrayList<>();
+        out.get("recomputedDpd").forEach(d -> dpd.add(new DayDpd(LocalDate.parse(d.get("date").asString()), d.get("daysPastDue").asInt())));
+        assertEquals(dpd, r.recomputedDpd(), id + " recomputedDpd");
     }
 
     // helpers ---------------------------------------------------------------------------------------
