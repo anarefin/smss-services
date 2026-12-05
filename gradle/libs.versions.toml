@@ -1,0 +1,12 @@
+# Shared tool/framework versions for the SMSS monorepo (owned by platform-compose, D-15).
+# smss-chassis / smss-loan-math versions are NOT here: each service pins them itself (D-16, D-17).
+[versions]
+java = "25"
+spring-boot = "4.2.0"
+mapstruct = "1.6.3"
+
+[libraries]
+spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+mapstruct = { module = "org.mapstruct:mapstruct", version.ref = "mapstruct" }
+mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.ref = "mapstruct" }

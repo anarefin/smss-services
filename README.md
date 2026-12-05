@@ -1,0 +1,108 @@
+# SMSS SRS – work packages for parallel coding agents
+
+Split of the **SMSS SRS v1.0-mock (Simulated Integrations Edition)** (26 sections, ~28,000 words) into 24 work packages, one per service or deployable from SRS §21.1, plus the libraries, infrastructure, tooling and acceptance suite the SRS requires but does not list as services.
+
+## How to use this
+1. This folder is the skeleton of the GitLab monorepo (D-33). Developers start Claude Code in a package directory; see `CLAUDE-CODE-TEAM-GUIDE.md`.
+2. Each session loads the root `CLAUDE.md` and the package `CLAUDE.md` (which imports `AGENTS.md`), then reads `SHARED-CORE.md`, `DECISIONS.md`, `CONTRACTS.md` and `SPEC.md` as needed.
+3. **First task for every agent:** publish its own contracts (OpenAPI + event JSON Schemas + reporting view) under `contracts/<package>/`, including the additions in `DECISIONS.md`.
+4. After that, all packages can be built in parallel against contracts and stubs. The waves below show when real integration becomes possible, not when work may start.
+
+## Folder layout
+```
+CLAUDE.md                       root instructions every Claude Code session loads
+CLAUDE-CODE-TEAM-GUIDE.md       how the team works with Claude Code (worktrees, MRs, review)
+SHARED-CORE.md                  binding for everyone (principles, tenancy, conventions, NFRs, events, open items)
+DECISIONS.md                    D-01–D-34: every gap closed; overrides the SRS where they differ
+contracts/CONTRACTS-INDEX.md    all key APIs, the full event catalogue, hub ports, simulator API
+contracts/CHANGE-REQUESTS.md    contract change requests between packages
+<package dir>/CLAUDE.md         package instructions for Claude Code (imports AGENTS.md)
+<package dir>/AGENTS.md         scope, boundaries, dependencies, code structure, definition of done
+<package dir>/SPEC.md           verbatim SRS sections the package owns (original numbering)
+<package dir>/CONTRACTS.md      APIs provided, events published/consumed, synchronous calls out
+```
+
+## Package map
+
+| # | Package (directory) | Kind | Wave | Reqs owned | Scope |
+|---|---|---|---|---|---|
+| 01 | [platform-compose](deploy/AGENTS.md) `deploy/` | Infrastructure | 0 | 3 | Gradle Kotlin-DSL root and convention plugins, one Docker Compose project running every service plus PostgreSQL, Keycloak, Temporal, APISIX, Vault, MinIO, ClamAV, Maven repo and observability; internal networks for no-egress; CI pipeline (D-14, D-15). |
+| 02 | [smss-chassis](libs/smss-chassis/AGENTS.md) `libs/smss-chassis/` | Library | 0 | 4 | Versioned chassis libraries each service pins by version (D-16): tenant context + RLS, outbox/inbox, idempotency, problem+json, Money, clock, field encryption/masking, event envelope, audit outbox, exception events, usage reporting, service-to-service JWT. |
+| 03 | [cdc-relay](services/cdc-relay/AGENTS.md) `services/cdc-relay/` | Infrastructure service | 1 | 4 | Debezium embedded engine reading each database's WAL, mapping outbox inserts to events, delivering to subscriber /events endpoints with per-aggregate ordering, retries and dead-lettering. |
+| 04 | [smss-loan-math](libs/smss-loan-math/AGENTS.md) `libs/smss-loan-math/` | Library | 0 | 0 | Versioned Java calculation library (schedules, accrual, back-dated recalculation, DPD, classification/provisioning, EAR, payoff, capital/liquidity) with golden test vectors; Kotlin port vectors shared with the DFA. |
+| 05 | [institution-iam](services/institution-iam/AGENTS.md) `services/institution-iam/` | Platform service | 1 | 35 | MFI register, tenant directory, onboarding/tenancy-move/suspension/exit workflows, platform metering, institution profile, org tree, staff, governance, calendar, branch day, Keycloak identity, approvals/task inbox. |
+| 06 | [rule-engine](services/rule-engine/AGENTS.md) `services/rule-engine/` | Platform service | 1 | 5 | Dated, versioned regulatory parameters by jurisdiction and provider type, maker-checker activation, evaluate API (p95 < 50 ms), explain API, seeded with the §4.2 Mainland rule set. |
+| 07 | [customer-origination](services/customer-origination/AGENTS.md) `services/customer-origination/` | Business service | 2 | 50 | Member & Product (members, KYC, consents, groups, products, repeat eligibility) and Origination & Approval (application, appraisal, CRB enquiry, decision, approval matrix, KFS/agreement, payout release). |
+| 08 | [loan-servicing](services/loan-servicing/AGENTS.md) `services/loan-servicing/` | Business service | 2 | 40 | The authoritative loan account: activation, schedules, accrual, allocation, arrears/classification, reschedule/restructure, write-off, statements, closure, collateral, customer liabilities, death events; optional loan-insurance feature (feature flag). |
+| 09 | [collections](services/collections/AGENTS.md) `services/collections/` | Business service | 2 | 38 | Due lists, centre meetings, receipt channels (cash, mobile money, bank), cash custody and hand-over, follow-up, formal recovery; plus the dfa-sync server feature (sync protocol, receipt integrity, conflicts, lost devices). |
+| 10 | [finance](services/finance/AGENTS.md) `services/finance/` | Business service | 2 | 23 | Chart of accounts, event-driven posting engine and posting rules, reconciliation against statements, provisioning, capital/liquidity monitoring, period close, other finance functions. |
+| 11 | [compliance-reporting](services/compliance-reporting/AGENTS.md) `services/compliance-reporting/` | Business service | 2 | 63 | Regulatory profiles, return lifecycle, monthly CRB file and disputes, complaints, conduct monitoring, board/governance reporting, the CDC-fed reporting store and the report catalogue (XLSX/PDF/CSV rendering). |
+| 12 | [aml](services/aml/AGENTS.md) `services/aml/` | Platform service | 2 | 5 | Customer due diligence screening against sanctions/PEP lists, risk rating, event-driven transaction monitoring, MLRO cases with tipping-off controls, STR filing to the FIU. |
+| 13 | [sector-reports](services/sector-reports/AGENTS.md) `services/sector-reports/` | Platform service | 3 | 12 | Anonymised cross-MFI sector dataset (salted hashes, small-cell suppression, opt-in per indicator set) and the RPT-S01–S10 indicators for SSE/TAMFI/TAMIU/FSDT. |
+| 14 | [payment-tracker](services/payment-tracker/AGENTS.md) `services/payment-tracker/` | Platform service | 1 | 4 | Every money movement with ptx_id, attempts and the three independent facts (accepted, settled, reconciled); attempt state machine; per-provider finality rules; no blind resend. |
+| 15 | [integration-hub](services/integration-hub/AGENTS.md) `services/integration-hub/` | Platform service | 1 | 10 | The only component that talks to providers: 13 provider-neutral ports, simulator adapters, per-MFI binding in Vault, timeouts/retries/circuit breakers, signed callback intake, metering, SIMULATED marking, contract suites. |
+| 16 | [provider-sim](services/provider-sim/AGENTS.md) `services/provider-sim/` | Platform service (test double) | 1 | 11 | Provider Simulator Suite: NIDA, CRB A/B, five mobile-money profiles, banks/TIPS, SMS, email, BoT, FIU, insurer, sanctions/PEP lists, with independent ledgers, scenario engine, determinism, console API and simulated time. |
+| 17 | [notifications](services/notifications/AGENTS.md) `services/notifications/` | Platform service | 1 | 4 | Event-driven SMS (and email) with per-MFI sender ID, bilingual templates, 2-segment limit, delivery reports that gate legal notice clocks, marketing-consent filter. |
+| 18 | [documents](services/documents/AGENTS.md) `services/documents/` | Platform service | 1 | 3 | S3-compatible document store with per-MFI keys, metadata, virus scanning, image compression, and versioned bilingual PDF/A template rendering (KFS, agreement, notices, statements, certificates). |
+| 19 | [audit](services/audit/AGENTS.md) `services/audit/` | Platform service | 1 | 3 | Append-only, daily hash-chained audit log with WORM root hashes; search and export for internal auditors and BoT examiners. |
+| 20 | [exceptions-recon](services/exceptions-recon/AGENTS.md) `services/exceptions-recon/` | Platform service | 1 | 2 | One exception model across services with severity, owner, ageing and SLA; dead-lettered events land here; critical paging; close blockers. |
+| 21 | [web-workspace](apps/web-workspace/AGENTS.md) `apps/web-workspace/` | Channel (BFF + SPA) | 2 | 0 | React + TypeScript SPA with Spring Boot BFF: branch workspace for every staff role, admin console (SSE), simulator console UI, sector portal, task inbox; bilingual, WCAG 2.2 AA, 1 Mbps-friendly. |
+| 22 | [dfa-mobile](apps/dfa-android/AGENTS.md) `apps/dfa-android/` | Channel (Android) | 2 | 11 | Offline-first Kotlin/Compose field app: enrolment and PIN/biometric sign-in, encrypted local portfolio, member/application/signing/meeting/receipt/custody/follow-up flows, signed receipts, push-then-pull sync. |
+| 23 | [migration-service](services/migration-service/AGENTS.md) `services/migration-service/` | Business support service | 3 | 5 | Standalone service with its own staging schema (D-18): bilingual XLSX/CSV load templates, history and balance loan-load modes via smss-loan-math, validation report, book rebuilding with evidence, balance-confirmation SMS, cutover runbook. |
+| 24 | [qa-e2e](tests/e2e/AGENTS.md) `tests/e2e/` | Test suite | 3 | 0 | Mandatory end-to-end scenario suites A–D plus restructure, month-end and onboarding; platform go-live acceptance; performance and DR evidence. |
+
+"Reqs owned" counts requirement and report IDs defined in that package's SPEC.md. Business-rule (BR-*) and NFR table IDs sit in the shared core.
+
+## Build order
+
+**Wave 0 – foundations (start immediately):** 01 platform-compose, 02 smss-chassis, 04 smss-loan-math
+
+**Wave 1 – platform services:** 03 cdc-relay, 05 institution-iam, 06 rule-engine, 14 payment-tracker, 15 integration-hub, 16 provider-sim, 17 notifications, 18 documents, 19 audit, 20 exceptions-recon
+
+**Wave 2 – business services and channels:** 07 customer-origination, 08 loan-servicing, 09 collections, 10 finance, 11 compliance-reporting, 12 aml, 21 web-workspace, 22 dfa-mobile
+
+**Wave 3 – cross-cutting consumers and acceptance:** 13 sector-reports, 23 migration-service, 24 qa-e2e
+
+```
+Wave 0  smss-chassis ─┬─> every service
+        smss-loan-math ┼─> customer-origination, loan-servicing, finance, dfa-mobile, migration-service
+        platform-compose ┘
+Wave 1  institution-iam, rule-engine, payment-tracker, integration-hub <─> provider-sim,
+        notifications, documents, audit, exceptions-recon, cdc-relay
+Wave 2  customer-origination ─> payment-tracker ─> loan-servicing ─> finance
+        collections (incl. dfa-sync) <─> dfa-mobile;  compliance-reporting;  aml;  web-workspace
+Wave 3  sector-reports, migration-service, qa-e2e (suites A–D, month-end, onboarding, isolation)
+```
+
+## Coverage check
+All 426 requirement, rule and report IDs in the SRS appear in exactly one place: either one package's SPEC.md or the shared core. Every SRS section heading is included, with §18.2 in `contracts/CONTRACTS-INDEX.md`. The only intentional overlaps are:
+- **SIM-007 (simulated time):** the clock abstraction is built in smss-chassis, and the clock-advance API in provider-sim.
+- **DFA sync sections 14.5–14.8:** owned by collections as the server side. dfa-mobile gets them as marked reference copies so it can build the client side.
+
+## Repository and runtime (D-14 to D-19)
+```
+settings.gradle.kts, build-logic/        Gradle Kotlin DSL root + convention plugins   (platform-compose)
+deploy/docker-compose.yml                 whole system: infra containers + one service per app (platform-compose)
+libs/smss-chassis/*, libs/smss-loan-math  versioned artifacts published to the Compose Maven repo
+services/<name>/                          one standalone Spring Boot app per service, own Dockerfile
+apps/web-workspace/                       React + TypeScript SPA and Spring Boot BFF
+apps/dfa-android/                         separate Android Gradle build
+tests/e2e/                                Gradle test module (qa-e2e)
+contracts/<name>/                         OpenAPI, event JSON Schemas, reporting-view.yaml per owner
+```
+Infrastructure containers: PostgreSQL (+ reporting PostgreSQL), Keycloak, Temporal + UI, APISIX + etcd, Vault, MinIO, ClamAV, Reposilite (Maven repo), OpenTelemetry collector, Prometheus, Grafana, Loki, Tempo. Services share no build module and no database schema; each can be rebuilt and redeployed alone with `docker compose up -d --build <service>`.
+
+## Code structure (D-27 to D-32)
+Every Spring Boot service is one app with one schema and a traditional layered structure: `controller / service / repository / entity / dto / mapper / event / client / workflow / scheduler / config / exception`. It uses Spring Data JPA, with native SQL for batch paths, Java records for DTOs, MapStruct and no Lombok. There is no DDD, no CQRS and no Spring Modulith. Events still go through the transactional outbox and Debezium CDC. The package tree is in each service's AGENTS.md.
+
+## Gap status
+Every gap found while splitting has been closed with the product owner. That covers 13 contract gaps, 5 extra cross-service gaps, the device-integrity conflict with INT-005, and the 5 added packages. Each decision is recorded in `DECISIONS.md` (D-01 to D-34, including the layered code structure D-27 to D-32) and merged into `contracts/CONTRACTS-INDEX.md` and every affected package's `CONTRACTS.md` and `AGENTS.md`. Ownership confirmed (D-25):
+- §13.2 generic approvals and task inbox → institution-iam (contract D-24)
+- Reporting store/projector and §20.1–20.5 → compliance-reporting (D-09); FR-SHR-111 and §20.6 → sector-reports
+- §12.6 → aml service; loan insurance → loan-servicing module (D-13)
+- INT-005 requirement → integration-hub; enforced by internal Compose networks in platform-compose
+- Added packages: platform-compose (D-14/15), smss-chassis (D-16), smss-loan-math (D-17), migration-service (D-18), qa-e2e (D-19)
+- Deferred: FR-DFA-004 (D-26)
+
+## Source
+`SMSS_SRS_v1.0-mock_Simulated_Integrations.docx`, dated 4 Dec 2026, prepared for Blessed Mind Company Limited and BRAC IT Services Limited. Classification: Confidential.

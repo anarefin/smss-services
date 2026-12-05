@@ -1,0 +1,22 @@
+# dfa-mobile – Claude Code instructions
+
+This directory is the **dfa-mobile** package (Channel (Android)). In a session for this package, change only files under `apps/dfa-android/` and, for contracts this package owns, `contracts/dfa-mobile/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+
+@AGENTS.md
+
+## Files here – read on demand, don't load whole
+- `SPEC.md` – verbatim SRS requirements. Search for the requirement ID you are working on (for example `FR-XXX-010`) and read that block and its acceptance criteria. Don't read the whole file unless asked.
+- `CONTRACTS.md` – APIs and events you provide and consume, including the binding additions at the end. Read it before you change any controller, client, event or payload.
+- `../../DECISIONS.md` – read the decision IDs that AGENTS.md lists for this package. A decision wins over SPEC.md.
+
+## Commands
+```bash
+cd apps/dfa-android && ./gradlew assembleDebug test        # separate Android Gradle build (D-15)
+```
+Commands assume the Gradle and Compose conventions set by platform-compose; if one is missing, say so instead of inventing a different layout.
+
+## How to work a requirement
+1. Plan first: restate the requirement and its acceptance criteria, list the files you will touch, and wait for approval.
+2. Write the acceptance criteria as tests (Given / When / Then), then the code.
+3. Run the build and tests above, then check the Definition of done in AGENTS.md.
+4. Commit with the requirement IDs in the message (`FR-XXX-010: …`); never push to `main`.

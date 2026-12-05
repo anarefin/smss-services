@@ -1,0 +1,16 @@
+# Claude Code
+.claude/worktrees/
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Build
+build/
+.gradle/
+out/
+node_modules/
+*.class

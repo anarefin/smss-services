@@ -1,0 +1,28 @@
+# APISIX (traditional mode, etcd config store). Routes: apisix/routes.sh (loaded by the apisix-routes one-shot).
+apisix:
+  node_listen: 9080
+  enable_ipv6: false
+deployment:
+  role: traditional
+  role_traditional:
+    config_provider: etcd
+  admin:
+    admin_key_required: true
+    admin_key:
+      - name: admin
+        key: ${{APISIX_ADMIN_KEY}}
+        role: admin
+    allow_admin:
+      - 0.0.0.0/0          # admin port is bound to 127.0.0.1 on the host in docker-compose.yml
+  etcd:
+    host:
+      - "http://etcd:2379"
+    prefix: /apisix
+    timeout: 30
+nginx_config:
+  worker_processes: 1      # dev footprint
+plugin_attr:
+  prometheus:
+    export_addr:
+      ip: 0.0.0.0
+      port: 9091

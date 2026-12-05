@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: exceptions-recon
+  main:
+    lazy-initialization: true   # dev footprint; Flyway still runs eagerly
+  jmx:
+    enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/smss}
+    username: ${DB_USER:exceptions_recon}
+    password: ${DB_PASSWORD:exceptions_recon}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:3}
+      minimum-idle: 1
+  flyway:
+    schemas: exceptions_recon
+    default-schema: exceptions_recon
+    create-schemas: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: exceptions_recon
+
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      service: exceptions-recon

@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: customer-origination
+  main:
+    lazy-initialization: true   # dev footprint; Flyway still runs eagerly
+  jmx:
+    enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/smss}
+    username: ${DB_USER:customer_origination}
+    password: ${DB_PASSWORD:customer_origination}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:3}
+      minimum-idle: 1
+  flyway:
+    schemas: customer_origination
+    default-schema: customer_origination
+    create-schemas: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: customer_origination
+
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      service: customer-origination

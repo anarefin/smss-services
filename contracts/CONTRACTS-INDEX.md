@@ -1,0 +1,185 @@
+# SMSS interface contracts index
+
+Source: SMSS SRS v1.0-mock (Simulated Integrations Edition), sections 18.2, 18.4, 19.1 (ports) and 19.5. This is the single list every agent codes against. Per-package views are in each package's `CONTRACTS.md`.
+
+Binding additions from `../DECISIONS.md` are merged below and marked with their decision ID.
+
+Rules (00-common §18): contract-first, OpenAPI 3.1 per service, JSON Schema per event in the shared registry, reviewed before code. A package may only call or consume what is listed here or published by the owner; anything missing is raised as a contract change request in `contracts/CHANGE-REQUESTS.md`, never invented locally. All gaps found at split time are closed in `../DECISIONS.md`.
+
+### 18.2 Key endpoints
+
+| Service              | Method and path                                                                          | Purpose                                                                                         |
+|----------------------|------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| customer-origination | POST /members, GET /members/{id}, POST /members/{id}/kyc/nida-verify                     | Register and verify member                                                                      |
+| customer-origination | POST /members/{id}/consents                                                              | Record consent                                                                                  |
+| customer-origination | POST /groups, POST /groups/{id}/members                                                  | Groups                                                                                          |
+| customer-origination | GET /products, POST /products/{id}/versions                                              | Products (admin)                                                                                |
+| customer-origination | POST /applications, POST /applications/{id}:submit, :recommend, :approve, :refuse        | Application lifecycle                                                                           |
+| customer-origination | POST /applications/{id}/crb-enquiries                                                    | CRB enquiry via hub                                                                             |
+| customer-origination | POST /applications/{id}/documents/kfs:generate, .../agreement:generate, .../{docId}:sign | Disclosure and signing                                                                          |
+| customer-origination | POST /applications/{id}/payout:release                                                   | Start LoanPayout workflow                                                                       |
+| loan-servicing       | GET /loans/{id}, GET /loans/{id}/schedule, GET /loans/{id}/transactions                  | Loan view                                                                                       |
+| loan-servicing       | GET /loans/{id}/payoff-quote?date=                                                       | Payoff                                                                                          |
+| loan-servicing       | POST /loans/{id}:reschedule, :restructure, :write-off, :waive                            | Maker-checker commands                                                                          |
+| loan-servicing       | GET /loans/{id}/statements?month=, POST /loans/{id}/settlement-declaration               | Statements                                                                                      |
+| loan-servicing       | POST /collateral, POST /collateral/{id}/disposal                                         | Collateral                                                                                      |
+| collections          | GET /due-lists?officer=&date=                                                            | Due lists                                                                                       |
+| collections          | POST /receipts, POST /receipts/{id}:reverse                                              | Branch receipts                                                                                 |
+| collections          | POST /dfa/sync/push, GET /dfa/sync/pull?cursors=                                         | DFA sync                                                                                        |
+| collections          | POST /handovers, POST /followups/{id}/contacts, POST /recovery-notices                   | Field operations                                                                                |
+| collections          | ~~POST /webhooks/{provider} (hub only)~~ withdrawn (D-05)                                                     | Inbound provider callbacks, routed by account                                                   |
+| finance              | GET /gl/trial-balance?period=, POST /journals (manual), POST /statements:import          | Ledger                                                                                          |
+| finance              | POST /periods/{id}:close                                                                 | Start PeriodClose                                                                               |
+| compliance           | POST /returns/{obligationId}:generate, :approve, :submit                                 | Returns                                                                                         |
+| compliance           | POST /crb-files?month=, POST /complaints, POST /aml/cases/{id}/str                       | Compliance                                                                                      |
+| rule-engine          | POST /evaluate (rule keys + facts → decision + rule versions)                            | Rules                                                                                           |
+| payment-tracker      | POST /payments, GET /payments/{ptxId}                                                    | Payments                                                                                        |
+| institution-iam      | POST /branch-days/{date}:open, :close, :provisional-close                                | Branch day                                                                                      |
+| integration-hub      | Internal only; adapters per provider (section 19)                                        | External calls                                                                                  |
+| provider-sim         | /sim/v1/… (full list in 19.5)                                                            | Simulator control and inspection; sim_operator role and test clients only; absent in production |
+
+
+### Event catalogue (18.4, producer → consumers)
+
+| Event | Producer | Consumers | Key payload |
+|---|---|---|---|
+| institution.BranchDayOpened / Closed / ProvisionallyClosed | institution-iam | finance, collections | branch, date, exceptions |
+| customer.MemberReady | customer-origination | collections, aml, audit, notifications *(+D-12)* | member, kyc ref |
+| customer.ProductVersionApproved | customer-origination | loan-servicing, finance, collections | product version |
+| origination.ApplicationRefused | customer-origination | notifications, compliance-reporting | reason code, notice due |
+| origination.LoanApproved | customer-origination | payment-tracker, audit, notifications *(+D-01)* | terms |
+| origination.PayoutConfirmed | customer-origination | loan-servicing, aml, notifications *(+D-02)* | ptx_id, value date, evidence; payload gains beneficiary name and MSISDN/account |
+| loan.LoanActivated | loan-servicing | finance, collections, notifications, compliance-reporting, customer-origination *(+D-12)* | principal, fees deducted, schedule ref |
+| loan.InterestAccrued | loan-servicing | finance | branch, date, totals, loan detail ref |
+| loan.FeeCharged | loan-servicing | finance, notifications | fee type, amount |
+| loan.RepaymentAllocated | loan-servicing | finance, compliance-reporting, notifications, aml, collections *(+D-07)* | split, value date, balances |
+| loan.RepaymentReversed | loan-servicing | finance, notifications, collections *(+D-07)* | original event |
+| loan.InstalmentOverdue | loan-servicing | collections, compliance-reporting, notifications *(+D-01)* | DPD, amount overdue |
+| loan.ArrearsCleared | loan-servicing | collections |  |
+| loan.LoanRestructured | loan-servicing | finance, compliance-reporting, collections | new schedule version |
+| loan.LoanClassifiedMonthEnd | loan-servicing | finance, compliance-reporting | class, outstanding |
+| loan.LoanWrittenOff | loan-servicing | finance, compliance-reporting, collections | amounts |
+| loan.LoanClosed | loan-servicing | finance, customer-origination, compliance-reporting, notifications, collections *(+D-07, D-21)* | outcome; payload gains performance summary (max DPD, late-instalment count) |
+| loan.CollateralReleaseDue | loan-servicing | collections, compliance-reporting | due date |
+| collections.PaymentReceived | collections | loan-servicing, aml, notifications, finance *(+D-01, D-02, D-08)* | receipt, channel, value date; payload gains payer identity |
+| collections.CashHandedOver | collections | finance | officer, amount, deposit ref |
+| collections.CustodyDifference | collections | finance, exceptions-recon | amount, officer |
+| collections.RecoveryNoticeIssued | collections | compliance-reporting, notifications | delivered on, eligible from |
+| finance.MoneyPosted | finance | compliance-reporting | journal ref |
+| finance.PeriodClosed | finance | compliance-reporting | period |
+| finance.CapitalBreach / LiquidityBreach | finance | compliance-reporting, notifications | figures |
+| compliance.ReturnReady / ReturnSubmitted / FileRejected | compliance | audit, notifications | obligation, status |
+| payments.AttemptStateChanged | payment-tracker | customer-origination, finance | ptx, attempt, state |
+
+Consumer names normalised to package names (compliance → compliance-reporting, exceptions → exceptions-recon, dfa-sync → collections (dfa-sync classes)).
+
+### Integration-hub ports (INT-001)
+
+IdentityVerification, CreditBureauEnquiry, CreditBureauFile, Payout, Collection, AccountNameLookup, StatementFetch, Sms, Email, RegulatorySubmission, FiuSubmission, Insurance, ScreeningLists. Outcome taxonomy: ACCEPTED, SUCCEEDED, FAILED (provider-neutral reason code), UNKNOWN, UNAVAILABLE.
+
+### 19.5 Simulator API
+
+All paths are on provider-sim, reachable only from the internal network
+by the sim_operator role and test-automation clients. State-changing
+calls follow 18.1 (idempotency key, problem+json errors).
+
+| Method and path                                                               | Purpose                                                                  |
+|-------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| GET, POST, DELETE /sim/v1/rules                                               | Manage scenario rules (SIM-003)                                          |
+| POST /sim/v1/overrides                                                        | Queue a one-off outcome for a reference (payout, enquiry, message, file) |
+| POST /sim/v1/outages, DELETE /sim/v1/outages/{id}                             | Open or close an outage window for a provider profile                    |
+| POST /sim/v1/mm/{profile}/c2b-payments                                        | A borrower pays to a paybill or till (single or batch)                   |
+| POST /sim/v1/mm/{profile}/reversals                                           | Provider reverses an earlier transaction                                 |
+| POST /sim/v1/bank/{profile}/credits, POST /sim/v1/bank/{profile}/bounces      | Borrower deposit or transfer; bounced deposit                            |
+| GET /sim/v1/statements/{profile}/{account}?date=                              | Download a statement generated from the simulator ledger                 |
+| GET /sim/v1/sms/outbox, GET /sim/v1/email/outbox                              | Inspect messages per MFI                                                 |
+| GET /sim/v1/bot/inbox, GET /sim/v1/fiu/inbox, GET /sim/v1/crb/{profile}/inbox | Inspect submitted returns, STRs and bureau files                         |
+| POST /sim/v1/bot/complaint-referrals, POST /sim/v1/crb/{profile}/disputes     | Inject a BoT complaint referral or a bureau dispute                      |
+| POST /sim/v1/ins/claims/{id}/decision                                         | Insurer decides a claim (approve, partial, reject)                       |
+| POST /sim/v1/lists/{list}/publish                                             | Publish a new sanctions or PEP list version                              |
+| POST /sim/v1/clock/advance                                                    | Advance simulated time (Dev, Test, Demo only; SIM-007)                   |
+| POST /sim/v1/reset?mfi=                                                       | Reset one MFI's simulator state to its seed                              |
+
+
+## Additions from decisions (binding)
+
+### New APIs
+
+| Service | Method and path | Purpose | Called by | Decision |
+|---|---|---|---|---|
+| aml | POST /aml/screenings; GET /aml/members/{id}/risk | Synchronous CDD screening and risk rating (FR-MEM-005) | customer-origination | D-02 |
+| aml | GET /aml/members/{id}/eligibility-flag | Neutral refer_to_mlro flag for repeat-loan eligibility | customer-origination | D-21 |
+| audit | POST /audit-records | Delivery endpoint for audit_outbox records | cdc-relay | D-03 |
+| exceptions-recon | POST /exceptions; GET /exceptions?...; POST /exceptions/{id}:assign, :resolve | Raise (relay dead-letters, sync callers), list and work exceptions | cdc-relay, web-workspace | D-04 |
+| payment-tracker | POST /payments/inbound | Inbound C2B and bank credits from the hub | integration-hub | D-05 |
+| payment-tracker | POST /payments/{ptxId}/evidence | Payout callbacks and status-query results from the hub | integration-hub | D-05 |
+| customer-origination | POST /members/{id}:record-death | Record a death with certificate (maker-checker) | web-workspace | D-10 |
+| customer-origination | POST /imports/{entity}?mode=dry-run|commit | Bulk import of members, groups, memberships, guarantors | migration-service | D-18 |
+| loan-servicing | POST /imports/{entity}?mode=dry-run|commit | Bulk import of loans (history or balance mode), collateral, liabilities | migration-service | D-18 |
+| finance | POST /imports/{entity}?mode=dry-run|commit | Opening trial balance, bank accounts | migration-service | D-18 |
+| institution-iam | POST /imports/{entity}?mode=dry-run|commit | Branches, centres, staff | migration-service | D-18 |
+| institution-iam | POST /devices/enrolment-codes; POST /devices:register; POST /devices/{id}:block | DFA device identity, binding, revocation | web-workspace, dfa-mobile | D-11 |
+| institution-iam | POST /tasks; GET /tasks/inbox; POST /tasks/{id}:decide | Generic maker-checker tasks and the single inbox | all business services, web-workspace | D-24 |
+| institution-iam | POST /portfolio-transfers; POST /portfolio-transfers/{id}:ack | Start a transfer; owners acknowledge it was applied | web-workspace; customer-origination, loan-servicing, collections | D-22 |
+| collections | GET /branch-days/{branchId}/{date}/close-readiness | Close-check data for branch-day close | institution-iam | D-20 |
+| collections | GET /officers/{id}/pending-sync | Whether an officer's device has unsynced items | institution-iam | D-22 |
+
+### New events
+
+| Event | Producer | Consumers | Key payload | Decision |
+|---|---|---|---|---|
+| customer.MemberRegistered | customer-origination | notifications, collections | member, language, branch, officer | D-01, D-12 |
+| customer.MemberUpdated | customer-origination | collections | member, changed fields (non-sensitive), version | D-12 |
+| customer.GroupChanged | customer-origination | collections, loan-servicing | group, centre, memberships, joint liability | D-12 |
+| customer.MemberDeceased | customer-origination | loan-servicing, collections, notifications | member, date of death, certificate doc ref | D-10 |
+| origination.ApplicationReceived | customer-origination | notifications | application, member, channel | D-01 |
+| loan.InstalmentDueSoon | loan-servicing | notifications | loan, due date, amount due | D-01 |
+| loan.StatementGenerated | loan-servicing | notifications | loan, month, document ref, balance | D-01 |
+| loan.CollateralReleased | loan-servicing | notifications, compliance-reporting | collateral, loan, released on | D-01 |
+| loan.DuePositionCalculated | loan-servicing | collections | branch, business date, per-loan due today / arrears / payoff / last payment / next 7 days / flags | D-07, D-12 |
+| loan.DeathRecorded | loan-servicing | collections, notifications, compliance-reporting | loan, member, date, insured | D-10 |
+| loan.LiabilityMovement | loan-servicing | finance, compliance-reporting | liability type, movement (receive, refund, transfer, overpayment), amount, member, loan | D-08 |
+| loan.RecoveryReceived | loan-servicing | finance, compliance-reporting | loan, amount, value date | D-08 |
+| loan.CollateralDisposalSettled | loan-servicing | finance, compliance-reporting | collateral, proceeds, costs, applied to loan, refund to borrower | D-08 |
+| loan.FeeWaived | loan-servicing | finance, compliance-reporting | loan, fee type, amount, approver | D-08 |
+| loan.InsuranceEnrolled | loan-servicing | finance, compliance-reporting | loan, policy, cover, premium basis | D-13 |
+| loan.InsurancePremiumCharged | loan-servicing | finance | loan, premium amount, insurer | D-13 |
+| loan.InsurancePremiumRemitted | loan-servicing | finance | insurer, period, amount, bordereau ref | D-13 |
+| loan.InsuranceClaimOpened | loan-servicing | compliance-reporting, notifications | claim, loan, cause | D-13 |
+| loan.InsuranceClaimDecided | loan-servicing | compliance-reporting, notifications, finance | claim, decision, amount | D-13 |
+| loan.InsuranceProceedsApplied | loan-servicing | finance, compliance-reporting | claim, amount applied, surplus to estate | D-13 |
+| collections.ReceiptSuspended | collections | finance | receipt, amount, channel, value date | D-08 |
+| collections.SuspenseResolved | collections | finance | receipt, linked loan, approver | D-08 |
+| collections.SuspenseRefunded | collections | finance | receipt, refund ptx_id | D-08 |
+| collections.BankDepositRecorded | collections | finance | branch, officer, amount, deposit slip ref | D-08 |
+| collections.AttendanceSummarised | collections | customer-origination | member, month, meetings held, attended | D-21 |
+| compliance.ComplaintOpened | compliance-reporting | collections, customer-origination, loan-servicing | complaint, member, loan, disputed amount | D-07, D-21 |
+| compliance.ComplaintResolved | compliance-reporting | collections, customer-origination, loan-servicing | complaint, outcome | D-07, D-21 |
+| compliance.ComplaintAcknowledged | compliance-reporting | notifications | complaint, acknowledgement number, SLA due | D-01 |
+| compliance.ComplaintDecided | compliance-reporting | notifications | complaint, decision letter ref, BoT referral right | D-01 |
+| payments.InboundPaymentRecorded | payment-tracker | collections | ptx_id, provider txn id, receiving account, payer, amount, value date | D-05 |
+| payments.PaymentSettled | payment-tracker | finance, customer-origination, loan-servicing, collections | ptx_id, purpose, amount, evidence source, value date | D-08 |
+| payments.PaymentReversed | payment-tracker | finance, loan-servicing, collections | ptx_id, purpose, reversal evidence | D-08 |
+| hub.CrbDisputeReceived | integration-hub | compliance-reporting | bureau, dispute ref, subject | D-06 |
+| hub.ComplaintReferralReceived | integration-hub | compliance-reporting | BoT ref, complainant, details | D-06 |
+| hub.SubmissionAcknowledged | integration-hub | compliance-reporting, aml, loan-servicing | port, correlation id, ack ref | D-06 |
+| hub.SubmissionRejected | integration-hub | compliance-reporting, aml, loan-servicing | port, correlation id, reason, rejection file ref | D-06 |
+| hub.ClaimDecisionReceived | integration-hub | loan-servicing | insurer, claim ref, decision, amount | D-06, D-13 |
+| hub.ScreeningListPublished | integration-hub | aml | list, version, entries ref | D-06 |
+| hub.SmsDeliveryReport | integration-hub | notifications | message id, final status, delivered at | D-06 |
+| hub.PaymentReversalReported | integration-hub | payment-tracker | provider, provider txn id, reason (reversal, bounced deposit) | D-06 |
+| institution.DeviceEnrolled | institution-iam | collections | device, user, public key, app version | D-11 |
+| institution.DeviceBlocked | institution-iam | collections | device, reason, blocked at | D-11 |
+| institution.CentreChanged | institution-iam | collections, customer-origination | centre, branch, officer, meeting schedule | D-12 |
+| institution.PortfolioTransferred | institution-iam | customer-origination, loan-servicing, collections | transfer id, centres, from/to officer and branch, effective date | D-22 |
+| institution.TaskDecided | institution-iam | customer-origination, loan-servicing, collections, finance, compliance-reporting, aml, rule-engine | task, business key, decision, approver, comment | D-24 |
+| rule.RuleVersionApproved | rule-engine | collections | rule key, version, effective from | D-12 |
+| documents.TemplatePublished | documents | collections | template, language, version | D-12 |
+| exception.Raised / exception.Resolved | any service (via smss-chassis) | exceptions-recon | type, severity, source service and record, owner role, SLA | D-04 |
+| exceptions.StatusChanged | exceptions-recon | finance, institution-iam, raising service | exception, status, severity, blocks close | D-04 |
+| platform.UsageReported | every service | institution-iam | mfi, meter, quantity, date, tariff profile | D-23 |
+| audit record (audit_outbox) | every service (via smss-chassis) | audit | actor, action, entity, before/after, IP/device | D-03 |
+
+### Ports
+
+No DeviceIntegrity port: FR-DFA-004 is deferred (D-26).

@@ -1,0 +1,449 @@
+# SMSS – whole backend system in one Docker Compose project (D-14). Owner: platform-compose.
+#
+# Dev-machine sizing: Docker with 16 GB RAM / 8 cores, functional exploration only (no load tests).
+# Every container has a hard memory cap; total ≈ 9 GB default, ≈ 11 GB with all profiles.
+#
+#   ./gradlew bootJar                                   # build all service jars on the host
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#   COMPOSE_PROFILES=obs,av docker compose -f deploy/docker-compose.yml up -d   # + observability + ClamAV
+#   ./gradlew :services:finance:bootJar && docker compose -f deploy/docker-compose.yml up -d --build finance
+#
+# Networks (INT-005, no egress): every workload sits only on `smss-internal` (internal: true, no route out).
+# `smss-edge` exists only so dev tools can publish host ports; nothing on it calls outside hosts.
+name: smss
+
+x-limits-small: &small
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "2" }
+
+x-service: &service
+  <<: *small
+  mem_limit: 320m
+  cpus: 0.5
+  networks: [smss-internal]
+  depends_on:
+    postgres: { condition: service_healthy }
+  environment: &service-env
+    DB_URL: jdbc:postgresql://postgres:5432/smss
+    DB_PASSWORD: ${SERVICE_DB_PASSWORD:-smss_dev}
+    SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+    JAVA_TOOL_OPTIONS: >-
+      -XX:+UseSerialGC -XX:MaxRAMPercentage=70 -XX:TieredStopAtLevel=1
+      -Xss256k -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=128m
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
+    interval: 20s
+    timeout: 5s
+    retries: 10
+    start_period: 60s
+
+services:
+  # ───────────────────────────── Infrastructure ─────────────────────────────
+  postgres:
+    <<: *small
+    image: postgres:18-alpine
+    mem_limit: 512m
+    cpus: 1.0
+    command: >-
+      postgres -c shared_buffers=128MB -c max_connections=150 -c work_mem=4MB
+      -c maintenance_work_mem=32MB -c wal_level=logical -c max_wal_senders=20 -c max_replication_slots=20
+    environment:
+      POSTGRES_DB: smss
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:-smss_dev}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:-temporal}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]
+    networks: [smss-internal, smss-edge]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d smss"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  reporting-postgres:   # reporting store (D-09), owned by compliance-reporting
+    <<: *small
+    image: postgres:18-alpine
+    mem_limit: 256m
+    cpus: 0.5
+    command: postgres -c shared_buffers=64MB -c max_connections=40
+    environment:
+      POSTGRES_DB: smss_reporting
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes: [reporting-postgres-data:/var/lib/postgresql]
+    ports: ["127.0.0.1:${REPORTING_PG_HOST_PORT:-5433}:5432"]
+    networks: [smss-internal, smss-edge]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d smss_reporting"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    <<: *small
+    image: quay.io/keycloak/keycloak:26.8
+    mem_limit: 768m
+    cpus: 1.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      KC_DB_POOL_MAX_SIZE: 5
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=60
+    volumes: [./keycloak/import:/opt/keycloak/data/import:ro]
+    ports: ["${KEYCLOAK_HOST_PORT:-8180}:8080"]
+    networks: [smss-internal, smss-edge]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  temporal:
+    <<: *small
+    image: temporalio/auto-setup:1.29.7
+    mem_limit: 384m
+    cpus: 0.5
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:-temporal}
+      SKIP_DEFAULT_NAMESPACE_CREATION: "false"
+      DEFAULT_NAMESPACE: smss
+    networks: [smss-internal]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  temporal-ui:
+    <<: *small
+    image: temporalio/ui:2.59.0
+    mem_limit: 128m
+    cpus: 0.25
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_DEFAULT_NAMESPACE: smss
+    ports: ["${TEMPORAL_UI_HOST_PORT:-8233}:8080"]
+    networks: [smss-internal, smss-edge]
+    depends_on: [temporal]
+
+  etcd:
+    <<: *small
+    image: quay.io/coreos/etcd:v3.6.17
+    mem_limit: 128m
+    cpus: 0.25
+    command:
+      - etcd
+      - --name=etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --quota-backend-bytes=134217728
+    volumes: [etcd-data:/etcd-data]
+    networks: [smss-internal]
+
+  apisix:   # gateway: TLS termination, JWT validation, rate limits, routing (§21.2)
+    <<: *small
+    image: apache/apisix:3.21.0-debian
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      APISIX_ADMIN_KEY: ${APISIX_ADMIN_KEY:-smss-dev-admin-key}
+    volumes: [./apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro]
+    ports:
+      - "${APISIX_HOST_PORT:-9080}:9080"
+      - "127.0.0.1:${APISIX_ADMIN_HOST_PORT:-9180}:9180"
+    networks: [smss-internal, smss-edge]
+    depends_on: [etcd]
+
+  apisix-routes:   # one-shot: (re)loads deploy/apisix/routes.sh into APISIX via the Admin API
+    image: curlimages/curl:8.17.0
+    mem_limit: 32m
+    restart: "no"
+    entrypoint: ["sh", "/routes.sh"]
+    environment:
+      APISIX_ADMIN_KEY: ${APISIX_ADMIN_KEY:-smss-dev-admin-key}
+    volumes: [./apisix/routes.sh:/routes.sh:ro]
+    networks: [smss-internal]
+    depends_on: [apisix]
+
+  vault:   # dev mode: in-memory, unsealed, root token from .env. Not for anything beyond dev.
+    <<: *small
+    image: hashicorp/vault:2.2
+    mem_limit: 128m
+    cpus: 0.25
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:-smss-dev-root}
+      SKIP_SETCAP: "true"
+    ports: ["127.0.0.1:${VAULT_HOST_PORT:-8200}:8200"]
+    networks: [smss-internal, smss-edge]
+
+  objectstore:   # S3-compatible store (§21.2 "MinIO or equivalent"); MinIO no longer ships public images
+    <<: *small
+    image: rustfs/rustfs:1.0.7
+    user: "0:0"
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-smssadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-smssadmin-secret}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes: [objectstore-data:/data]
+    ports:
+      - "127.0.0.1:${S3_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_HOST_PORT:-9001}:9001"
+    networks: [smss-internal, smss-edge]
+
+  reposilite:   # Maven repo for smss-chassis / smss-loan-math (D-16, D-17); used from the host at build time
+    <<: *small
+    image: dzikoysk/reposilite:3.6.8
+    mem_limit: 192m
+    cpus: 0.25
+    environment:
+      JAVA_OPTS: -Xmx96m -XX:+UseSerialGC
+      REPOSILITE_OPTS: --token ${REPOSILITE_USER:-smss}:${REPOSILITE_TOKEN:-smss-dev-token}
+    volumes: [reposilite-data:/app/data]
+    ports: ["${REPOSILITE_HOST_PORT:-8084}:8080"]
+    networks: [smss-edge]
+
+  clamav:   # profile "av"; signatures are baked into the image (no freshclam: INT-005)
+    <<: *small
+    image: clamav/clamav:1.5
+    profiles: [av]
+    mem_limit: 1536m
+    cpus: 0.5
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+      CLAMAV_NO_MILTERD: "true"
+    networks: [smss-internal]
+
+  # ───────────── Observability (profile "obs") ─────────────
+  otel-collector:
+    <<: *small
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: [obs]
+    mem_limit: 128m
+    cpus: 0.25
+    command: ["--config=/etc/otel/collector.yaml"]
+    volumes: [./otel/collector.yaml:/etc/otel/collector.yaml:ro]
+    networks: [smss-internal]
+
+  prometheus:
+    <<: *small
+    image: prom/prometheus:v3.16.0
+    profiles: [obs]
+    mem_limit: 256m
+    cpus: 0.25
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+    volumes: [./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"]
+    networks: [smss-internal, smss-edge]
+
+  loki:
+    <<: *small
+    image: grafana/loki:3.6.23
+    profiles: [obs]
+    mem_limit: 192m
+    cpus: 0.25
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes: [./loki/loki.yaml:/etc/loki/loki.yaml:ro]
+    networks: [smss-internal]
+
+  tempo:
+    <<: *small
+    image: grafana/tempo:2.10.10
+    profiles: [obs]
+    mem_limit: 192m
+    cpus: 0.25
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes: [./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro]
+    networks: [smss-internal]
+
+  grafana:
+    <<: *small
+    image: grafana/grafana:12.4.16
+    profiles: [obs]
+    mem_limit: 192m
+    cpus: 0.25
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes: [./grafana/provisioning:/etc/grafana/provisioning:ro]
+    ports: ["${GRAFANA_HOST_PORT:-3000}:3000"]
+    networks: [smss-internal, smss-edge]
+
+  # ───────────────────── Backend services (one per package) ─────────────────────
+  aml:
+    <<: *service
+    build: ../services/aml
+    image: smss/aml:dev
+    environment:
+      <<: *service-env
+      DB_USER: aml
+
+  audit:
+    <<: *service
+    build: ../services/audit
+    image: smss/audit:dev
+    environment:
+      <<: *service-env
+      DB_USER: audit
+
+  cdc-relay:
+    <<: *service
+    build: ../services/cdc-relay
+    image: smss/cdc-relay:dev
+    environment:
+      <<: *service-env
+      DB_USER: cdc_relay
+
+  collections:
+    <<: *service
+    build: ../services/collections
+    image: smss/collections:dev
+    environment:
+      <<: *service-env
+      DB_USER: collections
+
+  compliance-reporting:
+    <<: *service
+    build: ../services/compliance-reporting
+    image: smss/compliance-reporting:dev
+    environment:
+      <<: *service-env
+      DB_USER: compliance_reporting
+
+  customer-origination:
+    <<: *service
+    build: ../services/customer-origination
+    image: smss/customer-origination:dev
+    environment:
+      <<: *service-env
+      DB_USER: customer_origination
+
+  documents:
+    <<: *service
+    build: ../services/documents
+    image: smss/documents:dev
+    environment:
+      <<: *service-env
+      DB_USER: documents
+
+  exceptions-recon:
+    <<: *service
+    build: ../services/exceptions-recon
+    image: smss/exceptions-recon:dev
+    environment:
+      <<: *service-env
+      DB_USER: exceptions_recon
+
+  finance:
+    <<: *service
+    build: ../services/finance
+    image: smss/finance:dev
+    environment:
+      <<: *service-env
+      DB_USER: finance
+
+  institution-iam:
+    <<: *service
+    build: ../services/institution-iam
+    image: smss/institution-iam:dev
+    environment:
+      <<: *service-env
+      DB_USER: institution_iam
+
+  integration-hub:
+    <<: *service
+    build: ../services/integration-hub
+    image: smss/integration-hub:dev
+    environment:
+      <<: *service-env
+      DB_USER: integration_hub
+
+  loan-servicing:
+    <<: *service
+    build: ../services/loan-servicing
+    image: smss/loan-servicing:dev
+    environment:
+      <<: *service-env
+      DB_USER: loan_servicing
+
+  migration-service:
+    <<: *service
+    build: ../services/migration-service
+    image: smss/migration-service:dev
+    environment:
+      <<: *service-env
+      DB_USER: migration_service
+
+  notifications:
+    <<: *service
+    build: ../services/notifications
+    image: smss/notifications:dev
+    environment:
+      <<: *service-env
+      DB_USER: notifications
+
+  payment-tracker:
+    <<: *service
+    build: ../services/payment-tracker
+    image: smss/payment-tracker:dev
+    environment:
+      <<: *service-env
+      DB_USER: payment_tracker
+
+  provider-sim:
+    <<: *service
+    build: ../services/provider-sim
+    image: smss/provider-sim:dev
+    environment:
+      <<: *service-env
+      DB_USER: provider_sim
+
+  rule-engine:
+    <<: *service
+    build: ../services/rule-engine
+    image: smss/rule-engine:dev
+    environment:
+      <<: *service-env
+      DB_USER: rule_engine
+
+  sector-reports:
+    <<: *service
+    build: ../services/sector-reports
+    image: smss/sector-reports:dev
+    environment:
+      <<: *service-env
+      DB_USER: sector_reports
+
+networks:
+  smss-internal:
+    internal: true      # INT-005: no route to the internet for any workload
+  smss-edge: {}
+
+volumes:
+  postgres-data:
+  reporting-postgres-data:
+  etcd-data:
+  objectstore-data:
+  reposilite-data:
