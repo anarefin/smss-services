@@ -23,7 +23,6 @@ class SampleConsumerTest {
 
     @Test
     void CH01_artifactIsVersionedSemanticallyUnderTheChassisCoordinates() throws IOException {
-        assertEquals("0.1.0", VERSION);
         assertTrue(VERSION.matches("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"), "release semver");
         Path dir = REPO.resolve("com/smss/smss-chassis/" + VERSION);
         assertTrue(Files.isRegularFile(dir.resolve("smss-chassis-" + VERSION + ".jar")), "jar");
@@ -31,7 +30,13 @@ class SampleConsumerTest {
         assertTrue(pom.contains("<groupId>com.smss</groupId>"), pom);
         assertTrue(pom.contains("<artifactId>smss-chassis</artifactId>"), pom);
         assertTrue(pom.contains("<version>" + VERSION + "</version>"), pom);
-        assertTrue(!pom.contains("<dependencies>"), "0.1.0 has no runtime dependencies:\n" + pom);
+        // No runtime dependencies: the only POM entries are the optional ones of the test-fixtures
+        // variant (RLS harness, smss-chassis#02), which Maven and Gradle do not pull in transitively.
+        for (String dependency : pom.split("<dependency>")) {
+            if (dependency.contains("</dependency>")) {
+                assertTrue(dependency.contains("<optional>true</optional>"), "non-optional dependency:\n" + pom);
+            }
+        }
     }
 
     @Test

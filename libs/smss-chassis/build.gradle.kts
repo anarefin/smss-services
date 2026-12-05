@@ -5,8 +5,29 @@ plugins {
     id("smss.library")
 }
 
+// RLS test harness for services (FR-PLT-011/012), published as the "test-fixtures" feature variant
+// (capability com.smss:smss-chassis-test-fixtures): consume it with
+// testImplementation(testFixtures("com.smss:smss-chassis:<version>")) next to the main artifact.
+// Declared by hand rather than with `java-test-fixtures`, which adds a project(...) self-dependency
+// that the D-16 guard in smss.java-conventions refuses.
+val testFixtures: SourceSet = sourceSets.create("testFixtures") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+java {
+    registerFeature("testFixtures") {
+        usingSourceSet(testFixtures)
+        withSourcesJar()
+    }
+}
+sourceSets.test {
+    compileClasspath += testFixtures.output
+    runtimeClasspath += testFixtures.output
+}
+configurations.named("testImplementation") { extendsFrom(configurations["testFixturesApi"]) }
+
 // Semantic version (D-16). A breaking change to contracts/smss-chassis/public-api.txt needs a new MAJOR.
-version = "0.1.0"
+version = "0.2.0"
 
 val chassisVersion = version.toString()
 
@@ -43,6 +64,14 @@ val contractTestResources = tasks.register<Sync>("contractTestResources") {
 sourceSets.test { resources.srcDir(contractTestResources) }
 
 dependencies {
+    // Test fixtures (RLS harness): explicit versions, the Boot BOM is test-only in smss.library.
+    // Kept equal to the Spring Boot 4.2.0 BOM (testcontainers 2.0.5, postgresql 42.7.14).
+    "testFixturesApi"("org.testcontainers:testcontainers-postgresql:2.0.5")
+    "testFixturesApi"("org.postgresql:postgresql:42.7.14")
+
+    // Tests only: prove tenant scoping through real JdbcTemplate and Hibernate (JPA) on PostgreSQL.
+    testImplementation("org.springframework:spring-jdbc")
+    testImplementation("org.hibernate.orm:hibernate-core")
     // Tests only: JSON Schema validation of the published contracts and the sample-consumer build.
     testImplementation(libs.json.schema.validator)
     testImplementation("tools.jackson.core:jackson-databind")

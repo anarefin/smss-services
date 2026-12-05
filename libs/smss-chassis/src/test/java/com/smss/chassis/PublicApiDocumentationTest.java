@@ -106,7 +106,7 @@ class PublicApiDocumentationTest {
                 }
             }
         }
-        assertTrue(calls >= 15, "only " + calls + " entry points exercised");
+        assertTrue(calls >= 13, "only " + calls + " entry points exercised");
     }
 
     private static void expectNotYetImplemented(Class<?> type, Method m, Object target, String ticket) throws Exception {

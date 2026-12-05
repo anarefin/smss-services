@@ -1,4 +1,4 @@
-# smss-chassis public API (0.1.0)
+# smss-chassis public API (0.2.0)
 
 smss-chassis has no HTTP API. Its contract is (1) the public Java API of the artifact
 `com.smss:smss-chassis` and (2) the event JSON Schemas in `events/`. Services consume it by
@@ -10,7 +10,10 @@ template `gradle/templates/service.versions.toml`), never as `project(":libs:sms
 - Coordinates: D-16 names the chassis `com.smss.chassis:*`; the repository resolves group `com.smss`
   only (root `settings.gradle.kts`, owned by platform-compose), so 0.1.0 ships as one artifact,
   `com.smss:smss-chassis`. Splitting it into several artifacts later is a MAJOR change.
-- 0.1.0 has no runtime dependencies (JDK only). Spring wiring (filters, `@RestControllerAdvice` base,
+- No runtime dependencies (JDK only). Since 0.2.0 the artifact also has a `test-fixtures` feature
+  variant with the RLS test harness `com.smss.chassis.testing.RlsTestHarness` (Testcontainers
+  PostgreSQL): `testImplementation(testFixtures("com.smss:smss-chassis:<version>"))`. Test-only, not
+  covered by `public-api.txt`. Spring wiring (filters, `@RestControllerAdvice` base,
   JPA entities, auto-configuration) arrives additively with the tickets named below.
 
 ## Stability levels
@@ -30,7 +33,13 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 |---|---|---|---|---|
 | tenant context | `com.smss.chassis.tenant.TenantContext` | STABLE | smss-chassis#01 | Thread tenant: `current()`, `require()`, `runAs`, `callAs`. Filled from the token (#08) or envelope (#05). |
 | tenant context | `com.smss.chassis.tenant.MissingTenantException` | STABLE | smss-chassis#01 | Thrown by `require()` without a tenant. |
-| tenant context | `com.smss.chassis.tenant.TenantDataSource` | UNIMPLEMENTED | smss-chassis#02 | `wrap(DataSource)` sets `app.mfi_id` on every JPA/JdbcTemplate connection; `rlsMigrationSql(schema, table)` for Flyway. FR-PLT-010–012. |
+| tenant context | `com.smss.chassis.tenant.TenantDataSource` | STABLE | smss-chassis#02 | `wrap(DataSource)` (level 1) and `wrap(shared, directory, dedicatedDatabases)` (levels 1-3) set `app.mfi_id` (and the level-2 schema) on every JPA/JdbcTemplate connection before the first statement and clear it on return to the pool; `rlsMigrationSql(schema, table)` (mfi_id NOT NULL + `tenant_isolation` policy + FORCE RLS) and `globalTableMigrationSql(schema, table, writerRole)` for Flyway. FR-PLT-010-012. |
+| tenant context | `com.smss.chassis.tenant.TenantResolver` | INCUBATING | smss-chassis#02 | Tenant from the token's `CallerIdentity` only: `callAs`/`runAs`/`resolve`; `requireMatchesToken(mfiId)` rejects a different path/body mfi_id with 403 `TENANT_MISMATCH`; unknown tenant 403 `TENANT_UNKNOWN`. |
+| tenant context | `com.smss.chassis.tenant.TenantDirectory` | INCUBATING | smss-chassis#02 | Pluggable placement lookup, to be bound to the institution-iam tenant directory contract; `cached(...)` (60 s [Default], configurable), `pooled()`. |
+| tenant context | `com.smss.chassis.tenant.CachingTenantDirectory` | INCUBATING | smss-chassis#02 | TTL cache with `invalidate(mfiId)` / `invalidateAll()` on directory change. |
+| tenant context | `com.smss.chassis.tenant.TenantPlacement` | INCUBATING | smss-chassis#02 | Level, own database (level 3), own schema (level 2). |
+| tenant context | `com.smss.chassis.tenant.TenancyLevel` | STABLE | smss-chassis#02 | Levels 1-3 of SHARED-CORE §5.2. |
+| tenant context | `com.smss.chassis.tenant.GlobalTableRegistry` | INCUBATING | smss-chassis#02 | Platform-wide tables (decision proposal G1), declared in `META-INF/smss/global-tables` or `of(...)`. |
 | outbox | `com.smss.chassis.outbox.OutboxPublisher` | UNIMPLEMENTED | smss-chassis#04 | `publish(OutboxMessage)` in the caller's `@Transactional` method (D-30). |
 | outbox | `com.smss.chassis.outbox.OutboxMessage` | STABLE | smss-chassis#01 | Input to the publisher; §17.1 outbox columns. |
 | inbox | `com.smss.chassis.inbox.InboxGuard` | UNIMPLEMENTED | smss-chassis#05 | `handleOnce(consumer, envelope, handler)` for `POST /events`. |
