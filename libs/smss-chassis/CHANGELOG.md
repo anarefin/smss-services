@@ -9,7 +9,7 @@ change unless the MAJOR version went up.
 Each service pins its own version in `services/<name>/gradle/smss.versions.toml` and upgrades on
 its own schedule. Read the upgrade notes of every version between yours and the target.
 
-## [Unreleased] (next MINOR, 0.3.0)
+## [0.3.0] - 2026-12-05
 
 ### Security (review fixes: purge/sweep via SECURITY DEFINER, all placements, RLS isolation tests)
 - **Maintenance functions bounded (min retention, schema allowlist).** The service role could call the

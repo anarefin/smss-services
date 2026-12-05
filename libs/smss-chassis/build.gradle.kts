@@ -27,7 +27,7 @@ sourceSets.test {
 configurations.named("testImplementation") { extendsFrom(configurations["testFixturesApi"]) }
 
 // Semantic version (D-16). A breaking change to contracts/smss-chassis/public-api.txt needs a new MAJOR.
-version = "0.2.0"
+version = "0.3.0"
 
 val chassisVersion = version.toString()
 
