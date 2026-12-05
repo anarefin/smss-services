@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Every workload container is attached only to internal networks; only APISIX publishes a port to the host.
   Dev-tool ports (Keycloak, Vault, Postgres, etc.) stay but bind 127.0.0.1 only; APISIX is the only one on the host's interfaces.
