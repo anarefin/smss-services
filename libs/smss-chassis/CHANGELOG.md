@@ -33,6 +33,22 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   registered global table), `assertIsolated` (rows of two MFIs, zero rows without tenant, no cross
   write) and `assertNoBypassRls`.
 
+### Added (smss-chassis#03)
+- §18.1 API conventions:
+  - `ProblemAdvice`: base for a service's `@RestControllerAdvice`; every error is RFC 9457
+    `application/problem+json` with a stable `code`, title/detail in English or Kiswahili per
+    `Accept-Language`, `rule_key`/`rule_version` when a rule blocked the request, and no exception
+    messages, stack traces, SQL or schema names.
+  - `ProblemMessages`: English/Kiswahili catalogue by code, extensible with service bundles.
+  - `ProblemCodes`: IF_MATCH_REQUIRED, INVALID_PAGINATION, VALIDATION_FAILED, UNAUTHENTICATED,
+    FORBIDDEN, NOT_FOUND, METHOD_NOT_ALLOWED, NOT_ACCEPTABLE, UNSUPPORTED_MEDIA_TYPE, RATE_LIMITED,
+    REQUEST_REJECTED, INTERNAL_ERROR.
+  - `ApiProblemException(status, code, args...)`, `ApiProblemException.ruleBlocked(ruleKey, version)`,
+    `detailArgs()`; `Problem.toWireMap()`, `Problem.ABOUT_BLANK`.
+  - `CursorPageRequest`, `CursorPage`, `Cursors`: cursor pagination, default 50, max 500.
+  - `IfMatch`: If-Match check (428 / 412 VERSION_CONFLICT) and `etag(version)`.
+  - `SmssJsonModule`: Jackson 3 module for Money as two-decimal strings and ISO-8601 dates/timestamps.
+
 ### Upgrade notes
 - Replace your `DataSource` bean with `TenantDataSource.wrap(pool)` (or the directory overload once
   your service binds a `TenantDirectory` to institution-iam); JPA and JdbcTemplate both use it.
@@ -41,6 +57,10 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   after your migrations plus `assertIsolated` per table.
 - Policies created with the 0.1.0 SRS wording `current_setting('app.mfi_id')::uuid` fail with a cast
   error when no tenant is set; recreate them with `rlsMigrationSql`.
+- Add `@RestControllerAdvice public class ApiExceptionHandler extends ProblemAdvice {}` and
+  `@Bean SmssJsonModule smssJsonModule()` to the service. Remove any own problem+json handler.
+- The new types use Spring MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 from the
+  service's classpath (`compileOnly` in the chassis; the POM declares no runtime dependencies).
 
 ## [0.1.0] - 2026-12-05
 
