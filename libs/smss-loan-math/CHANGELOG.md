@@ -18,6 +18,36 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.7.0] - 2026-12-05
+
+### Added (smss-loan-math#06, §15.7, TV-PAY-01..03)
+- `PayoffQuote.quote` is implemented: Payoff(D) = principal outstanding + interest accrued to D +
+  fees and penalties due. Interest accrued to D = interest already fallen due and unpaid
+  (`interestOverdue`) + the §15.2 accrual of the current period: `DailyAccrual` run day by day on
+  the principal outstanding from the day after `interestAccruedFrom` up to and including D, posted
+  to whole shillings. On the instalment's due date the §15.2 true-up applies, so the interest equals
+  `nextScheduledInterest`.
+- No interest after D and no early-settlement fee (BR-LSV-003; LC-02): `Payoff` has no such
+  component. Each component is returned separately; `total` is their sum rounded half-up to whole
+  shillings. `parametersUsed()` is empty (no rule value is involved).
+- Shape change of the previously UNIMPLEMENTED records (allowed in the implementing MINOR):
+  `PayoffRequest` gains `interestOverdue` (after `nextScheduledInterest`) and `Payoff` gains
+  `interestOverdue` (after `principal`), so arrears interest is itemised instead of lost. The payoff
+  types are now STABLE.
+- Invalid input is `LOAN_MATH_INVALID_TERMS`: a missing value, a negative amount, D outside
+  [interestAccruedFrom, nextDueDate], or a next due date not after interestAccruedFrom.
+- Golden vectors TV-PAY-01 (mid-period), TV-PAY-02 (D on the due date) and TV-PAY-03 (arrears,
+  fees and a half-shilling penalty); the bundle schema gains typed PAYOFF shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.7.0"` for early settlement and payoff letters (FR-LSV-025). Pass the
+  last due date (or disbursement date) as `interestAccruedFrom` and the current instalment's due
+  date and scheduled interest; quotes past the next due date need the loan's arrears expressed as
+  `interestOverdue` with the period moved forward.
+- Loans with accrual stopped (Loss, written off; FR-LSV-010) are not handled here: the library
+  always accrues the current period. Callers quote such loans from their posted balances.
+- Record `LoanMathInfo.version()` with the quote.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added (smss-loan-math#07, §15.6, TV-EAR-01)

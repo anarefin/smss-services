@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -1129,6 +1129,81 @@
             "ratio": "0.000000"
           }
         ]
+      }
+    },
+    {
+      "id": "TV-PAY-01",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "TV-SCH-01 after instalment 2 is paid (balance 686,162); D 15 days after instalment 2's due date: 15 × 676.762521 = 10,151.437815 → 10,151 interest accrued.",
+      "sinceVersion": "0.7.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "686162.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-04-15",
+        "interestAccruedFrom": "2026-03-31",
+        "nextDueDate": "2026-04-30",
+        "nextScheduledInterest": "20585.00"
+      },
+      "expected": {
+        "principal": "686162.00",
+        "interestOverdue": "0.00",
+        "interestAccrued": "10151.00",
+        "fees": "0.00",
+        "penalties": "0.00",
+        "total": "696313.00"
+      }
+    },
+    {
+      "id": "TV-PAY-02",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "As TV-PAY-01 with D on instalment 3's due date: 30 days accrue 20,303 and the §15.2 true-up makes it the scheduled interest 20,585.",
+      "sinceVersion": "0.7.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "686162.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-04-30",
+        "interestAccruedFrom": "2026-03-31",
+        "nextDueDate": "2026-04-30",
+        "nextScheduledInterest": "20585.00"
+      },
+      "expected": {
+        "principal": "686162.00",
+        "interestOverdue": "0.00",
+        "interestAccrued": "20585.00",
+        "fees": "0.00",
+        "penalties": "0.00",
+        "total": "706747.00"
+      }
+    },
+    {
+      "id": "TV-PAY-03",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "Instalment 3 unpaid (interest 20,585 overdue, principal still 686,162), fee 5,000 and penalty 1,234.50 due; D 10 days after instalment 3's due date: 10 × 676.762521 = 6,767.62521 → 6,768; total 719,749.50 → 719,750.",
+      "sinceVersion": "0.7.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "686162.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-05-10",
+        "interestAccruedFrom": "2026-04-30",
+        "nextDueDate": "2026-05-31",
+        "nextScheduledInterest": "15664.00",
+        "interestOverdue": "20585.00",
+        "feesDue": "5000.00",
+        "penaltiesDue": "1234.50"
+      },
+      "expected": {
+        "principal": "686162.00",
+        "interestOverdue": "20585.00",
+        "interestAccrued": "6768.00",
+        "fees": "5000.00",
+        "penalties": "1234.50",
+        "total": "719750.00"
       }
     }
   ]

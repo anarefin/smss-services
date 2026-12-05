@@ -24,6 +24,9 @@ import com.smss.loanmath.ear.EffectiveAnnualRate;
 import com.smss.loanmath.money.Amount;
 import com.smss.loanmath.money.AnnualRate;
 import com.smss.loanmath.param.RuleValue;
+import com.smss.loanmath.payoff.Payoff;
+import com.smss.loanmath.payoff.PayoffQuote;
+import com.smss.loanmath.payoff.PayoffRequest;
 import com.smss.loanmath.portfolio.ClassBand;
 import com.smss.loanmath.portfolio.ClassificationRequest;
 import com.smss.loanmath.portfolio.ClassificationResult;
@@ -81,7 +84,8 @@ class GoldenVectorRunnerTest {
             "CLASSIFICATION", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkClassification),
             "PROVISIONING", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkProvisioning),
             "PAR", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkPar),
-            "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar));
+            "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar),
+            "PAYOFF", new Adapter(PayoffQuote.class, GoldenVectorRunnerTest::checkPayoff));
 
     @TestFactory
     Stream<DynamicTest> LM01_everyGoldenVectorRuns() {
@@ -301,6 +305,32 @@ class GoldenVectorRunnerTest {
         expectPercent(id, out, "periodicRatePercent", r.periodicRate());
         expectPercent(id, out, "nominalAnnualRatePercent", r.nominalAnnualRate());
         expectPercent(id, out, "effectiveAnnualRatePercent", r.effectiveAnnualRate());
+    }
+
+    // PAYOFF (§15.7) --------------------------------------------------------------------------------
+
+    private static void checkPayoff(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        Payoff r = PayoffQuote.quote(new PayoffRequest(
+                LocalDate.parse(in.get("payoffDate").asString()),
+                money(in, "principalOutstanding"),
+                AnnualRate.of(in.get("annualRate").asString()),
+                LocalDate.parse(in.get("interestAccruedFrom").asString()),
+                LocalDate.parse(in.get("nextDueDate").asString()),
+                money(in, "nextScheduledInterest"),
+                in.has("interestOverdue") ? money(in, "interestOverdue") : Amount.zero(),
+                in.has("feesDue") ? money(in, "feesDue") : Amount.zero(),
+                in.has("penaltiesDue") ? money(in, "penaltiesDue") : Amount.zero()));
+
+        JsonNode out = v.get("expected");
+        expectMoney(id, out, "principal", r.principal());
+        expectMoney(id, out, "interestOverdue", r.interestOverdue());
+        expectMoney(id, out, "interestAccrued", r.interestAccrued());
+        expectMoney(id, out, "fees", r.fees());
+        expectMoney(id, out, "penalties", r.penalties());
+        expectMoney(id, out, "total", r.total());
+        assertEquals(List.of(), r.parametersUsed(), id + " parametersUsed is empty: the payoff takes no rule value");
     }
 
     // helpers ---------------------------------------------------------------------------------------

@@ -110,6 +110,10 @@
         {
           "if": { "properties": { "capability": { "const": "EAR" } } },
           "then": { "properties": { "inputs": { "$ref": "#/$defs/earInputs" }, "expected": { "$ref": "#/$defs/earExpected" } } }
+        },
+        {
+          "if": { "properties": { "capability": { "const": "PAYOFF" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/payoffInputs" }, "expected": { "$ref": "#/$defs/payoffExpected" } } }
         }
       ]
     },
@@ -397,6 +401,36 @@
         "periodicRatePercent": { "$ref": "#/$defs/percent" },
         "nominalAnnualRatePercent": { "$ref": "#/$defs/percent" },
         "effectiveAnnualRatePercent": { "$ref": "#/$defs/percent" }
+      }
+    },
+    "payoffInputs": {
+      "description": "§15.7 (0.7.0). Mirrors com.smss.loanmath.payoff.PayoffRequest. Interest accrued to D = §15.2 daily accrual on principalOutstanding from the day after interestAccruedFrom up to and including payoffDate, posted to whole shillings; on nextDueDate the true-up gives nextScheduledInterest. interestOverdue, feesDue and penaltiesDue default to 0.",
+      "type": "object",
+      "required": ["payoffDate", "principalOutstanding", "annualRate", "interestAccruedFrom", "nextDueDate", "nextScheduledInterest"],
+      "properties": {
+        "basedOn": { "type": "string", "pattern": "^TV-[A-Z]+-[0-9]{2,}$" },
+        "payoffDate": { "type": "string", "format": "date", "description": "D, from interestAccruedFrom to nextDueDate inclusive." },
+        "principalOutstanding": { "$ref": "#/$defs/money" },
+        "annualRate": { "$ref": "#/$defs/rate" },
+        "interestAccruedFrom": { "type": "string", "format": "date", "description": "Last due date (or disbursement date); not accrued again." },
+        "nextDueDate": { "type": "string", "format": "date" },
+        "nextScheduledInterest": { "$ref": "#/$defs/money" },
+        "interestOverdue": { "$ref": "#/$defs/money", "description": "Interest of instalments already fallen due and unpaid." },
+        "feesDue": { "$ref": "#/$defs/money" },
+        "penaltiesDue": { "$ref": "#/$defs/money" }
+      }
+    },
+    "payoffExpected": {
+      "description": "Itemised payoff. There is no early-settlement fee component (BR-LSV-003; LC-02).",
+      "type": "object",
+      "required": ["principal", "interestOverdue", "interestAccrued", "fees", "penalties", "total"],
+      "properties": {
+        "principal": { "$ref": "#/$defs/money" },
+        "interestOverdue": { "$ref": "#/$defs/money" },
+        "interestAccrued": { "$ref": "#/$defs/money" },
+        "fees": { "$ref": "#/$defs/money" },
+        "penalties": { "$ref": "#/$defs/money" },
+        "total": { "$ref": "#/$defs/money", "description": "Sum of the components, half-up to whole shillings." }
       }
     }
   }

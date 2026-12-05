@@ -90,7 +90,7 @@ class EntryPointsTest {
                 new Call("15.6", "smss-loan-math#07", () -> EffectiveAnnualRate.compute(new EarRequest(Amount.of(980000),
                         List.of(new CashFlow(1, Amount.of(1078000))), 12, RuleValue.of("kfs.ear_method", "1", "SRS-15.6-IRR")))),
                 new Call("15.7", "smss-loan-math#06", () -> PayoffQuote.quote(new PayoffRequest(D, Amount.of(686162), r,
-                        D.minusDays(10), D.plusDays(20), Amount.of(20585), Amount.zero(), Amount.zero()))),
+                        D.minusDays(10), D.plusDays(20), Amount.of(20585), Amount.zero(), Amount.zero(), Amount.zero()))),
                 new Call("15.8", "smss-loan-math#10", () -> CapitalAndLiquidity.liquidAssetsRatio(new LiquidityRequest(
                         p, p, p, p, Amount.of(10000000)))),
                 new Call("15.8", "smss-loan-math#10", () -> CapitalAndLiquidity.coreCapital(new CoreCapitalRequest(
@@ -105,7 +105,7 @@ class EntryPointsTest {
 
     /** Tickets whose capability has shipped; their entry points return results (tested in their own classes). */
     private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03", "smss-loan-math#04",
-            "smss-loan-math#05", "smss-loan-math#07");
+            "smss-loan-math#05", "smss-loan-math#06", "smss-loan-math#07");
 
     @Test
     void LM02_implementedEntryPointsReturnAResult() throws Throwable {
