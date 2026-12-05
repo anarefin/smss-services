@@ -34,6 +34,15 @@
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
     },
+    "datedAccrualStop": {
+      "description": "0.11.0. Mirrors com.smss.loanmath.accrual.DatedAccrualStop: accrual is stopped for reason from effectiveFrom on (that day included), FR-LSV-010.",
+      "type": "object",
+      "required": ["reason", "effectiveFrom"],
+      "properties": {
+        "reason": { "enum": ["LOSS", "WRITTEN_OFF"] },
+        "effectiveFrom": { "type": "string", "format": "date" }
+      }
+    },
     "money": {
       "description": "TZS amount, NUMERIC(18,2), as a plain decimal string with exactly 2 decimals, for example \"184600.00\".",
       "type": "string",
@@ -426,12 +435,12 @@
       }
     },
     "payoffInputs": {
-      "description": "§15.7 (0.7.0). Mirrors com.smss.loanmath.payoff.PayoffRequest. Interest accrued to D = §15.2 daily accrual on principalOutstanding from the day after interestAccruedFrom up to and including payoffDate, posted to whole shillings; on nextDueDate the true-up gives nextScheduledInterest. interestOverdue, feesDue and penaltiesDue default to 0.",
+      "description": "§15.7 (0.7.0). Mirrors com.smss.loanmath.payoff.PayoffRequest. Interest accrued to D = §15.2 daily accrual on principalOutstanding from the day after interestAccruedFrom up to and including payoffDate, posted to whole shillings; on nextDueDate the true-up gives nextScheduledInterest. interestOverdue, feesDue and penaltiesDue default to 0. 0.11.0: no accrual from accrualStoppedFrom.effectiveFrom on (the true-up included); D after nextDueDate (nextDueDate is then the maturity date) accrues to nextDueDate with the true-up, then, only when accrueAfterMaturity is true, §15.2 daily accrual on principalOutstanding from the day after maturity up to and including D, posted to whole shillings and added to interestAccrued. accrueAfterMaturity is required when D is after nextDueDate and is the only value echoed in parametersUsed (when given).",
       "type": "object",
       "required": ["payoffDate", "principalOutstanding", "annualRate", "interestAccruedFrom", "nextDueDate", "nextScheduledInterest"],
       "properties": {
         "basedOn": { "type": "string", "pattern": "^TV-[A-Z]+-[0-9]{2,}$" },
-        "payoffDate": { "type": "string", "format": "date", "description": "D, from interestAccruedFrom to nextDueDate inclusive." },
+        "payoffDate": { "type": "string", "format": "date", "description": "D, on or after interestAccruedFrom; after nextDueDate needs accrueAfterMaturity." },
         "principalOutstanding": { "$ref": "#/$defs/money" },
         "annualRate": { "$ref": "#/$defs/rate" },
         "interestAccruedFrom": { "type": "string", "format": "date", "description": "Last due date (or disbursement date); not accrued again." },
@@ -439,7 +448,9 @@
         "nextScheduledInterest": { "$ref": "#/$defs/money" },
         "interestOverdue": { "$ref": "#/$defs/money", "description": "Interest of instalments already fallen due and unpaid." },
         "feesDue": { "$ref": "#/$defs/money" },
-        "penaltiesDue": { "$ref": "#/$defs/money" }
+        "penaltiesDue": { "$ref": "#/$defs/money" },
+        "accrualStoppedFrom": { "$ref": "#/$defs/datedAccrualStop" },
+        "accrueAfterMaturity": { "type": "boolean", "description": "Rule-engine value: whether interest accrues after maturity." }
       }
     },
     "payoffExpected": {
@@ -582,9 +593,9 @@
       }
     },
     "backDatedInputs": {
-      "description": "§15.3 (0.10.0). Mirrors com.smss.loanmath.recalculation.RecalculationRequest. Replay day by day from the DISBURSEMENT date to lastProcessedDate: (1) §15.2 accrual on the principal owed at the start of the day for the instalment next due on or after the day (none after maturity), true-up on the due date; (2) the day's history events in order (PAYMENT allocated with order, CURRENT = due from the value date through the next due date on or after it; FEE_CHARGED to the instalment next due on or after the day, else the last; PENALTY_CHARGED only before V), then on V the new payment; (3) from V on, DPD (§15.4, unpaid = principal + interest + fees) and the day's penalty (LatePenalty on overdue amounts, days late = DPD, loan-level cap). A penalty attaches to the oldest instalment with unpaid principal, interest or fees, else the last. Run twice: recalculated (with the payment, penalties recomputed; none without penalty) and as-posted (without it, penalties from V on taken from posted).",
+      "description": "§15.3 (0.10.0). Mirrors com.smss.loanmath.recalculation.RecalculationRequest. Replay day by day from the DISBURSEMENT date to lastProcessedDate: (1) §15.2 accrual on the principal owed at the start of the day for the instalment next due on or after the day, true-up on the due date; after maturity only when accrueAfterMaturity is true, accrued from 0 after the last due date and owed at once as interest of the last instalment; accrual stopped by accrualStop on every day and by accrualStoppedFrom from its date; (2) the day's history events in order (PAYMENT allocated with order, CURRENT = due from the value date through the next due date on or after it; FEE_CHARGED to the instalment next due on or after the day, else the last; PENALTY_CHARGED only before V), then on V the new payment; (3) from V on, DPD (§15.4, unpaid = principal + interest + fees) and the day's penalty (LatePenalty on overdue amounts, days late = DPD, chargedToDate within penalty.capScope: the whole loan, or the instalment the penalty attaches to). A penalty attaches to the oldest instalment with unpaid principal, interest or fees, else the last. Run twice: recalculated (with the payment, penalties recomputed; none without penalty) and as-posted (without it, penalties from V on taken from posted).",
       "type": "object",
-      "required": ["payment", "lastProcessedDate", "postingDate", "accountingPeriod", "annualRate", "schedule", "history", "posted", "unpaidTolerance", "order"],
+      "required": ["payment", "lastProcessedDate", "postingDate", "accountingPeriod", "annualRate", "schedule", "history", "posted", "unpaidTolerance", "accrueAfterMaturity", "order"],
       "properties": {
         "payment": {
           "type": "object",
@@ -600,6 +611,8 @@
         "accountingPeriod": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
         "annualRate": { "$ref": "#/$defs/rate" },
         "accrualStop": { "enum": ["NONE", "LOSS", "WRITTEN_OFF"], "description": "Absent means NONE." },
+        "accrualStoppedFrom": { "$ref": "#/$defs/datedAccrualStop" },
+        "accrueAfterMaturity": { "type": "boolean", "description": "0.11.0. Rule-engine value: whether interest accrues after maturity." },
         "schedule": {
           "type": "array",
           "minItems": 1,
@@ -645,13 +658,14 @@
         "penalty": {
           "type": "object",
           "description": "Absent when the agreement states no penalty.",
-          "required": ["graceDays", "basis", "rate", "ratePeriod", "cap"],
+          "required": ["graceDays", "basis", "rate", "ratePeriod", "cap", "capScope"],
           "properties": {
             "graceDays": { "type": "integer", "minimum": 0 },
             "basis": { "enum": ["OVERDUE_PRINCIPAL", "OVERDUE_PRINCIPAL_AND_INTEREST", "OVERDUE_PRINCIPAL_INTEREST_AND_FEES"] },
             "rate": { "$ref": "#/$defs/rate" },
             "ratePeriod": { "enum": ["PER_DAY", "PER_ANNUM_ACTUAL_365"] },
-            "cap": { "$ref": "#/$defs/money" }
+            "cap": { "$ref": "#/$defs/money" },
+            "capScope": { "enum": ["LOAN", "INSTALMENT"], "description": "0.11.0. Scope of the cap: the whole loan or each instalment." }
           }
         },
         "order": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/allocationStep" } }

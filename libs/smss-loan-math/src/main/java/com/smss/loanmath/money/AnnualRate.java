@@ -20,6 +20,12 @@ public record AnnualRate(BigDecimal value) {
     /** Stored precision: NUMERIC(9,6). */
     public static final int PRECISION = 9;
 
+    /**
+     * Day count of the actual/365 convention (§15.1 actual/365 schedules, §15.2 daily accrual R ÷ 365,
+     * annual penalty rates): the one divisor every calculation uses. Since 0.11.0.
+     */
+    public static final BigDecimal DAYS_PER_YEAR = BigDecimal.valueOf(365);
+
     public AnnualRate {
         // Size first, before any rescaling: an input such as 1E999999999 is never materialised.
         if (value.precision() - value.scale() > PRECISION - SCALE || value.scale() > 2 * PRECISION) {

@@ -7,6 +7,8 @@ import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.accrual.DatedAccrualStop;
+import com.smss.loanmath.param.RuleValue;
 import com.smss.loanmath.money.Amount;
 import com.smss.loanmath.money.AnnualRate;
 import java.lang.reflect.RecordComponent;
@@ -98,7 +100,8 @@ class PayoffQuoteTest {
                 "parametersUsed"), components);
         List<String> inputs = Arrays.stream(PayoffRequest.class.getRecordComponents()).map(RecordComponent::getName).toList();
         assertEquals(List.of("payoffDate", "principalOutstanding", "annualRate", "interestAccruedFrom", "nextDueDate",
-                "nextScheduledInterest", "interestOverdue", "feesDue", "penaltiesDue"), inputs);
+                "nextScheduledInterest", "interestOverdue", "feesDue", "penaltiesDue", "accrualStop", "accrueAfterMaturity"),
+                inputs);
     }
 
     @Test
@@ -148,7 +151,7 @@ class PayoffQuoteTest {
                 with(set(1, negative)), with(set(5, negative)), with(set(6, negative)), with(set(7, negative)),
                 with(set(8, negative)),
                 // D before the date interest accrues from, after the next due date, or an empty period.
-                with(set(0, DUE_2.minusDays(1))), with(set(0, DUE_3.plusDays(1))),
+                with(set(0, DUE_2.minusDays(1))),
                 with(a -> {
                     a[0] = DUE_2;
                     a[4] = DUE_2;
@@ -161,5 +164,96 @@ class PayoffQuoteTest {
     void LM06_15_7_invalidTermsAreRejected(PayoffRequest request) {
         assertEquals(LoanMathInputException.INVALID_TERMS,
                 assertThrows(LoanMathInputException.class, () -> PayoffQuote.quote(request)).code());
+    }
+
+    // Review fixes 0.11.0: dated accrual stop, D after the next due date (maturity) ----------------
+
+    private static final LocalDate DUE_5 = LocalDate.of(2026, 6, 30);
+    private static final LocalDate MATURITY = LocalDate.of(2026, 7, 31);
+    private static final RuleValue<Boolean> ACCRUE_AFTER = RuleValue.of("loan.accrue_after_maturity", "2", true);
+    private static final RuleValue<Boolean> NO_ACCRUAL_AFTER = RuleValue.of("loan.accrue_after_maturity", "3", false);
+
+    private static PayoffRequest stopped(LocalDate d, DatedAccrualStop stop) {
+        return new PayoffRequest(d, BALANCE_AFTER_2, R36, DUE_2, DUE_3, INTEREST_3, Amount.zero(), Amount.zero(),
+                Amount.zero(), stop, null);
+    }
+
+    /** TV-SCH-01 instalment 6 unpaid at maturity: principal 179,207, scheduled interest 5,376. */
+    private static PayoffRequest matured(LocalDate d, DatedAccrualStop stop, RuleValue<Boolean> accrueAfterMaturity) {
+        return new PayoffRequest(d, Amount.of(179207), R36, DUE_5, MATURITY, Amount.of(5376), Amount.zero(),
+                Amount.zero(), Amount.zero(), stop, accrueAfterMaturity);
+    }
+
+    @Test
+    void TV_PAY_06_LM06_15_2_accrualStoppedFromADateAccruesNothingFromThatDate() {
+        // Classified Loss from 2026-04-11: 04-01..04-10 accrue 10 × 676.762521 = 6,767.62521 -> 6,768, then nothing.
+        Payoff p = PayoffQuote.quote(stopped(LocalDate.of(2026, 4, 15), new DatedAccrualStop(AccrualStop.LOSS,
+                LocalDate.of(2026, 4, 11))));
+        assertEquals(Amount.of(6768), p.interestAccrued());
+        assertEquals(Amount.of(692930), p.total());
+        assertEquals(List.of(), p.parametersUsed());
+    }
+
+    @Test
+    void LM06_15_2_accrualStoppedBeforeTheDueDateHasNoTrueUp() {
+        // Written off from the due date itself: 29 days accrue 19,626.113109 -> 19,626; the true-up is stopped too.
+        Payoff p = PayoffQuote.quote(stopped(DUE_3, new DatedAccrualStop(AccrualStop.WRITTEN_OFF, DUE_3)));
+        assertEquals(Amount.of(19626), p.interestAccrued());
+        // Stopped before the period starts: nothing accrues.
+        assertEquals(Amount.zero(), PayoffQuote.quote(stopped(DUE_3, new DatedAccrualStop(AccrualStop.LOSS, DUE_2)))
+                .interestAccrued());
+        // A stop after D changes nothing.
+        assertEquals(Amount.of(10151), PayoffQuote.quote(stopped(LocalDate.of(2026, 4, 15),
+                new DatedAccrualStop(AccrualStop.LOSS, DUE_3))).interestAccrued());
+    }
+
+    @Test
+    void TV_PAY_04_LM06_15_7_maturedLoanWithoutAccrualAfterMaturity() {
+        // D 10 days after maturity: the matured instalment's scheduled interest 5,376 and nothing after it.
+        Payoff p = PayoffQuote.quote(matured(LocalDate.of(2026, 8, 10), null, NO_ACCRUAL_AFTER));
+        assertEquals(Amount.of(5376), p.interestAccrued());
+        assertEquals(Amount.of(184583), p.total());
+        assertEquals(List.of(NO_ACCRUAL_AFTER), p.parametersUsed());
+    }
+
+    @Test
+    void TV_PAY_05_LM06_15_7_maturedLoanWithAccrualAfterMaturity() {
+        // 179,207 × 0.36 ÷ 365 = 176.752110 a day; 10 days = 1,767.5211 -> 1,768 on top of 5,376.
+        Payoff p = PayoffQuote.quote(matured(LocalDate.of(2026, 8, 10), null, ACCRUE_AFTER));
+        assertEquals(Amount.of(7144), p.interestAccrued());
+        assertEquals(Amount.of(186351), p.total());
+        assertEquals(List.of(ACCRUE_AFTER), p.parametersUsed());
+    }
+
+    @Test
+    void TV_PAY_07_LM06_15_7_maturedLoanWrittenOffAfterMaturityStopsTheAccrualFromThatDate() {
+        // Written off from 2026-08-05: 08-01..08-04 accrue 4 × 176.752110 = 707.00844 -> 707.
+        Payoff p = PayoffQuote.quote(matured(LocalDate.of(2026, 8, 10),
+                new DatedAccrualStop(AccrualStop.WRITTEN_OFF, LocalDate.of(2026, 8, 5)), ACCRUE_AFTER));
+        assertEquals(Amount.of(6083), p.interestAccrued());
+        assertEquals(Amount.of(185290), p.total());
+    }
+
+    @Test
+    void LM06_15_7_dAfterTheNextDueDateNeedsTheAccrueAfterMaturityParameter() {
+        LoanMathInputException e = assertThrows(LoanMathInputException.class,
+                () -> PayoffQuote.quote(matured(MATURITY.plusDays(1), null, null)));
+        assertEquals(LoanMathInputException.INVALID_PARAMETER, e.code());
+        // On or before the next due date the parameter is not needed, and is echoed when given.
+        assertEquals(List.of(), PayoffQuote.quote(matured(MATURITY, null, null)).parametersUsed());
+        assertEquals(Amount.of(5376), PayoffQuote.quote(matured(MATURITY, null, ACCRUE_AFTER)).interestAccrued());
+    }
+
+    @Test
+    void LM06_15_2_aDatedAccrualStopNeedsAReasonAndADate() {
+        for (Runnable r : List.<Runnable>of(
+                () -> new DatedAccrualStop(null, DUE_2),
+                () -> new DatedAccrualStop(AccrualStop.NONE, DUE_2),
+                () -> new DatedAccrualStop(AccrualStop.LOSS, null))) {
+            assertEquals(LoanMathInputException.INVALID_TERMS, assertThrows(LoanMathInputException.class, r::run).code());
+        }
+        DatedAccrualStop stop = new DatedAccrualStop(AccrualStop.LOSS, DUE_3);
+        assertEquals(AccrualStop.NONE, stop.on(DUE_3.minusDays(1)));
+        assertEquals(AccrualStop.LOSS, stop.on(DUE_3));
     }
 }

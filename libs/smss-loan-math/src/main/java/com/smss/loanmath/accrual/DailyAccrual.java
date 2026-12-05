@@ -4,6 +4,7 @@ import com.smss.loanmath.Api;
 import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.Stability;
 import com.smss.loanmath.money.Amount;
+import com.smss.loanmath.money.AnnualRate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -54,7 +55,7 @@ public final class DailyAccrual {
         }
         BigDecimal daily = request.outstandingPrincipal().value().multiply(request.annualRate().value())
                 // §15.2: outstanding × R ÷ 365, kept at 6 decimal places per loan.
-                .divide(BigDecimal.valueOf(365), 6, RoundingMode.HALF_UP);
+                .divide(AnnualRate.DAYS_PER_YEAR, 6, RoundingMode.HALF_UP);
         BigDecimal accruedAfter = accruedBefore.add(daily);
         Amount posted = Amount.postedFrom(accruedAfter).minus(postedBefore);
         Amount trueUp = request.scheduledInterestDue() == null

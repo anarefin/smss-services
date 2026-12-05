@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.accrual.AccrualStop;
+import com.smss.loanmath.accrual.DatedAccrualStop;
 import com.smss.loanmath.allocation.AllocationStep;
 import com.smss.loanmath.money.Amount;
 import com.smss.loanmath.money.AnnualRate;
 import com.smss.loanmath.param.RuleValue;
 import com.smss.loanmath.penalty.PenaltyBasis;
+import com.smss.loanmath.penalty.PenaltyCapScope;
 import com.smss.loanmath.penalty.PenaltyRate;
 import com.smss.loanmath.penalty.PenaltyRatePeriod;
 import com.smss.loanmath.schedule.Schedule;
@@ -50,7 +52,9 @@ class BackDatedRecalculationTest {
             RuleValue.of("product.penalty.grace_days", "1", 1),
             RuleValue.of("product.penalty.basis", "1", PenaltyBasis.OVERDUE_PRINCIPAL_AND_INTEREST),
             RuleValue.of("product.penalty.rate", "1", new PenaltyRate(new BigDecimal("0.001"), PenaltyRatePeriod.PER_DAY)),
-            RuleValue.of("product.penalty.cap", "1", Amount.of(50000)));
+            RuleValue.of("product.penalty.cap", "1", Amount.of(50000)),
+            RuleValue.of("product.penalty.cap_scope", "1", PenaltyCapScope.LOAN));
+    static final RuleValue<Boolean> NO_ACCRUAL_AFTER_MATURITY = RuleValue.of("loan.accrue_after_maturity", "1", false);
 
     static Schedule schedule() {
         List<ScheduleLine> lines = List.of(
@@ -82,7 +86,8 @@ class BackDatedRecalculationTest {
     static RecalculationRequest request(LocalDate valueDate, List<PostedDay> posted) {
         return new RecalculationRequest(new BackDatedPayment("PAY-1", valueDate, Amount.of(109173)), LAST, TODAY, PERIOD,
                 AnnualRate.of("0.36"), AccrualStop.NONE, schedule(),
-                List.of(new LoanEvent(DISBURSED, LoanEventType.DISBURSEMENT, Amount.of(300000))), posted, TAU, PENALTY, ORDER);
+                List.of(new LoanEvent(DISBURSED, LoanEventType.DISBURSEMENT, Amount.of(300000))), posted, TAU, PENALTY, ORDER,
+                null, NO_ACCRUAL_AFTER_MATURITY);
     }
 
     @Test
@@ -119,7 +124,8 @@ class BackDatedRecalculationTest {
             dpd.add(new DayDpd(V.plusDays(i), 0));
         }
         assertEquals(dpd, r.recomputedDpd(), "recomputed DPD for every day from V to the last processed date");
-        assertEquals(List.of(TAU, ORDER, PENALTY.graceDays(), PENALTY.basis(), PENALTY.rate(), PENALTY.cap()), r.parametersUsed());
+        assertEquals(List.of(TAU, ORDER, NO_ACCRUAL_AFTER_MATURITY, PENALTY.graceDays(), PENALTY.basis(), PENALTY.rate(),
+                PENALTY.cap(), PENALTY.capScope()), r.parametersUsed());
     }
 
     static Adjustment adj(AdjustmentComponent c, long delta) {
@@ -140,9 +146,12 @@ class BackDatedRecalculationTest {
         RuleValue<Amount> tau = TAU;
         PenaltyTerms penalty = PENALTY;
         RuleValue<List<AllocationStep>> order = ORDER;
+        DatedAccrualStop stopFrom;
+        RuleValue<Boolean> accrueAfterMaturity = NO_ACCRUAL_AFTER_MATURITY;
 
         RecalculationRequest build() {
-            return new RecalculationRequest(payment, last, today, period, rate, stop, schedule, history, posted, tau, penalty, order);
+            return new RecalculationRequest(payment, last, today, period, rate, stop, schedule, history, posted, tau, penalty, order,
+                    stopFrom, accrueAfterMaturity);
         }
     }
 
@@ -194,7 +203,7 @@ class BackDatedRecalculationTest {
         r = BackDatedRecalculation.recalculate(q.build());
         assertTrue(r.adjustments().contains(adj(AdjustmentComponent.PENALTY, -327)));
         assertTrue(r.adjustments().contains(adj(AdjustmentComponent.PENALTY_DUE, -327)));
-        assertEquals(List.of(TAU, ORDER), r.parametersUsed());
+        assertEquals(List.of(TAU, ORDER, NO_ACCRUAL_AFTER_MATURITY), r.parametersUsed());
 
         // Given an order that never fills fees, the fee stays owed
         q.order = RuleValue.of("loan.allocation_order", "5", List.of(AllocationStep.CURRENT_INTEREST, AllocationStep.CURRENT_PRINCIPAL));
@@ -293,7 +302,28 @@ class BackDatedRecalculationTest {
         return Stream.of(
                 Arguments.of("no τ", (Consumer<Req>) q -> q.tau = null),
                 Arguments.of("no allocation order", (Consumer<Req>) q -> q.order = null),
-                Arguments.of("no grace days", (Consumer<Req>) q -> q.penalty = new PenaltyTerms(null, PENALTY.basis(), PENALTY.rate(), PENALTY.cap())));
+                Arguments.of("no grace days", (Consumer<Req>) q -> q.penalty = new PenaltyTerms(null, PENALTY.basis(), PENALTY.rate(),
+                        PENALTY.cap(), PENALTY.capScope())),
+                Arguments.of("no cap scope", (Consumer<Req>) q -> q.penalty = new PenaltyTerms(PENALTY.graceDays(), PENALTY.basis(),
+                        PENALTY.rate(), PENALTY.cap(), null)),
+                Arguments.of("no cap scope (0.10.0 constructor)", (Consumer<Req>) q -> q.penalty = legacyTerms()),
+                Arguments.of("no accrue-after-maturity", (Consumer<Req>) q -> q.accrueAfterMaturity = null));
+    }
+
+    @SuppressWarnings("deprecation")
+    static PenaltyTerms legacyTerms() {
+        return new PenaltyTerms(PENALTY.graceDays(), PENALTY.basis(), PENALTY.rate(), PENALTY.cap());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void LM09_the0_10_0ConstructorHasNoAccrueAfterMaturityAndIsRejected() {
+        Req q = new Req();
+        RecalculationRequest req = new RecalculationRequest(q.payment, q.last, q.today, q.period, q.rate, q.stop, q.schedule,
+                q.history, q.posted, q.tau, q.penalty, q.order);
+        assertEquals(null, req.accrualStoppedFrom());
+        assertEquals(LoanMathInputException.INVALID_PARAMETER,
+                assertThrows(LoanMathInputException.class, () -> BackDatedRecalculation.recalculate(req)).code());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -304,5 +334,119 @@ class BackDatedRecalculationTest {
         RecalculationRequest req = q.build();
         assertEquals(LoanMathInputException.INVALID_PARAMETER,
                 assertThrows(LoanMathInputException.class, () -> BackDatedRecalculation.recalculate(req)).code(), what);
+    }
+
+    // Review fixes 0.11.0 --------------------------------------------------------------------------
+
+    /** Loan of 10,000 at 36 %, one instalment (interest 100) due 01-10, nothing paid; 50 back-dated to 01-12. */
+    static Req maturedLoan() {
+        Req q = new Req();
+        q.schedule = new Schedule(Amount.of(10100), List.of(new ScheduleLine(1, LocalDate.of(2026, 1, 10), Amount.of(100),
+                Amount.of(10000), Amount.zero(), Amount.of(10100), Amount.zero())), Amount.of(100), Amount.zero(), Amount.of(10100), List.of());
+        q.history = List.of(new LoanEvent(LocalDate.of(2026, 1, 1), LoanEventType.DISBURSEMENT, Amount.of(10000)));
+        q.payment = new BackDatedPayment("PAY-3", LocalDate.of(2026, 1, 12), Amount.of(50));
+        q.last = LocalDate.of(2026, 1, 15);
+        q.today = LocalDate.of(2026, 1, 16);
+        q.penalty = null;
+        q.posted = new ArrayList<>();
+        for (LocalDate d = q.payment.valueDate(); !d.isAfter(q.last); d = d.plusDays(1)) {
+            q.posted.add(new PostedDay(d, Amount.zero(), Amount.zero(), 0));
+        }
+        return q;
+    }
+
+    static Adjustment at(Req q, AdjustmentComponent c, long delta) {
+        return new Adjustment(c, Amount.of(delta), q.payment.valueDate(), q.today, PERIOD);
+    }
+
+    @Test
+    void LM09_15_3_accrualAfterMaturityIsTheCallersParameter() {
+        // Without accrual after maturity: the 50 pays overdue interest, nothing accrues after 01-10.
+        Req q = maturedLoan();
+        RecalculationResult r = BackDatedRecalculation.recalculate(q.build());
+        assertEquals(List.of(at(q, AdjustmentComponent.INTEREST_DUE, -50)), r.adjustments());
+        assertEquals(List.of(TAU, ORDER, NO_ACCRUAL_AFTER_MATURITY), r.parametersUsed());
+
+        // With it: 10,000 × 0.36 ÷ 365 = 9.863014 a day from 01-11, posted 10, 10, 10, 9, 10 (cumulative
+        // 9.86 -> 10, 19.73 -> 20, 29.59 -> 30, 39.45 -> 39, 49.32 -> 49) and owed as interest at once.
+        // V..last accrue 10 + 10 + 9 + 10 = 39 against 0 posted; interest owed falls by the 50 paid either way.
+        RuleValue<Boolean> accrue = RuleValue.of("loan.accrue_after_maturity", "2", true);
+        q.accrueAfterMaturity = accrue;
+        r = BackDatedRecalculation.recalculate(q.build());
+        assertEquals(List.of(at(q, AdjustmentComponent.INTEREST_ACCRUED, 39), at(q, AdjustmentComponent.INTEREST_DUE, -50)),
+                r.adjustments());
+        assertEquals(List.of(TAU, ORDER, accrue), r.parametersUsed());
+        assertEquals(List.of(2, 3, 4, 5), r.recomputedDpd().stream().map(DayDpd::daysPastDue).toList());
+    }
+
+    @Test
+    void LM09_15_2_aDatedAccrualStopStopsTheReplayedAccrualFromItsDate() {
+        // Written off from 01-14 with accrual after maturity: only 01-12 and 01-13 accrue (10 + 10).
+        Req q = maturedLoan();
+        q.accrueAfterMaturity = RuleValue.of("loan.accrue_after_maturity", "2", true);
+        q.stopFrom = new DatedAccrualStop(AccrualStop.WRITTEN_OFF, LocalDate.of(2026, 1, 14));
+        RecalculationResult r = BackDatedRecalculation.recalculate(q.build());
+        assertEquals(at(q, AdjustmentComponent.INTEREST_ACCRUED, 20), r.adjustments().getFirst());
+
+        // TV-BDR-01's loan classified Loss from 02-04: the recomputed 02-04 and 02-05 accrual (197 + 197) goes,
+        // so −395 becomes −789; everything else as without the stop.
+        Req loss = new Req();
+        loss.stopFrom = new DatedAccrualStop(AccrualStop.LOSS, LocalDate.of(2026, 2, 4));
+        assertEquals(List.of(
+                adj(AdjustmentComponent.INTEREST_ACCRUED, -789),
+                adj(AdjustmentComponent.PENALTY, -327),
+                adj(AdjustmentComponent.PRINCIPAL_DUE, -100000),
+                adj(AdjustmentComponent.INTEREST_DUE, -9173),
+                adj(AdjustmentComponent.PENALTY_DUE, -327)), BackDatedRecalculation.recalculate(loss.build()).adjustments());
+
+        // The whole-replay stop still applies before the dated one takes over: nothing accrues V..last,
+        // against 7 × 296 posted.
+        Req both = new Req();
+        both.stop = AccrualStop.LOSS;
+        both.stopFrom = new DatedAccrualStop(AccrualStop.WRITTEN_OFF, LocalDate.of(2026, 2, 4));
+        assertEquals(adj(AdjustmentComponent.INTEREST_ACCRUED, -2072),
+                BackDatedRecalculation.recalculate(both.build()).adjustments().getFirst());
+    }
+
+    @Test
+    void LM09_G7_penaltyCapScopeIsTheCallers() {
+        // Two instalments of 10,000 principal and 100 interest due 01-10 and 01-20. A penalty of 150 charged
+        // on 01-05 attaches to instalment 1, which a payment on 01-10 clears except that penalty (the order
+        // never pays penalties). Instalment 2 is overdue from 01-21; 1 is paid back-dated to 01-22 (overdue
+        // interest). From 01-22 (DPD 2, grace 1) the penalty is 10,000 × 0.01 = 100 a day for 4 days, cap 300.
+        Req q = new Req();
+        q.schedule = new Schedule(Amount.zero(), List.of(
+                new ScheduleLine(1, LocalDate.of(2026, 1, 10), Amount.of(100), Amount.of(10000), Amount.zero(), Amount.of(10100), Amount.of(10000)),
+                new ScheduleLine(2, LocalDate.of(2026, 1, 20), Amount.of(100), Amount.of(10000), Amount.zero(), Amount.of(10100), Amount.zero())),
+                Amount.of(200), Amount.zero(), Amount.of(20200), List.of());
+        q.history = List.of(
+                new LoanEvent(LocalDate.of(2026, 1, 1), LoanEventType.DISBURSEMENT, Amount.of(20000)),
+                new LoanEvent(LocalDate.of(2026, 1, 5), LoanEventType.PENALTY_CHARGED, Amount.of(150)),
+                new LoanEvent(LocalDate.of(2026, 1, 10), LoanEventType.PAYMENT, Amount.of(10100)));
+        q.order = RuleValue.of("loan.allocation_order", "6", List.of(AllocationStep.OVERDUE_INTEREST, AllocationStep.OVERDUE_PRINCIPAL,
+                AllocationStep.CURRENT_INTEREST, AllocationStep.CURRENT_PRINCIPAL));
+        q.payment = new BackDatedPayment("PAY-4", LocalDate.of(2026, 1, 22), Amount.of(1));
+        q.last = LocalDate.of(2026, 1, 25);
+        q.today = LocalDate.of(2026, 1, 26);
+        q.posted = new ArrayList<>();
+        for (LocalDate d = q.payment.valueDate(); !d.isAfter(q.last); d = d.plusDays(1)) {
+            q.posted.add(new PostedDay(d, Amount.zero(), Amount.zero(), 0));
+        }
+        RuleValue<PenaltyCapScope> loan = RuleValue.of("product.penalty.cap_scope", "1", PenaltyCapScope.LOAN);
+        RuleValue<PenaltyCapScope> instalment = RuleValue.of("product.penalty.cap_scope", "2", PenaltyCapScope.INSTALMENT);
+        q.penalty = new PenaltyTerms(PENALTY.graceDays(), RuleValue.of("product.penalty.basis", "2", PenaltyBasis.OVERDUE_PRINCIPAL),
+                RuleValue.of("product.penalty.rate", "2", new PenaltyRate(new BigDecimal("0.01"), PenaltyRatePeriod.PER_DAY)),
+                RuleValue.of("product.penalty.cap", "2", Amount.of(300)), loan);
+
+        // Loan scope: 150 already charged leaves room for 150 (100 + 50).
+        RecalculationResult r = BackDatedRecalculation.recalculate(q.build());
+        assertTrue(r.adjustments().contains(at(q, AdjustmentComponent.PENALTY, 150)), r.adjustments().toString());
+        assertTrue(r.parametersUsed().contains(loan));
+
+        // Instalment scope: instalment 2 has nothing charged yet, room for 300 (3 × 100).
+        q.penalty = new PenaltyTerms(q.penalty.graceDays(), q.penalty.basis(), q.penalty.rate(), q.penalty.cap(), instalment);
+        r = BackDatedRecalculation.recalculate(q.build());
+        assertTrue(r.adjustments().contains(at(q, AdjustmentComponent.PENALTY, 300)), r.adjustments().toString());
+        assertTrue(r.parametersUsed().contains(instalment));
     }
 }

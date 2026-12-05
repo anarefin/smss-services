@@ -62,24 +62,34 @@ class EffectiveAnnualRateTest {
         assertEquals(List.of(IRR), r.parametersUsed());
     }
 
+    @Test
+    void TV_EAR_01_ratesAreReturnedAt6DecimalsAndNominalAndEarDeriveFromTheReturnedRate() {
+        // Rate convention (§15 preamble, NUMERIC(9,6)): i half-up to 6 decimals = 0.036129; nominal = i × 12
+        // = 0.433548; EAR = 1.036129^12 − 1 = 0.5309674… -> 0.530967.
+        EarResult r = EffectiveAnnualRate.compute(new EarRequest(Amount.of(980000), tvSch01Instalments(), 12, IRR));
+        assertEquals(new BigDecimal("0.036129"), r.periodicRate());
+        assertEquals(new BigDecimal("0.433548"), r.nominalAnnualRate());
+        assertEquals(new BigDecimal("0.530967"), r.effectiveAnnualRate());
+    }
+
     // AC 1: formulas ---------------------------------------------------------------------------------
 
     @Test
     void LM07_15_6_solvesThePeriodicRateAndDerivesEarAndNominal() {
         // Given P_net 1,000 and one cash flow of 1,100 after one period, m = 12
         EarResult r = EffectiveAnnualRate.compute(request(1000, 12, flow(1, 1100)));
-        // Then i = 10 %, nominal = i × 12 = 120 %, EAR = 1.1^12 − 1 = 213.8428376721 %
-        assertEquals(new BigDecimal("0.100000000000"), r.periodicRate());
-        assertEquals(new BigDecimal("1.200000000000"), r.nominalAnnualRate());
-        assertEquals(new BigDecimal("2.138428376721"), r.effectiveAnnualRate());
+        // Then i = 10 %, nominal = i × 12 = 120 %, EAR = 1.1^12 − 1 = 213.8428376721 % -> 2.138428 (6 dp)
+        assertEquals(new BigDecimal("0.100000"), r.periodicRate());
+        assertEquals(new BigDecimal("1.200000"), r.nominalAnnualRate());
+        assertEquals(new BigDecimal("2.138428"), r.effectiveAnnualRate());
     }
 
     @Test
     void LM07_15_6_ratesAbove100PercentPerPeriodAreBracketed() {
         // P_net 1,000 against 3,000 after one period: i = 200 %
         EarResult r = EffectiveAnnualRate.compute(request(1000, 1, flow(1, 3000)));
-        assertEquals(new BigDecimal("2.000000000000"), r.periodicRate());
-        assertEquals(new BigDecimal("2.000000000000"), r.effectiveAnnualRate());
+        assertEquals(new BigDecimal("2.000000"), r.periodicRate());
+        assertEquals(new BigDecimal("2.000000"), r.effectiveAnnualRate());
     }
 
     @Test
@@ -110,15 +120,15 @@ class EffectiveAnnualRateTest {
         EarRequest req = EarRequest.forLoan(Amount.of(1000), List.of(Amount.of(30), Amount.of(20)),
                 List.of(flow(1, 1100)), 12, IRR);
         assertEquals(Amount.of(950), req.netAmountReceived());
-        // i = 1,100 / 950 − 1 = 0.157894736842…
-        assertEquals(new BigDecimal("0.157894736842"), EffectiveAnnualRate.compute(req).periodicRate());
+        // i = 1,100 / 950 − 1 = 0.157894736842… -> 0.157895 (6 dp, half-up)
+        assertEquals(new BigDecimal("0.157895"), EffectiveAnnualRate.compute(req).periodicRate());
     }
 
     @Test
     void LM07_15_6_feeOrPremiumPaidWithAnInstalmentAddsToThatPeriodsCashFlow() {
         // instalment 1,100 plus a premium of 50 in the same period: CF_1 = 1,150, i = 15 %
         EarResult r = EffectiveAnnualRate.compute(request(1000, 12, flow(1, 1100), flow(1, 50)));
-        assertEquals(new BigDecimal("0.150000000000"), r.periodicRate());
+        assertEquals(new BigDecimal("0.150000"), r.periodicRate());
     }
 
     @Test
@@ -141,7 +151,7 @@ class EffectiveAnnualRateTest {
         assertEquals(a, b);
         assertTrue(a.iterations() > 0 && a.iterations() <= EffectiveAnnualRate.MAX_ITERATIONS, "iterations " + a.iterations());
         assertEquals(new BigDecimal("1E-12"), EffectiveAnnualRate.TOLERANCE);
-        assertEquals(EffectiveAnnualRate.TOLERANCE.scale(), a.periodicRate().scale());
+        assertEquals(com.smss.loanmath.money.AnnualRate.SCALE, a.periodicRate().scale());
     }
 
     @Test

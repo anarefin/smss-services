@@ -3,6 +3,7 @@ package com.smss.loanmath.ear;
 import com.smss.loanmath.Api;
 import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.Stability;
+import com.smss.loanmath.money.AnnualRate;
 import com.smss.loanmath.param.RuleValue;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -33,9 +34,9 @@ import java.util.List;
  *       brackets the root), then bisection until the bracket is no wider than {@link #TOLERANCE}
  *       (10^−12 per period). Bracketing and bisection steps together are capped at
  *       {@link #MAX_ITERATIONS}; the same inputs always give the same result and iteration count.
- *       The periodic rate is returned at the scale of {@link #TOLERANCE} (12 decimals), half-up;
- *       nominal (i × m, exact) and EAR (half-up to 12 decimals) are derived from that returned
- *       rate so the three disclosed figures are consistent.</li>
+ *       Rates are returned per the rate convention (§15 preamble, NUMERIC(9,6)): the periodic rate
+ *       half-up to {@link AnnualRate#SCALE} (6) decimals; nominal (i × m, exact) and EAR (half-up to 6
+ *       decimals) are derived from that returned rate so the three disclosed figures are consistent.</li>
  *   <li><b>No solution.</b> When the cash flows add up to less than P_net there is no non-negative
  *       rate; the call fails with {@link LoanMathInputException#NO_SOLUTION}, as it does if the
  *       iteration cap is reached. Cash flows exactly equal to P_net give i = 0.</li>
@@ -132,7 +133,7 @@ public final class EffectiveAnnualRate {
     }
 
     private static EarResult result(BigDecimal i, int m, int iterations, List<RuleValue<?>> used) {
-        int scale = TOLERANCE.scale();
+        int scale = AnnualRate.SCALE;
         BigDecimal periodic = i.setScale(scale, RoundingMode.HALF_UP);
         // Nominal and EAR derive from the returned (rounded) periodic rate, so the three disclosed
         // figures agree with each other exactly: nominal = i × m, EAR = (1 + i)^m − 1.
