@@ -1,220 +1,152 @@
-# Developer guide: one developer, many services in parallel with coding agents
+# Developer guide: implementing a service
 
-This guide is for **one developer** building several SMSS services at the same time, each with its own coding agent (Claude Code, Codex or similar), all branched from `main`. The team setup (owners, CODEOWNERS, MR approvals) is in `CLAUDE-CODE-TEAM-GUIDE.md`. This guide covers how you run the agents yourself and how contract changes reach every service.
+You build **one service at a time per machine**. Go into the service's directory, start Claude Code (or Codex) and run `/implement-spec`. It builds **all of the service's tickets that can be built now**: it puts you on the right branch, builds the tickets with subagents, checks the result and writes the MR description. You review, push and merge. Tickets still waiting on another service's work are listed; run `/implement-spec` again after that work merges.
 
-Three rules matter most:
-1. **One service = one worktree = one branch = one agent session.** An agent never edits another service.
-2. **Contracts are the only coupling.** A contract change goes in its own small branch, merges to `main` first, and is recorded in `CONTRACT-CHANGES.md`.
-3. **Every consumer adopts every published change** and ticks its own line in `CONTRACT-CHANGES.md`. Pending lines are worked before new features.
+The team setup (owners, CODEOWNERS, MR approvals) is in `CLAUDE-CODE-TEAM-GUIDE.md`. How `/implement-spec` applies to this repo (scope, branch, contract-first, closing) is in `docs/agents/implement-spec.md`. The root `CLAUDE.md` and `AGENTS.md` point the agent there.
 
 ---
 
-## 1. Mental model
+# Part 1: Quick start
 
-| Role | Who | Does |
-|---|---|---|
-| Orchestrator / reviewer | You | Picks the work, approves plans, reviews every diff, merges, keeps `main` green, resolves conflicts in shared files |
-| Service agent | One Claude Code or Codex session | Works one requirement group in one service, in its own worktree, and stops at the service boundary |
-| Contract agent | A short-lived session in a `contracts/<owner>/CC-…` branch | Changes one owner's contract and adds the ledger entry, nothing else |
-
-What you're aiming for: agents do the typing in parallel, and you serialize the risky decisions (contracts, merges, money/tenancy logic).
-
-Never:
-- run two agents in the same worktree (they overwrite each other's files and the git index);
-- run two agents on the same service at the same time, even in different worktrees (their branches will conflict);
-- let an agent "quickly fix" something in another service. Log it as a change request instead (§6.3).
-
----
-
-## 2. One-time setup
-
+## One-time setup
 ```bash
-# 1. Create main once and push it (GitLab).
-git init -b main && git add -A && git commit -m "chore: initial scaffold" && git push -u origin main
-
-# 2. Install the scope-check pre-push hook (shared by all worktrees of this clone).
-scripts/install-hooks.sh
-
-# 3. Accept Claude Code's workspace trust once in the main checkout.
-claude    # then /exit
+git clone <repo> ~/Projects/smss-services && cd ~/Projects/smss-services
+scripts/install-hooks.sh     # pre-push scope check
+npx skills add mattpocock/skills   # implement-spec, tdd, code-review (Claude Code and Codex)
+claude                       # accept workspace trust once, then /exit
 ```
+Don't run `/setup-matt-pocock-skills`. The repo is already configured: see the root `CLAUDE.md` *Agent skills* section and `docs/agents/`.
 
-Worktree layout: keep the main checkout clean (no agent works there) and put worktrees next to it.
-
+## The loop (one service run)
+```bash
+cd ~/Projects/smss-services && git switch main && git pull
+scripts/service-status.sh finance      # optional: what's ready, what's blocked
+cd services/finance && claude          # or: codex
+```
 ```text
-~/Projects/smss-services/            main checkout: fetch, review, merge only
-~/Projects/smss-wt/finance/          agent 1 → finance/FR-FIN-010-posting-rules
-~/Projects/smss-wt/loan-servicing/   agent 2 → loan-servicing/FR-LSV-021-backdated
-~/Projects/smss-wt/contract-ls/      short-lived → contracts/loan-servicing/CC-004-penalty
+> /implement-spec                      # Codex: $implement-spec
 ```
+Then:
+1. **Confirm the ticket list** it shows you. You can narrow it.
+2. **Answer questions** while it runs and approve tool prompts.
+3. **Review** the diff and the final report (§Review).
+4. **Push and merge:** `git push -u origin HEAD`, open the GitLab MR (paste the printed description), merge.
+5. **Back to main:** `git switch main && git pull`. Run `/implement-spec` again in a **new** session for the remaining tickets, or move to another service.
 
-```bash
-git fetch origin
-git worktree add ../smss-wt/finance -b finance/FR-FIN-010-posting-rules origin/main
-cp .env ../smss-wt/finance/ 2>/dev/null || true      # manual worktrees don't copy .env
-cd ../smss-wt/finance && claude                       # or: codex
-```
+## What `/implement-spec` does here
+| Before (manual) | Now |
+|---|---|
+| Pick a slice in `.scratch/INDEX.md`, check every cross-package blocker | `scripts/service-status.sh` lists READY and BLOCKED tickets. A blocker counts as done when its ticket says `**Status:** done` on `origin/main` |
+| Create a worktree, branch name, copy `.env` | `scripts/start-service.sh` creates the branch in your checkout |
+| Run the contract ticket #01 first, on a separate branch | Done automatically: if #01 is open, the run is a contract run on `contracts/<service>/CC-NNN-…` and stops so you can merge it first |
+| Find and adopt `PENDING` lines in `CONTRACT-CHANGES.md` | Adopted before any new ticket |
+| Paste prompt templates A/B/C | Not needed: `docs/agents/implement-spec.md` gives the skill the tracker, scope, branch and concurrency rules |
+| Build, scope check, ticket check, worktree cleanup | `scripts/finish-service.sh`, which also prints the MR description |
 
-You can also run `claude --worktree finance-fr-fin-010` from the main checkout. It copies the files listed in `.worktreeinclude`, but names the branch `worktree-…`. Rename it with `git branch -m finance/FR-FIN-010-…` before the first push; the hook rejects other names.
+## Choosing a service
+- **Wave order** (`README.md` → *Build order*):
+  - Wave 0: platform-compose, smss-chassis, smss-loan-math;
+  - Wave 1: platform services;
+  - Wave 2: business services and channels;
+  - Wave 3: sector-reports, migration-service, qa-e2e.
+- **Contract tickets first.** Early on, every service's #01 ("Publish the contract") is ready. Run them one service at a time and merge each before the next.
+- **Nothing ready?** If `scripts/service-status.sh <service>` shows no READY tickets and no pending CCs, pick another service; its blockers aren't merged yet.
+- **Libraries** publish versions, and services pin them (D-16, D-17). Never use a `project(...)` dependency.
 
-Branch names (the hook enforces them):
+## While it runs
+- **Do:** answer its questions. If a regulatory value or behaviour is unclear, it stops and asks; don't let it guess.
+- **Don't:** edit files yourself, switch branches, or start a second run on this machine.
+- **Machine budget (16 GB / 8 cores):**
+  - The run keeps at most 2 implementers (3 for libraries and apps).
+  - Keep one shared infra stack: `docker compose -f deploy/docker-compose.yml up -d` for infra only.
+  - Stop services you aren't testing.
+- **Fresh context:** one run per session. Use `/clear` or a new session for the next run.
 
+## Review
+You review every MR; the command's own code-review pass doesn't replace yours.
+- **Look hardest at:** money, tenancy/RLS, outbox plus entity in one transaction, idempotency, state machines, and any change to `CONTRACT-CHANGES.md` (right consumers? right kind?).
+- **Tests:** each closed ticket's acceptance boxes match a real test named after its requirement ID.
+- **Checklist:** `CLAUDE-CODE-TEAM-GUIDE.md` §7.
+- **Optional second opinion:** have Codex review the branch against the service `AGENTS.md` Definition of done. Read its findings; don't apply them blindly.
+- **Repeated mistakes:** if agents make the same mistake twice, fix the service's `CLAUDE.md`/`AGENTS.md` in that service's branch, not the prompt.
+
+---
+
+# Part 2: Reference
+
+## A. Branches and scope (enforced by `scripts/check-scope.sh`, run by the pre-push hook)
 | Branch | Pattern | May change |
 |---|---|---|
-| Service | `<service>/<REQ-ID>-short-name` | the service's directory, its own lines in `CONTRACT-CHANGES.md`, new rows in `contracts/CHANGE-REQUESTS.md` |
-| Contract | `contracts/<owner-service>/CC-NNN-short-name` | `contracts/<owner>/`, the owner's `CONTRACTS.md`, `CONTRACT-CHANGES.md`, `contracts/CONTRACTS-INDEX.md` |
+| Service | `<service>/<REQ-ID>-short-name` | the service's directory, `.scratch/<service>/`, its own lines in `CONTRACT-CHANGES.md`, new rows in `contracts/CHANGE-REQUESTS.md` |
+| Contract | `contracts/<owner>/CC-NNN-short-name` | `contracts/<owner>/`, the owner's `CONTRACTS.md`, `CONTRACT-CHANGES.md`, `contracts/CONTRACTS-INDEX.md`, `.scratch/<owner>/` |
 
-`<service>` is the name in the root `CLAUDE.md` table. In this guide "service" means every unit listed there, including the libraries (`libs/`), `deploy/` (platform-compose), the apps and `tests/e2e` (for example `dfa-mobile`, `qa-e2e`, `platform-compose`).
+- `<service>` is the name in the root `CLAUDE.md` table, for example `finance`, `dfa-mobile`, `qa-e2e`, `platform-compose`.
+- Subagent branches and worktrees (`.claude/worktrees/`) stay local and are removed by the run.
+- `.scratch/INDEX.md` and other services' tickets are out of scope for every branch.
 
-**Codex and other agents:** Codex reads `AGENTS.md` files, from the repo root down to its working directory. The root `AGENTS.md` sends it to the root `CLAUDE.md` and the ledger protocol, and each service already has its own `AGENTS.md`. Start Codex inside the service worktree, the same way as Claude Code.
-
----
-
-## 3. How many agents at once
-
-- **2 to 4 active agents** is the practical limit for one reviewer. More than that, and the review queue becomes the bottleneck and quality drops.
-- **Machine budget (16 GB / 8 cores for Docker):** run **one** shared Compose infra stack (`docker compose -f deploy/docker-compose.yml up -d` for infra only), and start only the service under test. Testcontainers runs from several worktrees at once can exhaust memory, so let one agent run the full `build` while the others write code and unit tests.
-- Each worktree has its own Gradle `build/` directory; the Gradle cache in `~/.gradle` is shared, which is fine.
-- Mix the kinds of work: one agent on a long implementation, one on tests or contract drafts, and you reviewing the third.
-- `/clear` (or a new session) between requirements. A fresh, focused context beats a long one.
-
----
-
-## 4. What to start, in what order
-
-Follow the waves in `README.md` → *Build order*:
-
-1. **Contracts first.** For each service you are about to start, its owner contract (`contracts/<pkg>/openapi.yaml`, event schemas) is drafted and merged as a contract branch. Run several contract agents in parallel; they don't overlap.
-2. **Wave 0:** platform-compose, smss-chassis, smss-loan-math. The libraries publish versions, and services pin them (D-16, D-17); there are no `project(...)` dependencies.
-3. **Waves 1 to 3:** start a service only once **the contracts it consumes are merged**. Against services that aren't built yet, code against the contract with stubs/WireMock or provider-sim.
-
-A service is parallel-safe when it depends only on merged contracts and published library versions. If it depends on another service's unmerged branch, it isn't ready.
-
----
-
-## 5. Session protocol (every agent, every session)
-
-**Start**
-
-```bash
-git fetch origin && git rebase origin/main
-```
-
-Then the first prompt (template A in §9) makes the agent:
-1. read `<service>/CLAUDE.md` (and with it `AGENTS.md`);
-2. read `CONTRACT-CHANGES.md` and list every CC where this service's line is `PENDING` or `IN-PROGRESS`;
-3. adopt those CCs (§6.2) **before** any new requirement work.
-
-**Work:** plan → tests → code → build, using the loop in `CLAUDE-CODE-TEAM-GUIDE.md` §6. Use plan mode for anything touching money, tenancy, state machines or contracts.
-
-**End**
-
-```bash
-./gradlew :services:<name>:build
-scripts/check-scope.sh                 # also runs automatically on git push
-git commit -m "FR-XXX-010: …"          # requirement IDs first; CC IDs too when adopting
-git push -u origin HEAD
-```
-
----
-
-## 6. Contract change protocol
-
-### 6.1 Owner: publishing a change
-
-The service that **owns** the API or event (the producer) needs to change it.
-
-1. **Pause** that service's branch. Don't change the contract inside it; the hook rejects that.
-2. From `main`, create a contract worktree and branch:
-   ```bash
-   git worktree add ../smss-wt/contract-ls -b contracts/loan-servicing/CC-004-penalty-portion origin/main
-   ```
-3. In that branch, change only:
-   - `contracts/<owner>/…` (OpenAPI, event JSON Schema, reporting view);
-   - `<owner-dir>/CONTRACTS.md`, if the service's contract view changes;
-   - `contracts/CONTRACTS-INDEX.md`, if an endpoint or event row changes (for example a new consumer);
-   - `CONTRACT-CHANGES.md`: a summary row plus a `### CC-NNN` section with **one checklist line per consumer service**, all `PENDING`. Take the consumers from the event catalogue in `CONTRACTS-INDEX.md` and the consumers' `CONTRACTS.md`.
-4. Choose the kind:
-   - **ADDITIVE** (the default): new optional fields or new endpoints/events. Existing consumers keep working.
-   - **BREAKING**: a new version (`/v2/...` path or event `schemaVersion` bump). The owner serves old **and** new until every consumer is `DONE`. Removing the old version is a later `DEPRECATION` CC.
+## B. Contract change protocol
+**Owner publishing a change** (the producer of the API or event):
+1. Don't change the contract on a service branch; the hook rejects it. Commit or park your service work, then `git switch main && git pull && git switch -c contracts/<owner>/CC-NNN-short-name`. NNN is the next free number (`service-status.sh` prints it).
+2. Change only `contracts/<owner>/…`, the owner's `CONTRACTS.md`, `CONTRACTS-INDEX.md` (if an endpoint, event or consumer row changes), and `CONTRACT-CHANGES.md`. In the ledger, add a summary row plus a `### CC-NNN` section with one `PENDING` line per consumer.
+3. Pick the kind:
+   - **ADDITIVE** (default): new optional fields, endpoints or events.
+   - **BREAKING:** a new version (`/v2/...` or event `schemaVersion`). The old one is served until every consumer is `DONE`; removing it is a later `DEPRECATION` CC.
    - If a decision changes, add a `DECISIONS.md` entry in the same MR.
-5. Merge the contract MR to `main` first. It is small, so review it straight away.
-6. Rebase the owner's service branch on `main` and implement the change there.
+4. Merge the contract MR first, then rebase the owner's service branch and implement it.
 
-### 6.2 Consumer: adopting a change
+**Consumer adopting a change:** automatic. The next `/implement-spec` run of that service finds its `PENDING` line and moves it `IN-PROGRESS` → `DONE — <commit>` (or `N/A — <reason>`), with commits `CC-004 FR-FIN-020: …`. If an already-finished service has nothing else to build, the run creates a `<service>/CC-NNN-adopt` branch for it.
 
-1. At session start (after the rebase), the agent finds its `PENDING` line.
-2. It sets its line to `IN-PROGRESS — <branch>`, implements the change **inside its own service only** (client/DTO/consumer/mapper plus tests), then sets it to `DONE — <commit>`. If the change doesn't affect this service, it sets `N/A — <reason>`.
-3. Include the CC ID in the commit message: `CC-004 FR-FIN-020: post penalty portion to GL`.
-4. When every consumer line is `DONE` or `N/A`, you (the orchestrator) set the summary status to `ADOPTED` in a tiny `contracts/<owner>/CC-NNN-adopted` branch. For BREAKING changes, then open the `DEPRECATION` CC.
+**Closing a CC:** when every consumer line is `DONE`/`N/A`, set the summary status to `ADOPTED` in a tiny `contracts/<owner>/CC-NNN-adopted` branch. For a BREAKING change, then open the `DEPRECATION` CC.
 
-Each consumer edits only its own line, so parallel consumer branches merge cleanly.
+**Consumer needs something the contract lacks:** the agent adds a row to `contracts/CHANGE-REQUESTS.md`, stubs it behind an interface in the `client` layer and carries on. The run's final report lists these. The owner turns each into a CC (above) and fills in the request's `MR` column.
 
-### 6.3 Consumer needs something the contract doesn't have
+**Why it works:**
+- `main` always holds the current contract, and every branch starts from it.
+- The ledger is append-only, one line per consumer, so it merges line by line.
+- The scope check makes the boundaries mechanical rather than a matter of agent discipline.
 
-The consumer agent **must not** change the owner's contract or code. Instead:
-1. add a row to `contracts/CHANGE-REQUESTS.md` (allowed on its service branch);
-2. carry on against the current contract. Use a stub or feature flag for the missing part, or switch to other work;
-3. you then open a contract branch for the owner (§6.1) that turns the request into a CC and fills in the `MR` column of the request row.
+## C. Integrating to main
+- **One MR per run.** Merge it before the next run, so the next run starts from a `main` that has it.
+- **Merge order:** contract MR → service MR.
+- **Keep `main` green:** `finish-service.sh` builds the service before you push.
+- **`CONTRACT-CHANGES.md` rebase conflict:** keep both sides. If two CCs took the same number, the one merged second renumbers (section, summary row, commit messages).
+- **Shared root files** (`settings.gradle.kts`, `deploy/docker-compose.yml`, root `CLAUDE.md`, `DECISIONS.md`, `.scratch/INDEX.md`): change them only in a dedicated branch (platform-compose, or an architecture/doc branch pushed with `SCOPE_CHECK_SKIP=1` and the reason in the MR). Never in an `/implement-spec` run.
+- **CI backstop:** once a wave is done, a GitLab CI job can run `scripts/check-scope.sh origin/main` on every MR.
 
-### 6.4 Why it works
+## D. Scripts
+| Script | Use |
+|---|---|
+| `scripts/service-status.sh [service] [--porcelain]` | READY / BLOCKED tickets, pending CCs, next CC number. Read-only. `STATUS_REF=<ref>` checks blockers against another ref |
+| `scripts/start-service.sh [service]` | From a clean `main`: creates the contract or service branch for the next run. On an existing branch of that service: keeps it |
+| `scripts/finish-service.sh [--skip-build]` | Build, scope check, ticket check, worktree check, then prints the MR description |
+| `scripts/check-scope.sh [base]` | The branch-scope rule (also the pre-push hook) |
 
-- `main` always holds the current contract, and every service branch rebases onto it, so nobody codes against an unmerged contract.
-- The ledger is append-only, plus one line per consumer, so parallel edits merge line by line.
-- `scripts/check-scope.sh` makes the boundary mechanical rather than a matter of agent discipline.
+The package → directory map is in `scripts/lib/packages.sh`; keep it in sync with the root `CLAUDE.md` table.
 
----
+## E. Useful prompts (inside a run's session)
+- **Raise a change request:** "We need X from <owner>'s contract. Don't change their files. Add a row to `contracts/CHANGE-REQUESTS.md` with the requirement ID, then continue with a stub behind an interface in our `client` layer."
+- **Self-review before the MR:** "Review `git diff origin/main...HEAD` against the Definition of done in AGENTS.md, the root CLAUDE.md non-negotiables and the acceptance boxes of every ticket closed in this run. List the gaps; don't fix them yet."
+- **Plan check first** (recommended for money, RLS, state machines or posting): run `/implement-spec` in plan mode, or say "list the tickets, their order, the decisions that apply and the tests per acceptance criterion; don't edit anything".
 
-## 7. Integrating to main
+## F. Other agents (Codex and others)
+- Codex reads the `AGENTS.md` files from the repo root down to its working directory. Start it in the service directory and run `$implement-spec` (or say "implement this service with implement-spec").
+- The root `AGENTS.md` points it at `docs/agents/implement-spec.md`. Without subagents it builds the tickets one at a time.
 
-- **Small MRs:** one requirement group per MR. Merge at least daily, so rebases stay cheap.
-- **Merge order** when several are ready: contract MRs → library versions → producers → consumers.
-- **`main` stays green.** Build the service before merging. After merging a contract MR, rebase the open worktrees that consume it.
-- **Rebase conflicts in `CONTRACT-CHANGES.md`:** keep both sides. If two CCs took the same number, the one merged second renumbers (in its section, the summary row and its commit messages).
-- **Shared root files** (`settings.gradle.kts`, `deploy/docker-compose.yml`, root `CLAUDE.md`, `DECISIONS.md`): change them only in a dedicated branch of the owning service (platform-compose, or an architecture/doc branch with `SCOPE_CHECK_SKIP=1` and a note in the MR). Never change them from a service agent.
-- When a whole wave is done, you can run a GitLab CI job that calls `scripts/check-scope.sh origin/main` on every MR, so the rule holds even if a hook was bypassed.
-
----
-
-## 8. Review
-
-- **You review every diff.** An agent's output is a contributor's work; use the MR checklist in `CLAUDE-CODE-TEAM-GUIDE.md` §7.
-- **Cross-agent review** is cheap and catches different things. For example, have Codex review a Claude branch (or the other way round) against the service's `AGENTS.md` Definition of done and the root non-negotiables. Read its findings; don't apply them blindly.
-- **Look hardest at** money, tenancy/RLS, outbox+entity in one transaction, idempotency, state machines, and any change to `CONTRACT-CHANGES.md` (correct consumer list? correct kind?).
-- If an agent makes the same mistake twice, fix the instruction file (the service's `CLAUDE.md`/`AGENTS.md`) rather than the prompt.
-
----
-
-## 9. Prompt templates
-
-**A. Start a service session**
-> We are working on the **finance** service in `services/finance/` on branch `finance/FR-FIN-010-posting-rules`. Read `services/finance/CLAUDE.md`. Then read `CONTRACT-CHANGES.md` and list every CC whose `finance:` line is PENDING or IN-PROGRESS. If there are any, plan their adoption first. Otherwise, plan FR-FIN-010: quote the requirement and acceptance criteria from SPEC.md, the decisions that apply, the files you will touch and the tests you will write. Don't edit anything yet.
-
-**B. Adopt a contract change**
-> Adopt CC-004 in finance. Read its section in `CONTRACT-CHANGES.md` and the changed files in `contracts/loan-servicing/`. Set the `finance:` line to IN-PROGRESS with this branch. Write the tests first, implement inside `services/finance/` only, run the build, then set the line to DONE with the commit hash. Don't touch any other line of the ledger.
-
-**C. Publish a contract change (owner, in a `contracts/<owner>/CC-…` branch)**
-> On this contract branch, change only the loan-servicing contract: add optional field `penaltyPortion` to `loan.RepaymentAllocated` (schema 1.0 → 1.1). Update `contracts/loan-servicing/`, `services/loan-servicing/CONTRACTS.md` and, if needed, `contracts/CONTRACTS-INDEX.md`. Append CC-NNN to `CONTRACT-CHANGES.md` (next free number) by copying the CC-000 format, with one PENDING line for every consumer listed in the event catalogue. Classify it ADDITIVE or BREAKING and explain why. Don't write service code. Run `scripts/check-scope.sh`.
-
-**D. Raise a change request (consumer)**
-> We need X from <owner>'s contract. Don't change their files. Add a row to `contracts/CHANGE-REQUESTS.md` with the requirement ID, then continue against the current contract with a stub behind an interface in our `client` layer.
-
-**E. Self-review before commit**
-> Review the diff against the Definition of done in AGENTS.md, the non-negotiables in the root CLAUDE.md, and the scope rules in developer-guide.md §6. Run `scripts/check-scope.sh`. List the gaps; don't fix them yet.
-
----
-
-## 10. Anti-patterns and troubleshooting
-
+## G. Troubleshooting
 | Symptom | Fix |
 |---|---|
-| The agent edited another service | `git restore` those files, remind it of the scope guard, and log a change request if the change was really needed. The hook blocks the push anyway. |
-| The hook says "service branch changes contracts/…" | Move that change to a `contracts/<pkg>/CC-…` branch (§6.1); `git restore --source=origin/main contracts/<pkg>` on the service branch. |
-| The hook rejects the branch name `worktree-…` | `git branch -m <service>/<REQ-ID>-name`. |
-| The ledger conflicts on rebase | Keep both sections; renumber the later CC if numbers collide (§7). |
-| A consumer quietly breaks after a merge | Somebody changed a contract without a CC, or a BREAKING change wasn't versioned. Revert it, then redo it through §6.1. |
-| Docker runs out of memory | Fewer concurrent Testcontainers runs; one shared infra stack; stop services you aren't testing. |
-| The agent loses the thread in a long session | `/clear` and restart with template A. |
-| You need a deliberate cross-cutting change (root files) | A dedicated branch, `SCOPE_CHECK_SKIP=1 git push`, and the reason stated in the MR. |
+| `start-service: uncommitted changes` / `on '<branch>', which belongs to another service` | Commit or stash, finish that MR, then `git switch main` |
+| `nothing to build in <service> right now` | Its blockers aren't on `main` yet. Pick another service |
+| The skill says to run `/setup-matt-pocock-skills` | It didn't see the repo config. Start the session inside the repo and check that the root `CLAUDE.md` has its *Agent skills* section. Don't run the setup (it edits the root `CLAUDE.md`) |
+| It starts tickets that are BLOCKED, or skips the branch or contract step | Tell it: "follow `docs/agents/implement-spec.md`" |
+| A ticket stalls on another service's unmerged work | Tell the session to drop it. It stays open and appears as BLOCKED or READY next time |
+| The agent edited another service or its tickets | `git restore` those files; log a change request if it was really needed. The hook blocks the push anyway |
+| Hook: "service branch changes contracts/…" | Move it to a `contracts/<pkg>/CC-…` branch (§B); `git restore --source=origin/main contracts/<pkg>` on the service branch |
+| Hook rejects the branch name | `git branch -m <service>/<REQ-ID>-name` |
+| `finish-service.sh` lists leftover worktrees | `git worktree remove <path>`, then `git worktree prune` |
+| Docker runs out of memory | Ask the session for 1 implementer at a time; one shared infra stack; stop services you aren't testing |
+| The session loses the thread | `/clear`, then `/implement-spec` again. It keeps the branch, and tickets already `done` drop out of the READY list |
+| A consumer quietly breaks after a merge | A contract changed without a CC, or a BREAKING change wasn't versioned. Revert, then redo it through §B |
+| You need a deliberate cross-cutting change (root files) | A dedicated branch, `SCOPE_CHECK_SKIP=1 git push`, and the reason in the MR |
 
-Optional: if this workflow becomes binding, add a `DECISIONS.md` entry (next D-number) that references this guide, the way D-34 references the team guide.
+If this workflow becomes binding, add a `DECISIONS.md` entry (next D-number) that references this guide, the way D-34 references the team guide.

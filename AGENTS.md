@@ -3,7 +3,9 @@
 Read `CLAUDE.md` in this directory first. All its rules apply to you; this file only repeats the ones you must not miss. The `AGENTS.md` of the service you work in adds its scope and the Definition of done.
 
 ## Scope
-- One service per session, in its own git worktree and branch: `<service>/<REQ-ID>-short-name`. Edit only that service's directory (the table in `CLAUDE.md` lists every service, including libraries and apps).
+- One service per session, on its own branch: `<service>/<REQ-ID>-short-name` (one service per machine, so the branch lives in the main checkout).
+- When running `/implement-spec` or asked to implement a service, follow `docs/agents/implement-spec.md`.
+- Edit only that service's directory (the table in `CLAUDE.md` lists every service, including libraries and apps).
 - Never edit another service's code or contract. If you need something from it, add a row to `contracts/CHANGE-REQUESTS.md` and continue against the current contract.
 - Before committing, run `scripts/check-scope.sh`; it must pass.
 

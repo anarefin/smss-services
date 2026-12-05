@@ -6,6 +6,8 @@
 # Branch naming:
 #   <service>/<REQ-ID>-name            service branch
 #   contracts/<service>/CC-NNN-name    contract branch
+# Both kinds may also change the package's own tickets in .scratch/<service>/
+# (status updates written by /implement-spec).
 # Escape hatch for an intentional cross-cutting change: SCOPE_CHECK_SKIP=1
 set -euo pipefail
 
@@ -18,23 +20,9 @@ LEDGER="CONTRACT-CHANGES.md"
 CR_FILE="contracts/CHANGE-REQUESTS.md"
 INDEX_FILE="contracts/CONTRACTS-INDEX.md"
 
-# Service -> directory. Keep in sync with the table in the root CLAUDE.md.
-pkg_dir() {
-  case "$1" in
-    platform-compose)     echo "deploy" ;;
-    smss-chassis)         echo "libs/smss-chassis" ;;
-    smss-loan-math)       echo "libs/smss-loan-math" ;;
-    cdc-relay|institution-iam|rule-engine|customer-origination|loan-servicing|\
-    collections|finance|compliance-reporting|aml|sector-reports|payment-tracker|\
-    integration-hub|provider-sim|notifications|documents|audit|exceptions-recon|\
-    migration-service)
-                          echo "services/$1" ;;
-    web-workspace)        echo "apps/web-workspace" ;;
-    dfa-mobile)           echo "apps/dfa-android" ;;
-    qa-e2e)               echo "tests/e2e" ;;
-    *)                    return 1 ;;
-  esac
-}
+# Service -> directory map (pkg_dir), shared with the other scripts.
+# shellcheck source=lib/packages.sh
+. "$(dirname "$0")/lib/packages.sh"
 
 fail() { echo "check-scope: FAIL - $*" >&2; exit 1; }
 
@@ -77,6 +65,7 @@ while IFS= read -r f; do
     "$INDEX_FILE")            [ "$MODE" = "contract" ] || BAD="$BAD $f" ;;
     "$CR_FILE")               [ "$MODE" = "service" ] || BAD="$BAD $f" ;;
     "$DIR/"*)                 [ "$MODE" = "service" ] || BAD="$BAD $f" ;;
+    ".scratch/$PKG/"*)        ;;  # own tickets; .scratch/INDEX.md and other packages stay out
     *)                        BAD="$BAD $f" ;;
   esac
 done <<< "$CHANGED"

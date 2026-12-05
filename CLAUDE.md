@@ -77,3 +77,21 @@ SMSS is a multi-tenant lending platform for Tier 2 microfinance providers in Tan
 docker compose -f deploy/docker-compose.yml up -d --build <name>
 ```
 Simulated time and scenario triggers: provider-sim `/sim/v1/*` (SRS §19.4–19.5), non-production only.
+
+## Agent skills
+
+### Implementing a service with `/implement-spec`
+
+Before following the `/implement-spec` skill, read `docs/agents/implement-spec.md`. It sets the spec, ticket scope, integration branch and closing steps for this repo, and overrides the skill where they differ. Developer view: `developer-guide.md`.
+
+### Issue tracker
+
+Local markdown: one file per ticket at `.scratch/<package>/issues/NN-slug.md`, indexed in `.scratch/INDEX.md`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded in each ticket's `**Status:**` line. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` (lazy) and `DECISIONS.md` as the decision log. See `docs/agents/domain.md`.
