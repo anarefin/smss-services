@@ -67,6 +67,10 @@ x-service: &service
     LOGGING_PATTERN_CORRELATION: "[%X{traceId:-},%X{spanId:-},%X{correlation_id:-}] "
     MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
     MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"   # metrics are scraped by Prometheus, not pushed
+    # Errors are answered inside the traced request as problem+json (RFC 9457) instead of a Tomcat /error
+    # dispatch, which runs after the request span has closed and so would log without a trace ID.
+    # Backs off when a service (smss-chassis) defines its own ResponseEntityExceptionHandler.
+    SPRING_MVC_PROBLEMDETAILS_ENABLED: "true"
     # Eager bean creation: with lazy init, the first health probe can create beans on a request thread while
     # `main` still runs the ApplicationRunners, and the two deadlock in the bean factory (seen in #04 testing).
     SPRING_MAIN_LAZY_INITIALIZATION: ${SPRING_LAZY_INIT:-false}

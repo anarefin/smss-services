@@ -107,6 +107,8 @@ class ObservabilityStackTest {
             assertEquals("http://otel-collector:4318/v1/traces", env.path("MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT").asString(), s)
             assertTrue("%X{traceId" in env.path("LOGGING_PATTERN_CORRELATION").asString(), "$s logs the trace ID")
             assertEquals("readinessState,db", env.path("MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE").asString())
+            // errors answered inside the traced request (no untraced Tomcat /error dispatch log lines)
+            assertEquals("true", env.path("SPRING_MVC_PROBLEMDETAILS_ENABLED").asString(), s)
             assertTrue(svc.path(s).path("logging").path("options").path("labels").asString().contains("com.docker.compose.service"))
         }
         val convention = File(repoRoot, "build-logic/src/main/kotlin/smss.spring-service.gradle.kts").readText()
@@ -176,7 +178,8 @@ class ObservabilityStackTest {
         assertEquals("false", env.path("GF_AUTH_ANONYMOUS_ENABLED").asString())
         val boot = File(deploy, "grafana/bootstrap.sh").readText()
         assertTrue("X-Smss-Mfi-Id" in boot && "\"role\":\"Viewer\"" in boot && "smss-mfi-kpis.json" in boot)
-        assertTrue("-X DELETE \"\$G/api/orgs/1/users/\$uid\"" in boot, "an MFI viewer is not a member of the platform organisation")
+        assertTrue("remove_from_platform_org \"\$uid\"" in boot && "|| true" !in boot,
+            "an MFI viewer is removed from the platform organisation, failing closed (GrafanaMfiBootstrapTest)")
         val mfis = File(deploy, "grafana/mfis.list").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
         assertTrue(mfis.size >= 2 && mfis.all { Regex("[0-9a-f-]{36} [a-z0-9-]+").matches(it) }, "synthetic MFIs: $mfis")
     }
