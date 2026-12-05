@@ -22,7 +22,7 @@ import tools.jackson.databind.JsonNode;
  * {@link ExceptionTables#RAISED_EXCEPTION} ({@code status}, {@code status_at}); an older status change
  * arriving late does not overwrite a newer one, but still reaches the callback.
  *
- * <p>exceptions-recon has not published the event's schema yet (contracts/CHANGE-REQUESTS.md #3);
+ * <p>exceptions-recon has not published the event's schema yet (contracts/CHANGE-REQUESTS.md #4);
  * the helper reads only {@value #EXCEPTION_ID_FIELD} (the id exception.Raised gave the exception) and
  * {@value #STATUS_FIELD} and hands the whole payload to the callback.
  */

@@ -16,6 +16,13 @@ public class LoanMathInputException extends IllegalArgumentException {
     /** A caller-supplied parameter (rule value) that is missing or out of range. */
     public static final String INVALID_PARAMETER = "LOAN_MATH_INVALID_PARAMETER";
 
+    /**
+     * Loan terms the calculation cannot work with, for example a non-positive principal, fewer than
+     * one instalment, a missing period length or due dates that are missing, out of order or of the
+     * wrong count. Since 0.2.0.
+     */
+    public static final String INVALID_TERMS = "LOAN_MATH_INVALID_TERMS";
+
     private static final long serialVersionUID = 1L;
 
     private final String code;

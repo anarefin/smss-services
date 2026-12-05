@@ -1,0 +1,7 @@
+<!-- Test logging (smss-chassis#08 asserts on log lines): INFO, with trace and correlation IDs. -->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%d{HH:mm:ss.SSS} %-5level [%X{traceId:-},%X{spanId:-},%X{correlation_id:-}] %logger{36} - %msg%n</pattern></encoder>
+  </appender>
+  <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+</configuration>

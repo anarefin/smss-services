@@ -21,15 +21,16 @@ public record AnnualRate(BigDecimal value) {
     public static final int PRECISION = 9;
 
     public AnnualRate {
+        // Size first, before any rescaling: an input such as 1E999999999 is never materialised.
+        if (value.precision() - value.scale() > PRECISION - SCALE || value.scale() > 2 * PRECISION) {
+            throw new LoanMathInputException(LoanMathInputException.INVALID_RATE,
+                    "rate " + DecimalInput.describe(value) + " exceeds NUMERIC(" + PRECISION + "," + SCALE + ")");
+        }
         if (value.signum() < 0 || value.stripTrailingZeros().scale() > SCALE) {
             throw new LoanMathInputException(LoanMathInputException.INVALID_RATE,
-                    "rate " + value.toPlainString() + " must be a non-negative annual decimal with at most " + SCALE + " decimals");
+                    "rate " + DecimalInput.describe(value) + " must be a non-negative annual decimal with at most " + SCALE + " decimals");
         }
         value = value.setScale(SCALE, RoundingMode.UNNECESSARY);
-        if (value.precision() > PRECISION) {
-            throw new LoanMathInputException(LoanMathInputException.INVALID_RATE,
-                    "rate " + value.toPlainString() + " exceeds NUMERIC(" + PRECISION + "," + SCALE + ")");
-        }
     }
 
     public static AnnualRate of(BigDecimal value) {

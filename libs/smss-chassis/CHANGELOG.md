@@ -11,6 +11,30 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ## [Unreleased] (next MINOR, 0.3.0)
 
+### Added (smss-chassis#13, FR-SHR-090: field-level encryption with keyed-hash search)
+- `FieldProtector` is implemented (was UNIMPLEMENTED, now INCUBATING): `FieldProtector.vault(vaultAddress,
+  token)` (or a token `Supplier`). Keys come from Vault transit only (platform-compose#02): the key
+  names are read from the KV secret `secret/smss/shared/field-encryption` (`transit-mount`,
+  `encryption-key` = `smss-field-encryption` aes256-gcm96, `search-hash-key` = `smss-field-search`
+  HMAC-SHA-256); no key or key name is configured in the service. Fails fast (`IllegalStateException`
+  naming the HTTP status, never the token) when Vault refuses.
+- `protect` encrypts (randomised, `vault:vN:` ciphertext, `keyVersion` `vN`) and returns the keyed hash;
+  `searchHash` gives the same hash for exact-match search (domain-separated per field); `reveal`
+  decrypts any enabled key version. New members `rewrap(field, value)` (new key version, plaintext
+  never leaves Vault, hash unchanged), `currentKeyVersion()` and `MAX_INPUT_LENGTH` (64).
+- Input is checked for length before anything else and normalised so written variants match: NIDA
+  number without spaces/hyphens, upper case, `[0-9A-Z]{1,32}`; phone without spaces, hyphens, dots and
+  parentheses, `+?[0-9]{4,15}`; date of birth strict ISO `yyyy-MM-dd` and a real calendar date.
+  `reveal` returns the normalised form. Errors (`IllegalArgumentException`) never contain the value;
+  a stored value that is not Vault ciphertext is refused without echoing it.
+- `ProtectedColumns`: column convention `<c>_ciphertext`, `<c>_hash`, `<c>_key_version` and
+  `migrationSql(schema, table, column)` (repeatable Flyway SQL: the columns, a check that the
+  ciphertext column holds only Vault ciphertext, index on `(mfi_id, <c>_hash)`).
+- `ProtectedFieldRewrapper(dataSource, protector).rewrap(table, idColumn, column, field, batchSize)`:
+  after a key rotation re-encrypts the current MFI's rows still on an old key version, in keyset
+  batches (max `MAX_BATCH_SIZE` 10000), one short update per row guarded by the old ciphertext.
+  Reads and searches keep working throughout (no downtime). Needs `TenantContext`.
+
 ### Added (smss-chassis#07, §17.1, §21.4 as amended by D-28 / D-32)
 - `MoneyConverter`: auto-applied JPA `AttributeConverter`, Money <-> NUMERIC(18,2), exact on read
   (a stored value with more than two decimals or 16 integer digits is refused, never rounded).
@@ -72,6 +96,28 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   `@Scheduled` on `smss.idempotency.retention.cron` (default `0 23 * * * *`); runs without tenant only.
 - `ProblemCodes.IDEMPOTENCY_KEY_REQUIRED` (400) with English and Kiswahili messages.
 
+### Added (smss-chassis#08, D-14: service-to-service client-credentials JWT)
+- `ServiceTokenProvider` is implemented (was UNIMPLEMENTED, now INCUBATING):
+  `ServiceTokenProvider.clientCredentials(tokenUri, clientId, clientSecret)`.
+- `ClientCredentialsTokenProvider`: Keycloak client-credentials grant, token cached and refreshed
+  `DEFAULT_REFRESH_SKEW` (30 s [Default], configurable) before `expires_in`, time from `SmssClock`,
+  `invalidate()`; failures name client and HTTP status, never the secret or response body.
+- `ServiceRestClients.configure(RestClient.Builder, tokens)` / `interceptor(tokens)`: outbound calls
+  carry `Authorization: Bearer <token>` and the correlation ID header `X-Request-Id`.
+- `ServiceSecurity.jwtDecoder(issuerUri, jwkSetUri, audience)`: accepts only realm `smss` (exact
+  issuer), audience `smss` (`DEFAULT_AUDIENCE`), unexpired, keys from the JWK set, well-formed
+  `mfi_id`. `ServiceSecurity.apply(http, decoder[, tenantResolver])`: stateless resource server,
+  `/actuator/health/**` and `/actuator/info` open, everything else authenticated, realm roles as
+  `ROLE_<role>`, 401/403 as problem+json.
+- `CallerIdentities.current()` / `require()` / `fromJwt(jwt)` for the service layer;
+  `CallerIdentity.hasRole(role)`; `CallerContextFilter` runs the request with the token's `mfi_id`
+  as `TenantContext` (optionally checked with `TenantResolver`); `ProblemSecurityHandler`
+  (401 UNAUTHENTICATED with `WWW-Authenticate: Bearer`, 403 FORBIDDEN, English/Kiswahili).
+- `com.smss.chassis.correlation`: `CorrelationId` (header `X-Request-Id`, MDC `correlation_id`,
+  `callWith`/`runWith`, `LOG_PATTERN` with trace ID, span ID and correlation ID) and
+  `CorrelationIdFilter` (takes or creates the ID, replaces unsafe values, echoes it; uses the
+  `traceparent` trace ID for log lines when no tracer set `traceId`).
+
 ### Added (smss-chassis#10, D-04 exception events, §18.3 out-of-order rule, OI-17)
 - `ExceptionPublisher` is implemented (was UNIMPLEMENTED, now STABLE): `ExceptionPublisher.outbox(dataSource,
   outboxPublisher, sourceService, clock)`. `raise(RaisedException)` writes exception.Raised to the outbox in
@@ -85,7 +131,7 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 - `ExceptionStatusHandler` + `ExceptionStatusChange`: `handle(envelope, onChange)` inside the inbox
   handler consumes exceptions.StatusChanged for the service's own exceptions (others return `false`),
   keeps the newest status and calls back. Reads only `exception_id` and `status` until exceptions-recon
-  publishes the event schema (contracts/CHANGE-REQUESTS.md #3).
+  publishes the event schema (contracts/CHANGE-REQUESTS.md #4).
 - `OrderedInbox` (§18.3 ordering, OI-17): `OrderedInbox.jdbc(dataSource, transactionManager, clock,
   exceptions, policy)`. `handleInOrder(consumer, envelope, handler)` processes each aggregate's events in
   aggregate_seq order: an event ahead of a gap is recorded in the inbox and held (`PARKED`, the caller
@@ -111,6 +157,14 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   e.g. `1E-999999999`, `1E+999999999`). Overflow messages report precision and scale, never the digits.
 
 ### Upgrade notes
+- Field encryption (#13): replace `FieldProtector.unimplemented()` with
+  `FieldProtector.vault(URI.create(${VAULT_ADDR}), ${VAULT_TOKEN})` (both already in the Compose
+  service environment). Add `ProtectedColumns.migrationSql("<schema>", "<table>", "nida")` (and
+  `phone`, `date_of_birth`) after `rlsMigrationSql` in Flyway; never keep a plaintext column. Store
+  the three parts of `protect(...)`; search with `WHERE nida_hash = :searchHash`. After an operator
+  rotates `smss-field-encryption`, run `ProtectedFieldRewrapper.rewrap(...)` per MFI (for example a
+  scheduled job). The search key `smss-field-search` is not rotated (that would need re-hashing
+  from plaintext). Uses RestClient and Jackson from the service's classpath.
 - Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
   `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
   (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
@@ -133,6 +187,17 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   handler's `@Transactional` service methods join the inbox transaction.
 - The test-fixtures variant now brings `com.networknt:json-schema-validator`; put your
   `contracts/` on the test classpath under `contracts/` to validate payloads.
+- Service-to-service auth (#08): add `spring-boot-starter-oauth2-resource-server` (Spring Security 7
+  is `compileOnly` in the chassis). Declare `JwtDecoder` with `ServiceSecurity.jwtDecoder(
+  ${KEYCLOAK_ISSUER_URI}, ${KEYCLOAK_JWK_SET_URI}, ServiceSecurity.DEFAULT_AUDIENCE)` and
+  `SecurityFilterChain` with `ServiceSecurity.apply(http, decoder).build()`; read the caller with
+  `CallerIdentities.require()`. For outbound calls build `ServiceTokenProvider.clientCredentials(
+  oauth2.token-uri, oauth2.client-id, oauth2.client-secret)` from Vault `secret/smss/<service>` and
+  `ServiceRestClients.configure(restClientBuilder.clone(), tokens)`. Set
+  `logging.pattern.correlation=` `CorrelationId.LOG_PATTERN` so log lines carry trace and correlation IDs.
+- Replace any `ServiceTokenProvider.unimplemented()` bean with `clientCredentials(...)`.
+- Register `IdempotencyFilter` (#06) behind the tenant filter of #08:
+  `ServiceSecurity.apply(http, decoder).addFilterAfter(idempotencyFilter, CallerContextFilter.class)`.
 
 ## [0.2.0] - 2026-12-05
 

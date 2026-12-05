@@ -6,10 +6,10 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton; platform-compose#02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Outbound calls carry a valid client-credentials JWT, refreshed before expiry.
-- [ ] Inbound calls without a valid token, or with a token from another realm, are rejected with problem+json.
-- [ ] Caller roles and tenant from the token are available to the service layer.
-- [ ] Correlation ID is propagated on outbound calls and appears in logs with the trace ID.
-- [ ] Test against a Keycloak Testcontainer.
+- [x] Outbound calls carry a valid client-credentials JWT, refreshed before expiry.
+- [x] Inbound calls without a valid token, or with a token from another realm, are rejected with problem+json.
+- [x] Caller roles and tenant from the token are available to the service layer.
+- [x] Correlation ID is propagated on outbound calls and appears in logs with the trace ID.
+- [x] Test against a Keycloak Testcontainer.

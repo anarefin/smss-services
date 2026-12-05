@@ -18,7 +18,7 @@ import java.time.LocalDate;
  * @param scheduledInterestDue scheduled interest of the instalment when accrualDate is its due date (true-up), otherwise null
  * @param stop whether accrual is stopped, and why
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#03")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#03")
 public record AccrualRequest(
         LocalDate accrualDate,
         Amount outstandingPrincipal,

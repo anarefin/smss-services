@@ -44,6 +44,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -102,9 +103,19 @@ class EntryPointsTest {
         assertEquals(List.of("15.1", "15.2", "15.3", "15.4", "15.5", "15.6", "15.7", "15.8"), sections);
     }
 
+    /** Tickets whose capability has shipped; their entry points return results (tested in their own classes). */
+    private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03");
+
+    @Test
+    void LM02_implementedEntryPointsReturnAResult() throws Throwable {
+        for (Call c : calls().stream().filter(c -> IMPLEMENTED.contains(c.ticket())).toList()) {
+            c.call().execute();
+        }
+    }
+
     @Test
     void LM01_unimplementedEntryPointsFailExplicitlyNamingTheDeliveringTicket() {
-        for (Call c : calls()) {
+        for (Call c : calls().stream().filter(c -> !IMPLEMENTED.contains(c.ticket())).toList()) {
             NotYetImplementedException e = assertThrows(NotYetImplementedException.class, c.call(), c.section());
             assertEquals(c.ticket(), e.ticket(), c.section());
             assertTrue(e.capability().startsWith(c.section() + " "), e.capability());

@@ -1,4 +1,4 @@
-# smss-chassis public API (0.2.0)
+# smss-chassis public API (0.2.0; Unreleased additions in CHANGELOG.md)
 
 smss-chassis has no HTTP API. Its contract is (1) the public Java API of the artifact
 `com.smss:smss-chassis` and (2) the event JSON Schemas in `events/`. Services consume it by
@@ -20,6 +20,10 @@ template `gradle/templates/service.versions.toml`), never as `project(":libs:sms
   MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 as `compileOnly` (the outbox from
   smss-chassis#04 adds spring-jdbc; the inbox from smss-chassis#05 uses the same): the POM still has
   no dependencies, and every consumer (a `smss.spring-service` Boot service) already has them.
+- Service-to-service auth and correlation (smss-chassis#08) compile against Spring Security 7
+  (config, web, oauth2-resource-server, oauth2-jose) and SLF4J as `compileOnly`: a service adds
+  `spring-boot-starter-oauth2-resource-server` (change request to platform-compose to put it in
+  `smss.spring-service`).
 
 ## Stability levels
 
@@ -75,7 +79,9 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | clock | `com.smss.chassis.clock.SmssClock` | INCUBATING | smss-chassis#11 | `now()`, `today()` (EAT), `system()`, `fixed(...)`. Simulated time (SIM-007) added by #11. |
 | event envelope | `com.smss.chassis.event.EventEnvelope` | STABLE | smss-chassis#01 | §18.3 envelope, SRS wire names (`WIRE_FIELDS`, `toWireMap()`); schema `events/EventEnvelope.json`. |
 | event envelope | `com.smss.chassis.event.EventTypes` | STABLE | smss-chassis#01 | Event types owned by the chassis. |
-| field encryption | `com.smss.chassis.dataprotection.FieldProtector` | UNIMPLEMENTED | smss-chassis#13 | `protect`, `reveal`, `searchHash` (FR-SHR-090). |
+| field encryption | `com.smss.chassis.dataprotection.FieldProtector` | INCUBATING | smss-chassis#13 | `vault(VAULT_ADDR, VAULT_TOKEN)`: keys from Vault transit (`smss-field-encryption` aes256-gcm96, `smss-field-search` HMAC), key names read from `secret/smss/shared/field-encryption`, never from configuration. `protect`, `reveal`, `searchHash` (keyed hash, domain-separated per field), `rewrap`, `currentKeyVersion` (FR-SHR-090). Input normalised and bounded (`MAX_INPUT_LENGTH` 64); errors never contain the value. |
+| field encryption | `com.smss.chassis.dataprotection.ProtectedColumns` | INCUBATING | smss-chassis#13 | Column convention `<c>_ciphertext`, `<c>_hash`, `<c>_key_version`; `migrationSql(schema, table, column)` for Flyway (ciphertext-only check, index on `(mfi_id, <c>_hash)`). |
+| field encryption | `com.smss.chassis.dataprotection.ProtectedFieldRewrapper` | INCUBATING | smss-chassis#13 | Key rotation without downtime: `rewrap(table, idColumn, column, field, batchSize)` re-encrypts the current MFI's rows still on an old key version; hash unchanged, old versions keep decrypting meanwhile. |
 | field encryption | `com.smss.chassis.dataprotection.ProtectedField` | STABLE | smss-chassis#01 | NIDA_NUMBER, PHONE, DATE_OF_BIRTH. |
 | field encryption | `com.smss.chassis.dataprotection.ProtectedValue` | STABLE | smss-chassis#01 | Ciphertext, keyed hash, key version. |
 | masking | `com.smss.chassis.dataprotection.Masker` | UNIMPLEMENTED | smss-chassis#14 | `apply(kind, value, viewer)` (FR-SHR-091). |
@@ -85,13 +91,21 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | audit outbox | `com.smss.chassis.audit.AuditEntry` | INCUBATING | smss-chassis#09 | Follows audit's record schema once audit#01 publishes it. |
 | exception events | `com.smss.chassis.exceptions.ExceptionPublisher` | STABLE | smss-chassis#10 | `outbox(dataSource, outboxPublisher, sourceService, clock)`; `raise(RaisedException)` returns a UUID v7 exception_id, `resolve(exceptionId, resolution, resolvedBy)`; both write to the outbox in the caller's transaction (aggregate `exception`, aggregate_id = exception_id), schemas `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04). Resolving an unknown exception: `IllegalArgumentException`; twice: `IllegalStateException`. SLA in whole seconds. |
 | exception events | `com.smss.chassis.exceptions.ExceptionTables` | INCUBATING | smss-chassis#10 | `migrationSql(schema)`: `raised_exception` (exceptions this service raised, last exceptions-recon status), tenant-scoped with forced RLS. |
-| exception events | `com.smss.chassis.exceptions.ExceptionStatusHandler` | INCUBATING | smss-chassis#10 | `handle(envelope, onChange)` inside the inbox handler: exceptions.StatusChanged for an exception this service raised for the event's MFI records the status and calls back with `ExceptionStatusChange`; others return `false`. Reads `exception_id` and `status` only until exceptions-recon publishes the schema (CHANGE-REQUESTS #3). |
+| exception events | `com.smss.chassis.exceptions.ExceptionStatusHandler` | INCUBATING | smss-chassis#10 | `handle(envelope, onChange)` inside the inbox handler: exceptions.StatusChanged for an exception this service raised for the event's MFI records the status and calls back with `ExceptionStatusChange`; others return `false`. Reads `exception_id` and `status` only until exceptions-recon publishes the schema (CHANGE-REQUESTS #4). |
 | exception events | `com.smss.chassis.exceptions.ExceptionStatusChange` | INCUBATING | smss-chassis#10 | exception id, status, type, source record, changed_at, whole payload. |
 | exception events | `com.smss.chassis.exceptions.RaisedException` | STABLE | smss-chassis#01 | exception.Raised payload fields. |
 | exception events | `com.smss.chassis.exceptions.ExceptionSeverity` | STABLE | smss-chassis#01 | critical, financial, operational (FR-SHR-080). |
 | usage reporting | `com.smss.chassis.usage.UsageMeter` | UNIMPLEMENTED | smss-chassis#12 | `count(meter, quantity[, tariffProfile])`; daily `platform.UsageReported`, schema `events/UsageReported.json` (D-23). |
-| service-to-service auth | `com.smss.chassis.auth.ServiceTokenProvider` | UNIMPLEMENTED | smss-chassis#08 | Client-credentials access token (D-14). |
-| service-to-service auth | `com.smss.chassis.auth.CallerIdentity` | INCUBATING | smss-chassis#08 | Verified inbound caller: subject, client, roles, tenant. |
+| service-to-service auth | `com.smss.chassis.auth.ServiceTokenProvider` | INCUBATING | smss-chassis#08 | Client-credentials access token (D-14); `clientCredentials(tokenUri, clientId, secret)` from Vault `secret/smss/<service>` (`oauth2.*`). |
+| service-to-service auth | `com.smss.chassis.auth.ClientCredentialsTokenProvider` | INCUBATING | smss-chassis#08 | Keycloak client-credentials grant; token cached, refreshed `DEFAULT_REFRESH_SKEW` (30 s [Default], configurable) before `expires_in`; clock via `SmssClock`; `invalidate()`. Errors never carry the secret. |
+| service-to-service auth | `com.smss.chassis.auth.ServiceRestClients` | INCUBATING | smss-chassis#08 | `configure(RestClient.Builder, tokens)`: outbound calls carry `Authorization: Bearer` and the correlation ID (`X-Request-Id`). Start from Boot's builder so trace context propagates. |
+| service-to-service auth | `com.smss.chassis.auth.ServiceSecurity` | INCUBATING | smss-chassis#08 | `jwtDecoder(issuer, jwkSetUri, audience)` (issuer = realm `smss` only, audience `smss`, well-formed `mfi_id`); `apply(http, decoder[, tenantResolver])`: stateless resource server, actuator health/info open, all else authenticated, roles as `ROLE_<role>`, 401/403 problem+json. |
+| service-to-service auth | `com.smss.chassis.auth.CallerIdentities` | INCUBATING | smss-chassis#08 | Service layer: `current()`, `require()` (401 UNAUTHENTICATED), `fromJwt(jwt)`; claims `roles`, `mfi_id`, `azp`. |
+| service-to-service auth | `com.smss.chassis.auth.CallerIdentity` | INCUBATING | smss-chassis#08 | Verified inbound caller: subject, client, roles, tenant; `hasRole(role)`. |
+| service-to-service auth | `com.smss.chassis.auth.CallerContextFilter` | INCUBATING | smss-chassis#08 | Runs the request with the token's `mfi_id` as `TenantContext` (checked with `TenantResolver` when given: 403 TENANT_UNKNOWN). Registered by `ServiceSecurity.apply`. |
+| service-to-service auth | `com.smss.chassis.auth.ProblemSecurityHandler` | INCUBATING | smss-chassis#08 | 401 UNAUTHENTICATED (`WWW-Authenticate: Bearer`) / 403 FORBIDDEN as problem+json in the caller's language; never says why a token failed. |
+| correlation | `com.smss.chassis.correlation.CorrelationId` | INCUBATING | smss-chassis#08 | Correlation ID (§18.3 `correlation_id`) in header `X-Request-Id` and MDC `correlation_id`; `current()`, `callWith`/`runWith` for consumers and jobs; `LOG_PATTERN` for `logging.pattern.correlation` (trace ID, span ID, correlation ID). |
+| correlation | `com.smss.chassis.correlation.CorrelationIdFilter` | INCUBATING | smss-chassis#08 | Inbound: takes or creates the correlation ID (unsafe values replaced), echoes it, MDC for the request; trace ID from `traceparent` when no tracer set one. Registered by `ServiceSecurity.apply`. |
 | library | `com.smss.chassis.ChassisInfo` | STABLE | smss-chassis#01 | `version()` of the jar on the classpath. |
 | library | `com.smss.chassis.Api` | STABLE | smss-chassis#01 | Stability annotation on every public type. |
 | library | `com.smss.chassis.Stability` | STABLE | smss-chassis#01 | The levels above. |

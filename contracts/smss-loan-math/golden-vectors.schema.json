@@ -88,6 +88,10 @@
           "then": { "properties": { "inputs": { "$ref": "#/$defs/scheduleInputs" }, "expected": { "$ref": "#/$defs/scheduleExpected" } } }
         },
         {
+          "if": { "properties": { "capability": { "const": "ACCRUAL" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/accrualInputs" }, "expected": { "$ref": "#/$defs/accrualExpected" } } }
+        },
+        {
           "if": { "properties": { "capability": { "const": "EAR" } } },
           "then": { "properties": { "inputs": { "$ref": "#/$defs/earInputs" }, "expected": { "$ref": "#/$defs/earExpected" } } }
         }
@@ -134,6 +138,40 @@
             }
           }
         }
+      }
+    },
+    "accrued": {
+      "description": "Accrued interest held internally per loan at exactly 6 decimals (§15.2), for example \"30575.342470\".",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{6}$"
+    },
+    "accrualInputs": {
+      "description": "§15.2. Run com.smss.loanmath.accrual.DailyAccrual once per day from the day after periodStart up to and including dueDate, carrying accruedAfter and postedAfter into the next day's request; pass scheduledInterestDue only on dueDate. accruedBefore/postedBefore are the totals at periodStart (default 0).",
+      "type": "object",
+      "required": ["outstandingPrincipal", "annualRate", "periodStart", "dueDate", "scheduledInterestDue"],
+      "properties": {
+        "basedOn": { "type": "string", "pattern": "^TV-[A-Z]+-[0-9]{2,}$" },
+        "outstandingPrincipal": { "$ref": "#/$defs/money" },
+        "annualRate": { "$ref": "#/$defs/rate" },
+        "periodStart": { "type": "string", "format": "date", "description": "Last day already accrued (previous due date or disbursement date); not accrued again." },
+        "dueDate": { "type": "string", "format": "date" },
+        "scheduledInterestDue": { "$ref": "#/$defs/money" },
+        "accruedBefore": { "$ref": "#/$defs/accrued" },
+        "postedBefore": { "$ref": "#/$defs/money" },
+        "stop": { "enum": ["NONE", "LOSS", "WRITTEN_OFF"], "description": "FR-LSV-010 accrual stop, constant over the run (default NONE)." }
+      }
+    },
+    "accrualExpected": {
+      "type": "object",
+      "required": ["days", "dailyAccrual", "accruedAtDueDate", "dailyPostedAmounts", "trueUp", "postedAtDueDate", "stoppedBecause"],
+      "properties": {
+        "days": { "type": "integer", "minimum": 1, "description": "Number of accrual days run." },
+        "dailyAccrual": { "$ref": "#/$defs/accrued", "description": "outstanding × R ÷ 365 at 6 decimals (constant over the run)." },
+        "accruedAtDueDate": { "$ref": "#/$defs/accrued" },
+        "dailyPostedAmounts": { "type": "array", "items": { "$ref": "#/$defs/money" }, "description": "postedAmount of each day in order, the due date's without its true-up." },
+        "trueUp": { "$ref": "#/$defs/money" },
+        "postedAtDueDate": { "$ref": "#/$defs/money", "description": "postedAfter on the due date; equals scheduledInterestDue unless accrual is stopped." },
+        "stoppedBecause": { "enum": ["NONE", "LOSS", "WRITTEN_OFF"] }
       }
     },
     "earInputs": {
