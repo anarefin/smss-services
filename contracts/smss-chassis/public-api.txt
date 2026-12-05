@@ -281,9 +281,13 @@ com.smss.chassis.exceptions.ExceptionStatusChange :: public tools.jackson.databi
 com.smss.chassis.exceptions.ExceptionStatusChange :: type record
 com.smss.chassis.exceptions.ExceptionStatusHandler :: public boolean com.smss.chassis.exceptions.ExceptionStatusHandler.handle(com.smss.chassis.event.EventEnvelope,java.util.function.Consumer<com.smss.chassis.exceptions.ExceptionStatusChange>)
 com.smss.chassis.exceptions.ExceptionStatusHandler :: public com.smss.chassis.exceptions.ExceptionStatusHandler(javax.sql.DataSource)
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public com.smss.chassis.exceptions.ExceptionStatusHandler(javax.sql.DataSource,com.smss.chassis.clock.SmssClock)
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public com.smss.chassis.exceptions.ExceptionStatusHandler(javax.sql.DataSource,com.smss.chassis.clock.SmssClock,java.lang.String,java.time.Duration)
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.DEFAULT_PRODUCER
 com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.EXCEPTION_ID_FIELD
 com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.STATUS_CHANGED
 com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.STATUS_FIELD
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.time.Duration com.smss.chassis.exceptions.ExceptionStatusHandler.DEFAULT_MAX_FUTURE_SKEW
 com.smss.chassis.exceptions.ExceptionStatusHandler :: type class
 com.smss.chassis.exceptions.ExceptionTables :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionTables.RAISED_EXCEPTION
 com.smss.chassis.exceptions.ExceptionTables :: public static java.lang.String com.smss.chassis.exceptions.ExceptionTables.migrationSql(java.lang.String)
@@ -306,7 +310,10 @@ com.smss.chassis.idempotency.IdempotencyFilter :: protected boolean com.smss.cha
 com.smss.chassis.idempotency.IdempotencyFilter :: protected void com.smss.chassis.idempotency.IdempotencyFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,jakarta.servlet.FilterChain) throws jakarta.servlet.ServletException,java.io.IOException
 com.smss.chassis.idempotency.IdempotencyFilter :: public com.smss.chassis.idempotency.IdempotencyFilter(com.smss.chassis.idempotency.IdempotencyStore,com.smss.chassis.problem.ProblemMessages,tools.jackson.databind.ObjectMapper)
 com.smss.chassis.idempotency.IdempotencyFilter :: public com.smss.chassis.idempotency.IdempotencyFilter(com.smss.chassis.idempotency.IdempotencyStore,com.smss.chassis.problem.ProblemMessages,tools.jackson.databind.ObjectMapper,java.util.function.Predicate<jakarta.servlet.http.HttpServletRequest>)
+com.smss.chassis.idempotency.IdempotencyFilter :: public com.smss.chassis.idempotency.IdempotencyFilter(com.smss.chassis.idempotency.IdempotencyStore,com.smss.chassis.problem.ProblemMessages,tools.jackson.databind.ObjectMapper,java.util.function.Predicate<jakarta.servlet.http.HttpServletRequest>,int,int)
 com.smss.chassis.idempotency.IdempotencyFilter :: public static boolean com.smss.chassis.idempotency.IdempotencyFilter.isStateChanging(jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.idempotency.IdempotencyFilter :: public static final int com.smss.chassis.idempotency.IdempotencyFilter.DEFAULT_MAX_BODY_BYTES
+com.smss.chassis.idempotency.IdempotencyFilter :: public static final int com.smss.chassis.idempotency.IdempotencyFilter.DEFAULT_MAX_MULTIPART_BODY_BYTES
 com.smss.chassis.idempotency.IdempotencyFilter :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyFilter.REPLAYED_HEADER
 com.smss.chassis.idempotency.IdempotencyFilter :: type class
 com.smss.chassis.idempotency.IdempotencyRetentionJob :: public com.smss.chassis.idempotency.IdempotencyRetentionJob(javax.sql.DataSource,com.smss.chassis.clock.SmssClock)
@@ -498,6 +505,7 @@ com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String co
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.PERIOD_CLOSED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.RATE_LIMITED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.REQUEST_REJECTED
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.REQUEST_TOO_LARGE
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.RULE_BLOCKED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.SOD_VIOLATION
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.UNAUTHENTICATED

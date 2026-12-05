@@ -44,6 +44,8 @@ public final class ProblemCodes {
     public static final String NOT_ACCEPTABLE = "NOT_ACCEPTABLE";
     /** Request content type not supported (415). */
     public static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";
+    /** The request body is over the configured cap of the Idempotency-Key filter (413, smss-chassis#06). */
+    public static final String REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE";
     /** Rate limit hit (429). */
     public static final String RATE_LIMITED = "RATE_LIMITED";
     /** Any other client error without a more specific code (4xx). */
