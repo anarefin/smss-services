@@ -1,7 +1,7 @@
 #!/bin/sh
 # One-shot (platform-compose#02): generates the stack's runtime credentials into the `bootstrap-creds`
 # volume on first start, so no credential is ever committed to the repository.
-#   clients/<client-id>   Keycloak client-credentials secret per service (+ apisix-gateway)
+#   clients/<client-id>   Keycloak client-credentials secret per service (+ apisix-gateway, availability-probe)
 #   tls/gateway.crt|key   self-signed certificate APISIX terminates TLS with
 # Idempotent: existing files are kept, so Keycloak (whose DB keeps the first import) and Vault stay in step.
 # Runs in the APISIX image because it already ships openssl (no package download: INT-005).
@@ -10,7 +10,7 @@ OUT=/creds
 SERVICES_FILE=/smss/services.list
 mkdir -p "$OUT/clients" "$OUT/tls"
 
-for client in $(grep -v '^#' "$SERVICES_FILE") apisix-gateway; do
+for client in $(grep -v '^#' "$SERVICES_FILE") apisix-gateway availability-probe; do
   f="$OUT/clients/$client"
   if [ ! -s "$f" ]; then
     openssl rand -hex 24 > "$f"

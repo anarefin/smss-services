@@ -44,9 +44,9 @@ Services publish no host ports. You reach them through APISIX. They sit only on 
 |---|---|
 | 18 services × 320 MB (SerialGC, C1 only, lazy init, Hikari pool 3) | ≈ 5.8 GB |
 | Default infra: Postgres ×2, Keycloak, Temporal + UI, APISIX + etcd, Vault, RustFS, Reposilite | ≈ 3.0 GB |
-| `obs` profile | ≈ 1.0 GB |
+| `obs` profile (incl. alerting: Alertmanager, pager, blackbox, postgres-exporter ≈ 0.2 GB) | ≈ 1.2 GB |
 | `av` profile (ClamAV) | 1.5 GB |
-| **Total, all profiles** | **≈ 11.3 GB** |
+| **Total, all profiles** | **≈ 11.5 GB** |
 
 ## Publishing the libraries (D-16)
 ```bash
@@ -60,7 +60,22 @@ After that, a service uncomments the pinned `com.smss:smss-chassis:<version>` de
 - **Temporal:** uses `temporalio/auto-setup:1.29.7`, the last auto-setup tag. Moving to `temporalio/server` plus an admin-tools schema job is a later task.
 - **Vault:** runs in dev mode (in-memory); `vault-bootstrap` reloads it on every `up`. Services use the dev root token in this edition.
 - **ClamAV:** `clamav/clamav-debian` because the alpine `clamav/clamav` tag is amd64 only.
-- **Not built yet:** pgBackRest backups, Grafana dashboards, alerts and the CI pipeline. HA and DR are out of scope for this edition (D-14).
+- **Not built yet:** pgBackRest backups, Grafana dashboards and the CI pipeline. HA and DR are out of scope for this edition (D-14).
+
+## Alerting, on-call and availability (platform-compose#05, NFR-OPS-002 / NFR-AVL-001; profile `obs`)
+Everything is code under `alerting/`. Parameters (`[Default]`s, OI-23) live in `alerting/params.env`. To override one per environment, set the same variable in `profiles/<env>.env` or the shell.
+| Piece | Where | What it does |
+|---|---|---|
+| `alerting-config` (one-shot) | `alerting/render.sh`, `alerting/rules/*.yml` | renders rule templates with the parameters, and readiness/availability probe targets from `bootstrap/services.list`, into the `alerting-rules` volume that Prometheus loads |
+| Alert rules | `rules/service-health.yml`, `errors.yml`, `relay.yml`, `availability.yml`, `oncall.yml` | service down / readiness failing / gateway down / DB down (P1); 5xx rate per service and APISIX route, relay backlog, replication-slot WAL retention > 10 GB [Default], inactive slot, entry point unavailable (P2); monitoring component down (P3) |
+| Escalation | `rules/oncall.yml` | `P1Unacknowledged` fires when a P1 keeps firing for `SMSS_ALERT_P1_ACK_TARGET` (15m) |
+| Alertmanager | `alerting/alertmanager/alertmanager.yml`, http://127.0.0.1:9093 | routes by severity: P1 → primary now (re-page every 5m), escalation → escalation tier, P2 → primary, P3 → ticket queue. Runs 24x7 |
+| On-call pager (simulated, INT-005) | `alerting/oncall/pager.py`, `rotation.json`, http://127.0.0.1:9095 | records each page to the person on call (weekly rotation, Monday 08:00 EAT handover). To acknowledge, run `curl -XPOST localhost:9095/ack -d '{"incident":"ServiceDown/aml","by":"me"}'`. It silences the incident (page + escalation) in Alertmanager and records the time to acknowledge (`/incidents`, metrics `smss_oncall_p1_ack_seconds`, `smss_oncall_p1_acks_within_target_total`) |
+| Probes | `alerting/blackbox/blackbox.yml`, `alerting/prometheus/scrape-alerting.yml` | readiness of every service inside the network; availability of every `/api/<service>/v1/` through APISIX with TLS and a client-credentials JWT (Keycloak client `availability-probe`). Web targets go in `alerting/prometheus/availability-web.yml` once web-workspace has a route |
+| Replication slots | `alerting/postgres-exporter/queries.yaml` | per-slot retained WAL, unconfirmed backlog and active flag, read from `pg_replication_slots` |
+| Monthly report | `python3 deploy/alerting/availability_report.py --month 2026-11` | Markdown availability per entry point and endpoint for 06:00–22:00 EAT (target 99.5 %) and outside (99.0 % [Default]), with probe coverage. Prometheus keeps 35 days |
+
+Test: `deploy/scripts/alerting-test.sh`. It renders the rules and runs the promtool rule unit tests (`alerting/tests/`), the amtool routing checks and the pager and report unit tests. It then runs NFR-OPS-002 live in an isolated project: stop a service, see the P1 page, see the escalation after a 1-minute ack target, then acknowledge. `ALERTING_LIVE=0` runs the static stage only.
 
 ## Bootstrap (platform-compose#02)
 | Piece | Where | What it creates |

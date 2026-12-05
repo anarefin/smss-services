@@ -1,0 +1,30 @@
+# 5xx error-rate alerts per service and per APISIX route (platform-compose#05). Template: render.sh.
+groups:
+  - name: smss-errors
+    interval: 15s
+    rules:
+      - alert: Service5xxRate
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_server_requests_seconds_count[5m]))
+          > @SMSS_ALERT_5XX_RATIO@
+        for: 5m
+        labels:
+          severity: P2
+          incident: 'Service5xxRate/{{ $labels.service }}'
+        annotations:
+          summary: 'Service {{ $labels.service }} answers {{ $value | humanizePercentage }} 5xx'
+          description: 'More than {{ @SMSS_ALERT_5XX_RATIO@ | humanizePercentage }} of {{ $labels.service }} requests failed with 5xx over 5 minutes, sustained 5 minutes.'
+
+      - alert: Gateway5xxRate
+        expr: |
+          sum by (matched_uri) (rate(apisix_http_status{code=~"5.."}[5m]))
+            / sum by (matched_uri) (rate(apisix_http_status[5m]))
+          > @SMSS_ALERT_5XX_RATIO@
+        for: 5m
+        labels:
+          severity: P2
+          incident: 'Gateway5xxRate/{{ $labels.matched_uri }}'
+        annotations:
+          summary: 'APISIX answers {{ $value | humanizePercentage }} 5xx on {{ $labels.matched_uri }}'
+          description: 'More than {{ @SMSS_ALERT_5XX_RATIO@ | humanizePercentage }} of requests through APISIX on {{ $labels.matched_uri }} failed with 5xx over 5 minutes, sustained 5 minutes.'

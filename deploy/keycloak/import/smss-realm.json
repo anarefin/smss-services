@@ -566,6 +566,28 @@
         "smss-tenant"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "availability-probe",
+      "name": "availability-probe",
+      "description": "Availability probe through APISIX (platform-compose#05, NFR-AVL-001); no realm role",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SMSS_CLIENT_SECRET_AVAILABILITY_PROBE}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": [
+        "smss-tenant"
+      ],
+      "optionalClientScopes": []
     }
   ],
   "users": [
@@ -712,6 +734,12 @@
       "realmRoles": [
         "smss-service"
       ]
+    },
+    {
+      "username": "service-account-availability-probe",
+      "enabled": true,
+      "serviceAccountClientId": "availability-probe",
+      "realmRoles": []
     }
   ]
 }

@@ -1,0 +1,21 @@
+# P1 acknowledgement target and escalation (platform-compose#05, NFR-OPS-002: P1 acknowledged in 15 minutes, 24x7).
+# Any P1 alert that keeps firing for the ack target raises P1Unacknowledged with the same `incident` label.
+# Alertmanager routes it to the escalation tier. Acknowledging in the on-call pager silences `incident=<key>`,
+# which mutes both the page and its escalation, so only unacknowledged incidents escalate.
+groups:
+  - name: smss-oncall
+    interval: 15s
+    rules:
+      - alert: P1Unacknowledged
+        expr: |
+          max without (alertstate, alertname) (
+            label_replace(ALERTS{alertstate="firing", severity="P1", alertname!="P1Unacknowledged"},
+                          "source_alert", "$1", "alertname", "(.*)")
+          )
+        for: @SMSS_ALERT_P1_ACK_TARGET@
+        labels:
+          severity: P1
+          escalation: "true"
+        annotations:
+          summary: 'P1 {{ $labels.incident }} not acknowledged within @SMSS_ALERT_P1_ACK_TARGET@: escalating'
+          description: 'The P1 incident {{ $labels.incident }} has been firing for @SMSS_ALERT_P1_ACK_TARGET@ without acknowledgement (NFR-OPS-002). Paging the escalation tier.'

@@ -1,0 +1,84 @@
+# promtool rule unit tests: 5xx rate, relay backlog and replication-slot WAL retention (platform-compose#05).
+# Thresholds are the params.env defaults: 5 % 5xx, 1 GiB relay backlog, 10 GB (10737418240 bytes) WAL retention.
+rule_files: [errors.yml, relay.yml]
+evaluation_interval: 15s
+tests:
+  - name: PC05_service_5xx_rate_above_threshold_is_P2
+    interval: 15s
+    input_series:
+      # finance: 10 req/15s of which 1 is 5xx -> 10 %; aml: 100 req/15s of which 1 is 5xx -> 1 %
+      - series: 'http_server_requests_seconds_count{service="finance", status="500", uri="/v1/x"}'
+        values: '0+1x40'
+      - series: 'http_server_requests_seconds_count{service="finance", status="200", uri="/v1/x"}'
+        values: '0+9x40'
+      - series: 'http_server_requests_seconds_count{service="aml", status="503", uri="/v1/x"}'
+        values: '0+1x40'
+      - series: 'http_server_requests_seconds_count{service="aml", status="200", uri="/v1/x"}'
+        values: '0+99x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: Service5xxRate
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: Service5xxRate/finance, service: finance}
+            exp_annotations:
+              summary: 'Service finance answers 10% 5xx'
+              description: 'More than 5% of finance requests failed with 5xx over 5 minutes, sustained 5 minutes.'
+
+  - name: PC05_gateway_5xx_rate_above_threshold_is_P2
+    interval: 15s
+    input_series:
+      - series: 'apisix_http_status{code="502", route="7", matched_uri="/api/finance/*"}'
+        values: '0+5x40'
+      - series: 'apisix_http_status{code="200", route="7", matched_uri="/api/finance/*"}'
+        values: '0+5x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: Gateway5xxRate
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: 'Gateway5xxRate//api/finance/*', matched_uri: '/api/finance/*'}
+            exp_annotations:
+              summary: 'APISIX answers 50% 5xx on /api/finance/*'
+              description: 'More than 5% of requests through APISIX on /api/finance/* failed with 5xx over 5 minutes, sustained 5 minutes.'
+
+  - name: NFR_ARC_003_wal_retention_above_10GB_per_slot_alerts
+    interval: 1m
+    input_series:
+      - series: 'smss_replication_slot_retained_wal_bytes{slot_name="smss_level1", database="smss"}'
+        values: '10737418241x10'
+      - series: 'smss_replication_slot_retained_wal_bytes{slot_name="mfi_007", database="mfi_007"}'
+        values: '10737418240x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ReplicationSlotWalRetention
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: ReplicationSlotWalRetention/smss_level1, slot_name: smss_level1, database: smss}
+            exp_annotations:
+              summary: 'Replication slot smss_level1 retains 10.74GB of WAL'
+              description: 'Slot smss_level1 (database smss) holds more WAL than the 10737418240-byte threshold (NFR-ARC-003) for 5 minutes; PostgreSQL disk is at risk.'
+
+  - name: PC05_relay_backlog_and_inactive_slot_alert
+    interval: 1m
+    input_series:
+      - series: 'smss_replication_slot_backlog_bytes{slot_name="smss_level1", database="smss"}'
+        values: '2147483648x15'
+      - series: 'smss_replication_slot_active{slot_name="smss_level1", database="smss"}'
+        values: '0x15'
+      - series: 'smss_replication_slot_backlog_bytes{slot_name="smss_level2", database="smss"}'
+        values: '1024x15'
+      - series: 'smss_replication_slot_active{slot_name="smss_level2", database="smss"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: RelayBacklog
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: RelayBacklog/smss_level1, slot_name: smss_level1, database: smss}
+            exp_annotations:
+              summary: 'cdc-relay is 2.147GB behind on slot smss_level1'
+              description: 'WAL not yet confirmed by the relay on slot smss_level1 (database smss) has exceeded 1073741824 bytes for 10 minutes: outbox events are delayed.'
+      - eval_time: 11m
+        alertname: ReplicationSlotInactive
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: ReplicationSlotInactive/smss_level1, slot_name: smss_level1, database: smss}
+            exp_annotations:
+              summary: 'No consumer on replication slot smss_level1'
+              description: 'Slot smss_level1 (database smss) has had no active consumer for 10 minutes: the relay is not delivering outbox events and WAL accumulates.'

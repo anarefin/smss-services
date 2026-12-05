@@ -404,10 +404,115 @@ services:
     cpus: 0.25
     command:
       - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.retention.time=2d
-    volumes: [./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+      # 35 days: the monthly availability report (NFR-AVL-001) needs the whole previous month
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-35d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerting/prometheus:/etc/prometheus/alerting:ro    # platform-compose#05 scrape configs
+      - alerting-rules:/etc/prometheus/rules:ro              # rendered alert rules + probe targets
+      - prometheus-data:/prometheus
     ports: ["127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"]
     networks: [smss-internal, smss-edge]
+    depends_on:
+      alerting-config: { condition: service_completed_successfully }
+
+  # ───── Alerting and availability (platform-compose#05, NFR-OPS-002 / NFR-AVL-001; profile "obs") ─────
+  alerting-config:   # one-shot: renders deploy/alerting/rules with params.env (+ environment overrides) and probe targets
+    <<: *oneshot
+    image: curlimages/curl:8.17.0
+    profiles: [obs]
+    user: "0:0"
+    mem_limit: 32m
+    entrypoint: ["sh", "/alerting/render.sh", "/out"]
+    environment:   # unset = params.env default; set per environment in profiles/<env>.env or the shell
+      - SMSS_ALERT_P1_ACK_TARGET
+      - SMSS_ALERT_WAL_RETENTION_BYTES
+      - SMSS_ALERT_RELAY_BACKLOG_BYTES
+      - SMSS_ALERT_5XX_RATIO
+      - SMSS_AVAILABILITY_TARGET_IN_HOURS
+      - SMSS_AVAILABILITY_TARGET_OUT_OF_HOURS
+      - SMSS_AVAILABILITY_HOURS_START_EAT
+      - SMSS_AVAILABILITY_HOURS_END_EAT
+      - SERVICES_LIST=/bootstrap/services.list
+    volumes:
+      - ./alerting:/alerting:ro
+      - ./bootstrap/services.list:/bootstrap/services.list:ro
+      - alerting-rules:/out
+    network_mode: none
+
+  alertmanager:   # routes by severity to the on-call rotation; silences = acknowledgements
+    <<: *small
+    image: prom/alertmanager:v0.35.1
+    profiles: [obs]
+    mem_limit: 64m
+    cpus: 0.25
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - ./alerting/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:${ALERTMANAGER_HOST_PORT:-9093}:9093"]
+    networks: [smss-internal, smss-edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  oncall-pager:   # simulated paging provider + on-call rotation (INT-005: no real pager is called)
+    <<: *small
+    image: python:3.15-alpine3.24
+    profiles: [obs]
+    mem_limit: 48m
+    cpus: 0.1
+    command: ["python", "-u", "/app/pager.py"]
+    environment:
+      ALERTMANAGER_URL: http://alertmanager:9093
+      ROTATION_FILE: /app/rotation.json
+      DATA_DIR: /data
+      P1_ACK_TARGET: ${SMSS_ALERT_P1_ACK_TARGET:-15m}
+      ACK_SILENCE_HOURS: ${SMSS_ALERT_ACK_SILENCE_HOURS:-4}
+    volumes:
+      - ./alerting/oncall:/app:ro
+      - oncall-data:/data
+    ports: ["127.0.0.1:${ONCALL_PAGER_HOST_PORT:-9095}:8080"]
+    networks: [smss-internal, smss-edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  blackbox-exporter:   # readiness probes (inside) and availability probes through APISIX (NFR-AVL-001)
+    <<: *small
+    image: prom/blackbox-exporter:v0.29.1
+    profiles: [obs]
+    mem_limit: 48m
+    cpus: 0.1
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./alerting/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - bootstrap-creds:/creds:ro    # gateway CA + availability-probe client secret (credentials-init)
+    networks: [smss-internal]
+
+  postgres-exporter:   # replication-slot WAL retention and relay backlog (catalog views only)
+    <<: *small
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    profiles: [obs]
+    mem_limit: 48m
+    cpus: 0.1
+    environment:
+      DATA_SOURCE_URI: postgres:5432/smss?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-postgres}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:-postgres}
+      PG_EXPORTER_EXTEND_QUERY_PATH: /etc/postgres-exporter/queries.yaml
+    volumes: [./alerting/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro]
+    networks: [smss-internal]
+    depends_on:
+      postgres: { condition: service_healthy }
 
   loki:
     <<: *small
@@ -658,3 +763,7 @@ volumes:
   objectstore-data:
   reposilite-data:
   bootstrap-creds:      # generated client credentials + gateway TLS key (credentials-init); never committed
+  prometheus-data:      # 35 days of metrics for the monthly availability report (platform-compose#05)
+  alerting-rules:       # rendered alert rules + probe targets (alerting-config one-shot)
+  alertmanager-data:    # silences (= acknowledgements) and notification log
+  oncall-data:          # pager page / acknowledgement log (time to acknowledge)
