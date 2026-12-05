@@ -8,7 +8,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] Test FR-SHR-091: Given a field officer, when reading a member in their own portfolio, then the phone is shown in full; for a member outside it, then the phone is masked.
-- [ ] Given a sector analyst, then no personal-data field is ever returned unmasked.
-- [ ] Masking rules are configuration, not code changes per service.
-- [ ] Audit records and logs apply the same masking.
+- [x] Test FR-SHR-091: Given a field officer, when reading a member in their own portfolio, then the phone is shown in full; for a member outside it, then the phone is masked.
+- [x] Given a sector analyst, then no personal-data field is ever returned unmasked.
+- [x] Masking rules are configuration, not code changes per service.
+- [x] Audit records and logs apply the same masking.
