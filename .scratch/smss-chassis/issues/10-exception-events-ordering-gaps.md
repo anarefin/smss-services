@@ -6,7 +6,7 @@
 
 **Blocked by:** #04 Transactional outbox + §18.3 event envelope; #05 Inbox dedup for the POST /events consumer endpoint
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Raising and resolving an exception writes exception.Raised / exception.Resolved to the outbox in the caller's transaction, matching the published schema.
 - [x] A helper handles exceptions.StatusChanged for the raising service's own exceptions.
