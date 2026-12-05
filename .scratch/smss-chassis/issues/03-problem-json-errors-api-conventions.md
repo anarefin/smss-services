@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Errors are problem+json with a stable code (catalogue includes SOD_VIOLATION, RULE_BLOCKED, INVALID_TRANSITION, PERIOD_CLOSED, IDEMPOTENCY_CONFLICT, VERSION_CONFLICT) and the message in English or Kiswahili per caller.
 - [x] When a rule blocks a request, the problem carries the rule key and version.
