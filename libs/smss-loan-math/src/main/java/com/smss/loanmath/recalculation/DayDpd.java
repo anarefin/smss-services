@@ -10,7 +10,7 @@ import java.time.LocalDate;
  * @param date day
  * @param daysPastDue recomputed DPD
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#09")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#09")
 public record DayDpd(
         LocalDate date,
         int daysPastDue) {

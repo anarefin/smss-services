@@ -126,6 +126,10 @@
           "then": { "properties": { "inputs": { "$ref": "#/$defs/allocationInputs" }, "expected": { "$ref": "#/$defs/allocationExpected" } } }
         },
         {
+          "if": { "properties": { "capability": { "const": "BACK_DATED_RECALCULATION" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/backDatedInputs" }, "expected": { "$ref": "#/$defs/backDatedExpected" } } }
+        },
+        {
           "if": { "properties": { "capability": { "const": "LIQUIDITY" } } },
           "then": { "properties": { "inputs": { "$ref": "#/$defs/liquidityInputs" }, "expected": { "$ref": "#/$defs/liquidityExpected" } } }
         },
@@ -575,6 +579,115 @@
         },
         "allocated": { "$ref": "#/$defs/money" },
         "overpayment": { "$ref": "#/$defs/money", "description": "Remainder returned, never applied (FR-LSV-023)." }
+      }
+    },
+    "backDatedInputs": {
+      "description": "§15.3 (0.10.0). Mirrors com.smss.loanmath.recalculation.RecalculationRequest. Replay day by day from the DISBURSEMENT date to lastProcessedDate: (1) §15.2 accrual on the principal owed at the start of the day for the instalment next due on or after the day (none after maturity), true-up on the due date; (2) the day's history events in order (PAYMENT allocated with order, CURRENT = due from the value date through the next due date on or after it; FEE_CHARGED to the instalment next due on or after the day, else the last; PENALTY_CHARGED only before V), then on V the new payment; (3) from V on, DPD (§15.4, unpaid = principal + interest + fees) and the day's penalty (LatePenalty on overdue amounts, days late = DPD, loan-level cap). A penalty attaches to the oldest instalment with unpaid principal, interest or fees, else the last. Run twice: recalculated (with the payment, penalties recomputed; none without penalty) and as-posted (without it, penalties from V on taken from posted).",
+      "type": "object",
+      "required": ["payment", "lastProcessedDate", "postingDate", "accountingPeriod", "annualRate", "schedule", "history", "posted", "unpaidTolerance", "order"],
+      "properties": {
+        "payment": {
+          "type": "object",
+          "required": ["paymentRef", "valueDate", "amount"],
+          "properties": {
+            "paymentRef": { "type": "string" },
+            "valueDate": { "type": "string", "format": "date" },
+            "amount": { "$ref": "#/$defs/money" }
+          }
+        },
+        "lastProcessedDate": { "type": "string", "format": "date" },
+        "postingDate": { "type": "string", "format": "date" },
+        "accountingPeriod": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "annualRate": { "$ref": "#/$defs/rate" },
+        "accrualStop": { "enum": ["NONE", "LOSS", "WRITTEN_OFF"], "description": "Absent means NONE." },
+        "schedule": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["number", "dueDate", "interest", "principal", "fee"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1 },
+              "dueDate": { "type": "string", "format": "date" },
+              "interest": { "$ref": "#/$defs/money" },
+              "principal": { "$ref": "#/$defs/money" },
+              "fee": { "$ref": "#/$defs/money" }
+            }
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["valueDate", "type", "amount"],
+            "properties": {
+              "valueDate": { "type": "string", "format": "date" },
+              "type": { "enum": ["DISBURSEMENT", "PAYMENT", "FEE_CHARGED", "PENALTY_CHARGED"] },
+              "amount": { "$ref": "#/$defs/money" }
+            }
+          }
+        },
+        "posted": {
+          "type": "array",
+          "description": "One entry per day from V to lastProcessedDate: what end of day posted.",
+          "items": {
+            "type": "object",
+            "required": ["date", "accruedInterest", "penalty", "daysPastDue"],
+            "properties": {
+              "date": { "type": "string", "format": "date" },
+              "accruedInterest": { "$ref": "#/$defs/money" },
+              "penalty": { "$ref": "#/$defs/money" },
+              "daysPastDue": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "unpaidTolerance": { "$ref": "#/$defs/money" },
+        "penalty": {
+          "type": "object",
+          "description": "Absent when the agreement states no penalty.",
+          "required": ["graceDays", "basis", "rate", "ratePeriod", "cap"],
+          "properties": {
+            "graceDays": { "type": "integer", "minimum": 0 },
+            "basis": { "enum": ["OVERDUE_PRINCIPAL", "OVERDUE_PRINCIPAL_AND_INTEREST", "OVERDUE_PRINCIPAL_INTEREST_AND_FEES"] },
+            "rate": { "$ref": "#/$defs/rate" },
+            "ratePeriod": { "enum": ["PER_DAY", "PER_ANNUM_ACTUAL_365"] },
+            "cap": { "$ref": "#/$defs/money" }
+          }
+        },
+        "order": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/allocationStep" } }
+      }
+    },
+    "backDatedExpected": {
+      "type": "object",
+      "required": ["recalculated", "adjustments", "recomputedDpd"],
+      "properties": {
+        "recalculated": { "type": "boolean" },
+        "adjustments": {
+          "type": "array",
+          "description": "Only non-zero differences, in component order. INTEREST_ACCRUED and PENALTY: recomputed − posted over V..lastProcessedDate; *_DUE: owed at end of lastProcessedDate, recalculated − as-posted; OVERPAYMENT: unapplied money, recalculated − as-posted.",
+          "items": {
+            "type": "object",
+            "required": ["component", "delta", "valueDate", "postingDate", "accountingPeriod"],
+            "properties": {
+              "component": { "enum": ["INTEREST_ACCRUED", "PENALTY", "PRINCIPAL_DUE", "INTEREST_DUE", "FEE_DUE", "PENALTY_DUE", "OVERPAYMENT"] },
+              "delta": { "$ref": "#/$defs/money" },
+              "valueDate": { "type": "string", "format": "date" },
+              "postingDate": { "type": "string", "format": "date" },
+              "accountingPeriod": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" }
+            }
+          }
+        },
+        "recomputedDpd": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["date", "daysPastDue"],
+            "properties": {
+              "date": { "type": "string", "format": "date" },
+              "daysPastDue": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
       }
     },
     "nonNegativeMoney": {

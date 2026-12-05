@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -2015,6 +2015,386 @@
         "minimumCapital": "20000000.00",
         "surplusOrShortfall": "0.00",
         "meetsMinimum": true
+      }
+    },
+    {
+      "id": "TV-BDR-01",
+      "capability": "BACK_DATED_RECALCULATION",
+      "source": "SRS §15.3 with §15.2 accrual, §15.4 DPD and G7 penalty/allocation; independent reference model, checked by hand",
+      "description": "Payment back-dated across an instalment due date: 109,173 value-dated 2026-01-30 reaches the loan after end of day 2026-02-05. Instalment 1 (due 02-01) was current on V and is paid in full; the period-1 accrual nets to zero through the due-date true-up, period 2 accrues on 200,000 instead of 300,000, and the penalties of 02-03..02-05 would not have arisen.",
+      "sinceVersion": "0.10.0",
+      "inputs": {
+        "payment": {
+          "paymentRef": "PAY-BDR-01",
+          "valueDate": "2026-01-30",
+          "amount": "109173.00"
+        },
+        "lastProcessedDate": "2026-02-05",
+        "postingDate": "2026-02-06",
+        "accountingPeriod": "2026-02",
+        "annualRate": "0.360000",
+        "schedule": [
+          {
+            "number": 1,
+            "dueDate": "2026-02-01",
+            "interest": "9173.00",
+            "principal": "100000.00",
+            "fee": "0.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2026-03-01",
+            "interest": "5523.00",
+            "principal": "100000.00",
+            "fee": "0.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2026-04-01",
+            "interest": "3058.00",
+            "principal": "100000.00",
+            "fee": "0.00"
+          }
+        ],
+        "history": [
+          {
+            "valueDate": "2026-01-01",
+            "type": "DISBURSEMENT",
+            "amount": "300000.00"
+          }
+        ],
+        "unpaidTolerance": "0.00",
+        "penalty": {
+          "graceDays": 1,
+          "basis": "OVERDUE_PRINCIPAL_AND_INTEREST",
+          "rate": "0.001000",
+          "ratePeriod": "PER_DAY",
+          "cap": "50000.00"
+        },
+        "order": [
+          "OVERDUE_INTEREST",
+          "OVERDUE_FEES",
+          "OVERDUE_PENALTIES",
+          "OVERDUE_PRINCIPAL",
+          "CURRENT_INTEREST",
+          "CURRENT_FEES",
+          "CURRENT_PENALTIES",
+          "CURRENT_PRINCIPAL",
+          "FUTURE_PRINCIPAL"
+        ],
+        "posted": [
+          {
+            "date": "2026-01-30",
+            "accruedInterest": "296.00",
+            "penalty": "0.00",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-01-31",
+            "accruedInterest": "296.00",
+            "penalty": "0.00",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-01",
+            "accruedInterest": "296.00",
+            "penalty": "0.00",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-02",
+            "accruedInterest": "296.00",
+            "penalty": "0.00",
+            "daysPastDue": 1
+          },
+          {
+            "date": "2026-02-03",
+            "accruedInterest": "296.00",
+            "penalty": "109.00",
+            "daysPastDue": 2
+          },
+          {
+            "date": "2026-02-04",
+            "accruedInterest": "296.00",
+            "penalty": "109.00",
+            "daysPastDue": 3
+          },
+          {
+            "date": "2026-02-05",
+            "accruedInterest": "296.00",
+            "penalty": "109.00",
+            "daysPastDue": 4
+          }
+        ]
+      },
+      "expected": {
+        "recalculated": true,
+        "adjustments": [
+          {
+            "component": "INTEREST_ACCRUED",
+            "delta": "-395.00",
+            "valueDate": "2026-01-30",
+            "postingDate": "2026-02-06",
+            "accountingPeriod": "2026-02"
+          },
+          {
+            "component": "PENALTY",
+            "delta": "-327.00",
+            "valueDate": "2026-01-30",
+            "postingDate": "2026-02-06",
+            "accountingPeriod": "2026-02"
+          },
+          {
+            "component": "PRINCIPAL_DUE",
+            "delta": "-100000.00",
+            "valueDate": "2026-01-30",
+            "postingDate": "2026-02-06",
+            "accountingPeriod": "2026-02"
+          },
+          {
+            "component": "INTEREST_DUE",
+            "delta": "-9173.00",
+            "valueDate": "2026-01-30",
+            "postingDate": "2026-02-06",
+            "accountingPeriod": "2026-02"
+          },
+          {
+            "component": "PENALTY_DUE",
+            "delta": "-327.00",
+            "valueDate": "2026-01-30",
+            "postingDate": "2026-02-06",
+            "accountingPeriod": "2026-02"
+          }
+        ],
+        "recomputedDpd": [
+          {
+            "date": "2026-01-30",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-01-31",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-01",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-02",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-03",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-04",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-05",
+            "daysPastDue": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-BDR-02",
+      "capability": "BACK_DATED_RECALCULATION",
+      "source": "SRS §15.3 with §15.2 accrual, §15.4 DPD and G7 penalty/allocation; independent reference model, checked by hand",
+      "description": "Payment back-dated across a month-end: 50,000 value-dated 2026-02-27 reaches the loan after end of day 2026-03-03 and is booked in accounting period 2026-03. It clears the overdue penalties and principal of instalment 1 and part of instalment 2; accrual from 02-28 runs on 97,581 instead of 145,096, DPD drops to 0 and the penalties from 02-27 reverse.",
+      "sinceVersion": "0.10.0",
+      "inputs": {
+        "payment": {
+          "paymentRef": "PAY-BDR-02",
+          "valueDate": "2026-02-27",
+          "amount": "50000.00"
+        },
+        "lastProcessedDate": "2026-03-03",
+        "postingDate": "2026-03-04",
+        "accountingPeriod": "2026-03",
+        "annualRate": "0.300000",
+        "schedule": [
+          {
+            "number": 1,
+            "dueDate": "2026-02-15",
+            "interest": "5096.00",
+            "principal": "100000.00",
+            "fee": "0.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2026-03-15",
+            "interest": "2301.00",
+            "principal": "100000.00",
+            "fee": "0.00"
+          }
+        ],
+        "history": [
+          {
+            "valueDate": "2026-01-15",
+            "type": "DISBURSEMENT",
+            "amount": "200000.00"
+          },
+          {
+            "valueDate": "2026-02-15",
+            "type": "PAYMENT",
+            "amount": "60000.00"
+          },
+          {
+            "valueDate": "2026-02-19",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-20",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-21",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-22",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-23",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-24",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-25",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          },
+          {
+            "valueDate": "2026-02-26",
+            "type": "PENALTY_CHARGED",
+            "amount": "23.00"
+          }
+        ],
+        "unpaidTolerance": "0.00",
+        "penalty": {
+          "graceDays": 3,
+          "basis": "OVERDUE_PRINCIPAL",
+          "rate": "0.000500",
+          "ratePeriod": "PER_DAY",
+          "cap": "30000.00"
+        },
+        "order": [
+          "OVERDUE_INTEREST",
+          "OVERDUE_FEES",
+          "OVERDUE_PENALTIES",
+          "OVERDUE_PRINCIPAL",
+          "CURRENT_INTEREST",
+          "CURRENT_FEES",
+          "CURRENT_PENALTIES",
+          "CURRENT_PRINCIPAL",
+          "FUTURE_PRINCIPAL"
+        ],
+        "posted": [
+          {
+            "date": "2026-02-27",
+            "accruedInterest": "119.00",
+            "penalty": "23.00",
+            "daysPastDue": 12
+          },
+          {
+            "date": "2026-02-28",
+            "accruedInterest": "119.00",
+            "penalty": "23.00",
+            "daysPastDue": 13
+          },
+          {
+            "date": "2026-03-01",
+            "accruedInterest": "120.00",
+            "penalty": "23.00",
+            "daysPastDue": 14
+          },
+          {
+            "date": "2026-03-02",
+            "accruedInterest": "119.00",
+            "penalty": "23.00",
+            "daysPastDue": 15
+          },
+          {
+            "date": "2026-03-03",
+            "accruedInterest": "119.00",
+            "penalty": "23.00",
+            "daysPastDue": 16
+          }
+        ]
+      },
+      "expected": {
+        "recalculated": true,
+        "adjustments": [
+          {
+            "component": "INTEREST_ACCRUED",
+            "delta": "-156.00",
+            "valueDate": "2026-02-27",
+            "postingDate": "2026-03-04",
+            "accountingPeriod": "2026-03"
+          },
+          {
+            "component": "PENALTY",
+            "delta": "-115.00",
+            "valueDate": "2026-02-27",
+            "postingDate": "2026-03-04",
+            "accountingPeriod": "2026-03"
+          },
+          {
+            "component": "PRINCIPAL_DUE",
+            "delta": "-47515.00",
+            "valueDate": "2026-02-27",
+            "postingDate": "2026-03-04",
+            "accountingPeriod": "2026-03"
+          },
+          {
+            "component": "INTEREST_DUE",
+            "delta": "-2301.00",
+            "valueDate": "2026-02-27",
+            "postingDate": "2026-03-04",
+            "accountingPeriod": "2026-03"
+          },
+          {
+            "component": "PENALTY_DUE",
+            "delta": "-299.00",
+            "valueDate": "2026-02-27",
+            "postingDate": "2026-03-04",
+            "accountingPeriod": "2026-03"
+          }
+        ],
+        "recomputedDpd": [
+          {
+            "date": "2026-02-27",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-02-28",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-03-01",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-03-02",
+            "daysPastDue": 0
+          },
+          {
+            "date": "2026-03-03",
+            "daysPastDue": 0
+          }
+        ]
       }
     }
   ]

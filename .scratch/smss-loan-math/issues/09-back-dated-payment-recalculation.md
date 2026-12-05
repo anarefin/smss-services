@@ -8,10 +8,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Given a payment with value date V earlier than the last processed date, when recalculation runs, then the output is a list of adjustment amounts per component (interest accrued, penalties, principal/interest due) with posting date = today and value date = V, plus the recomputed DPD for each affected day.
-- [ ] Given a payment whose value date is on or after the last processed date, then no recalculation occurs and an empty adjustment set is returned.
-- [ ] Previously posted amounts are inputs only; the result never restates or replaces them (reverse-and-replace is done by loan-servicing with the deltas).
-- [ ] Value date, posting date and accounting period are kept separate in the output.
-- [ ] Penalties and payment application use #08 Penalty charging and repayment allocation; the caller passes penalty parameters and allocation order (G7).
-- [ ] Golden vectors (e.g. TV-BDR-*) for a payment back-dated across an instalment due date and across a month-end are added to the JSON bundle.
-- [ ] 100 % branch coverage on this capability.
+- [x] Given a payment with value date V earlier than the last processed date, when recalculation runs, then the output is a list of adjustment amounts per component (interest accrued, penalties, principal/interest due) with posting date = today and value date = V, plus the recomputed DPD for each affected day.
+- [x] Given a payment whose value date is on or after the last processed date, then no recalculation occurs and an empty adjustment set is returned.
+- [x] Previously posted amounts are inputs only; the result never restates or replaces them (reverse-and-replace is done by loan-servicing with the deltas).
+- [x] Value date, posting date and accounting period are kept separate in the output.
+- [x] Penalties and payment application use #08 Penalty charging and repayment allocation; the caller passes penalty parameters and allocation order (G7).
+- [x] Golden vectors (e.g. TV-BDR-*) for a payment back-dated across an instalment due date and across a month-end are added to the JSON bundle.
+- [x] 100 % branch coverage on this capability.

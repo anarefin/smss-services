@@ -18,6 +18,47 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.10.0] - 2026-12-05
+
+### Added (smss-loan-math#09, §15.3, FR-LSV-021 calculation, decision G7, TV-BDR-01..02)
+- `BackDatedRecalculation.recalculate` is implemented. V on or after the last processed date:
+  `recalculated` false and an empty result. Otherwise the loan is replayed day by day from the
+  disbursement date to the last processed date, composing the library's own functions: §15.2
+  `DailyAccrual` (principal owed at the start of the day, due-date true-up, none after maturity), the
+  day's history events (PAYMENT through `RepaymentAllocation`, CURRENT = due from the value date
+  through the next due date on or after it; FEE_CHARGED to the instalment next due; PENALTY_CHARGED
+  before V), the new payment on V after them, then from V on §15.4 `DaysPastDue` (unpaid = principal
+  + interest + fees) and `LatePenalty` (overdue amounts, days late = DPD, loan-level cap; a penalty
+  attaches to the oldest instalment with unpaid principal, interest or fees).
+- Two replays: recalculated (with the payment, penalties recomputed; none when `penalty` is null)
+  and as posted (without it, penalties from V on taken from `posted`). The result is only the
+  non-zero differences, each dated today (posting date) with value date V and the caller's accounting
+  period: INTEREST_ACCRUED and PENALTY (recomputed − posted over V..last processed date),
+  PRINCIPAL_DUE, INTEREST_DUE, FEE_DUE, PENALTY_DUE (owed at the end of the last processed date) and
+  OVERPAYMENT (unapplied money). Posted amounts are inputs only and are never restated. The
+  recomputed DPD is returned for every day V..last processed date. `parametersUsed()` echoes τ, the
+  order and the four penalty values.
+- Shape change of the previously UNIMPLEMENTED records (allowed in the implementing MINOR):
+  `RecalculationRequest` gains `accountingPeriod`, `annualRate`, `accrualStop` and `penalty`
+  (new `PenaltyTerms`), and `allocationOrder` is now `RuleValue<List<AllocationStep>>`;
+  `AdjustmentComponent` gains PENALTY_DUE and OVERPAYMENT; `LoanEventType.REVERSAL` is removed
+  (pass the history net of reversals). The recalculation types are now STABLE.
+- Invalid input: missing payment, dates, amounts, rate, accrual stop or schedule; a non-positive
+  payment; posting date before the last processed date; not exactly one DISBURSEMENT or its amount
+  differing from the schedule's principal; V or an event outside disbursement..last processed date;
+  due dates not strictly increasing after the disbursement; posted days not exactly one per day
+  V..last processed date → `LOAN_MATH_INVALID_TERMS`. τ, order and penalty parameters are checked by
+  the composed functions → `LOAN_MATH_INVALID_PARAMETER`.
+- Golden vectors TV-BDR-01 (across an instalment due date) and TV-BDR-02 (across a month-end); the
+  bundle schema gains typed BACK_DATED_RECALCULATION shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.10.0"` in loan-servicing for FR-LSV-021. Pass the open accounting period
+  from finance, the penalty terms only where the agreement states a penalty (BR-COL-002), and the
+  allocation order from the rule engine. Post each adjustment as a new entry under maker-checker
+  (reverse and replace; never edit the posted days) and store `parametersUsed()` and
+  `LoanMathInfo.version()` with it.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added (smss-loan-math#10, §15.8, TV-LIQ-01..03, TV-CAP-01..04)

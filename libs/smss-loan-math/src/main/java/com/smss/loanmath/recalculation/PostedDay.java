@@ -13,7 +13,7 @@ import java.time.LocalDate;
  * @param penalty penalty posted
  * @param daysPastDue DPD recorded
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#09")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#09")
 public record PostedDay(
         LocalDate date,
         Amount accruedInterest,
