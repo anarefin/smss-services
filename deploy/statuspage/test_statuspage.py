@@ -357,6 +357,23 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(404, self.call("GET", "/api/status/v1/incidents/" + inc["id"], b)[0])
         self.assertEqual(403, self.call("GET", "/api/status/v1/status?mfi_id=mfi-a", b)[0])
 
+    def test_NFR_OPS_003_malformed_body_length_is_refused_before_reading(self):
+        import http.client
+        port = self.server.server_address[1]
+        for headers, want in (({"Content-Length": "-1"}, 400), ({"Content-Length": "abc"}, 400),
+                              ({"Transfer-Encoding": "chunked"}, 411)):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.putrequest("POST", "/api/status/v1/incidents", skip_accept_encoding=True)
+            conn.putheader("Authorization", "Bearer " + self.ops)
+            conn.putheader("Idempotency-Key", "len-" + want.__str__() + headers.get("Content-Length", "c"))
+            for k, v in headers.items():
+                conn.putheader(k, v)
+            conn.endheaders()
+            r = conn.getresponse()
+            self.assertEqual((want, "application/problem+json"), (r.status, r.getheader("Content-Type")), headers)
+            r.read()
+            conn.close()
+
     def test_NFR_AVL_002_maintenance_refusal_is_a_problem_response(self):
         status, ctype, text = self.call("POST", "/api/status/v1/maintenance", self.ops,
                                         {"title": "x", "starts_at": at(2, 23), "ends_at": at(3, 1),

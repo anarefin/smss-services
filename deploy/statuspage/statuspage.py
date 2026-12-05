@@ -605,7 +605,14 @@ def make_handler(page, verifier, max_body=65536):
             return verifier.verify(auth[len("Bearer "):].strip())
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
+            if self.headers.get("Transfer-Encoding"):
+                raise Problem(411, "LENGTH_REQUIRED", "send a Content-Length body, not chunked")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise Problem(400, "BAD_CONTENT_LENGTH", "Content-Length is not a number") from None
+            if n < 0:
+                raise Problem(400, "BAD_CONTENT_LENGTH", "Content-Length is negative")
             if n > max_body:
                 raise Problem(413, "BODY_TOO_LARGE", "request body over %d bytes" % max_body)
             try:
