@@ -6,11 +6,11 @@
 
 **Blocked by:** #01 Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format; #04 Days past due (DPD) with unpaid tolerance
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Given an allocation order parameter and a payment, then components are filled strictly in that order, oldest instalment first, and any remainder is returned as overpayment (never silently applied).
-- [ ] Given a partial payment, then the result shows paid amount per component per instalment and the instalment statuses (paid, partially_paid, overdue).
-- [ ] Penalty is zero within grace days, never exceeds the cap passed in, and is a separate component from fees.
-- [ ] All inputs that are regulatory or product values (grace, rate, cap, order) are parameters; the caller records rule key and version.
-- [ ] Golden vectors (e.g. TV-ALLOC-*, TV-PEN-*) added to the JSON bundle; 100 % branch coverage.
-- [ ] Decision (proposed, see DECISIONS-PROPOSED.md G7): penalty and allocation live in smss-loan-math as parameterised pure functions; loan-servicing owns the rule values and the order.
+- [x] Given an allocation order parameter and a payment, then components are filled strictly in that order, oldest instalment first, and any remainder is returned as overpayment (never silently applied).
+- [x] Given a partial payment, then the result shows paid amount per component per instalment and the instalment statuses (paid, partially_paid, overdue).
+- [x] Penalty is zero within grace days, never exceeds the cap passed in, and is a separate component from fees.
+- [x] All inputs that are regulatory or product values (grace, rate, cap, order) are parameters; the caller records rule key and version.
+- [x] Golden vectors (e.g. TV-ALLOC-*, TV-PEN-*) added to the JSON bundle; 100 % branch coverage.
+- [x] Decision (proposed, see DECISIONS-PROPOSED.md G7): penalty and allocation live in smss-loan-math as parameterised pure functions; loan-servicing owns the rule values and the order.

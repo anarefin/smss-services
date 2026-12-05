@@ -1,4 +1,4 @@
-# smss-loan-math public API (0.6.0)
+# smss-loan-math public API (0.8.0)
 
 smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
 the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
@@ -49,10 +49,12 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | 15.1 | Schedule generation (reducing balance) | `ScheduleGenerator.generate(ScheduleRequest) -> Schedule` | STABLE (0.2.0) | smss-loan-math#02 | customer-origination, loan-servicing, migration-service, DFA |
 | 15.2 | Daily accrual with due-date true-up | `DailyAccrual.accrue(AccrualRequest) -> AccrualResult` | STABLE (0.3.0) | smss-loan-math#03 | loan-servicing |
 | 15.3 | Back-dated payment recalculation | `BackDatedRecalculation.recalculate(RecalculationRequest) -> RecalculationResult` | UNIMPLEMENTED | smss-loan-math#09 | loan-servicing |
+| 15.3 | Late penalty for a loan-day (supporting, FR-LSV-011 calculation, G7) | `LatePenalty.charge(PenaltyRequest) -> PenaltyResult` | STABLE (0.8.0) | smss-loan-math#08 | loan-servicing, migration-service, back-dated recalculation |
+| 15.3 | Repayment allocation waterfall (supporting, BR-LSV-002 / FR-LSV-020 calculation, G7) | `RepaymentAllocation.allocate(AllocationRequest) -> AllocationResult` | STABLE (0.8.0) | smss-loan-math#08 | loan-servicing, migration-service, back-dated recalculation |
 | 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | STABLE (0.4.0) | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
 | 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | STABLE (0.5.0) | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
 | 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | STABLE (0.6.0) | smss-loan-math#07 | customer-origination |
-| 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | UNIMPLEMENTED | smss-loan-math#06 | loan-servicing, DFA |
+| 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | STABLE (0.7.0) | smss-loan-math#06 | loan-servicing, DFA |
 | 15.8 | Capital and liquidity | `CapitalAndLiquidity.liquidAssetsRatio / coreCapital` | UNIMPLEMENTED | smss-loan-math#10 | finance, compliance-reporting |
 
 ## Types
@@ -108,22 +110,40 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.ear.EarRequest` | record | STABLE | smss-loan-math#07 | `forLoan(principal, chargesDeductedAtPayout, cashFlows, m, method)` (0.6.0): P_net = principal − every fee/premium deducted at payout. Fees/premiums paid with instalments are cash flows of their period; flows sharing a period add up. |
 | `com.smss.loanmath.ear.CashFlow` | record | STABLE | smss-loan-math#07 | Period ≥ 1, amount ≥ 0. |
 | `com.smss.loanmath.ear.EarResult` | record | STABLE | smss-loan-math#07 | Rates as decimal fractions; periodic rate half-up to 12 decimals, nominal and EAR derived from it. `parametersUsed()` echoes the method. |
-| `com.smss.loanmath.payoff.PayoffQuote` | entry point | UNIMPLEMENTED | smss-loan-math#06 | 15.7. No future interest, no early-settlement fee (BR-LSV-003, LC-02). |
-| `com.smss.loanmath.payoff.PayoffRequest` | record | UNIMPLEMENTED | smss-loan-math#06 | |
-| `com.smss.loanmath.payoff.Payoff` | record | UNIMPLEMENTED | smss-loan-math#06 | |
+| `com.smss.loanmath.payoff.PayoffQuote` | entry point | STABLE | smss-loan-math#06 | 15.7. Payoff(D) = principal outstanding + interest overdue + §15.2 accrual from the last due date to D (posted to shillings; on the due date the scheduled interest, via the true-up) + fees and penalties due; total half-up to shillings. No future interest, no early-settlement fee (BR-LSV-003, LC-02). D outside [interestAccruedFrom, nextDueDate], missing or negative input → `LOAN_MATH_INVALID_TERMS`. |
+| `com.smss.loanmath.payoff.PayoffRequest` | record | STABLE | smss-loan-math#06 | `interestOverdue` added in 0.7.0: interest of instalments already due and unpaid. |
+| `com.smss.loanmath.payoff.Payoff` | record | STABLE | smss-loan-math#06 | Principal, interest overdue, interest accrued, fees, penalties, total; no early-settlement fee component. `parametersUsed()` is empty. |
 | `com.smss.loanmath.capital.CapitalAndLiquidity` | entry point | UNIMPLEMENTED | smss-loan-math#10 | 15.8. |
 | `com.smss.loanmath.capital.LiquidityRequest` | record | UNIMPLEMENTED | smss-loan-math#10 | Segregated collateral account is a separate input, never counted. |
 | `com.smss.loanmath.capital.LiquidityResult` | record | UNIMPLEMENTED | smss-loan-math#10 | |
 | `com.smss.loanmath.capital.CoreCapitalRequest` | record | UNIMPLEMENTED | smss-loan-math#10 | Minimum capital (BR-FIN-002) as RuleValue. |
 | `com.smss.loanmath.capital.CoreCapitalResult` | record | UNIMPLEMENTED | smss-loan-math#10 | |
+| `com.smss.loanmath.penalty.LatePenalty` | entry point | STABLE | smss-loan-math#08 | Penalty for one loan-day: 0 while days late ≤ grace; otherwise basis × rate (÷ 365 for an annual rate), half-up once to whole shillings, limited to what the cap leaves after `chargedToDate`. Whether the agreement states a penalty (BR-COL-002) and freezes (deceased flag) are the caller's. |
+| `com.smss.loanmath.penalty.PenaltyRequest` | record | STABLE | smss-loan-math#08 | Date, overdue amounts, days late, charged to date; grace days, basis, rate, cap as RuleValues (all echoed). |
+| `com.smss.loanmath.penalty.OverdueAmounts` | record | STABLE | smss-loan-math#08 | Overdue principal, interest, fees; penalties are never a basis. |
+| `com.smss.loanmath.penalty.PenaltyBasis` | enum | STABLE | smss-loan-math#08 | OVERDUE_PRINCIPAL, OVERDUE_PRINCIPAL_AND_INTEREST, OVERDUE_PRINCIPAL_INTEREST_AND_FEES. |
+| `com.smss.loanmath.penalty.PenaltyRate` | record | STABLE | smss-loan-math#08 | Fraction (NUMERIC(9,6), ≥ 0) and period. |
+| `com.smss.loanmath.penalty.PenaltyRatePeriod` | enum | STABLE | smss-loan-math#08 | PER_DAY, PER_ANNUM_ACTUAL_365. |
+| `com.smss.loanmath.penalty.PenaltyResult` | record | STABLE | smss-loan-math#08 | Basis amount, uncapped and charged penalty (separate from fees), charged after, within-grace and capped flags. |
+| `com.smss.loanmath.allocation.RepaymentAllocation` | entry point | STABLE | smss-loan-math#08 | Fills the caller's steps strictly in order, oldest instalment first (due date, then number); a step not in the order is never filled; the remainder is returned as `overpayment`, never applied (FR-LSV-023). |
+| `com.smss.loanmath.allocation.AllocationRequest` | record | STABLE | smss-loan-math#08 | Value date V, `currentDueThrough` (caller's current-due window end, ≥ V), payment, instalments, order (RuleValue, BR-LSV-002 / FR-LSV-020; no library default). |
+| `com.smss.loanmath.allocation.AllocationStep` | enum | STABLE | smss-loan-math#08 | OVERDUE_/CURRENT_ × INTEREST, FEES, PENALTIES, PRINCIPAL, and FUTURE_PRINCIPAL. FR-LSV-020 "fees and penalties" is two steps; the caller orders them. |
+| `com.smss.loanmath.allocation.AllocationComponent` | enum | STABLE | smss-loan-math#08 | INTEREST, FEES, PENALTIES, PRINCIPAL. |
+| `com.smss.loanmath.allocation.DueBucket` | enum | STABLE | smss-loan-math#08 | OVERDUE (due before V), CURRENT (V..currentDueThrough), FUTURE. |
+| `com.smss.loanmath.allocation.ComponentAmounts` | record | STABLE | smss-loan-math#08 | Amount per component; `of(component)`, `total()`. |
+| `com.smss.loanmath.allocation.InstalmentBalance` | record | STABLE | smss-loan-math#08 | Number, due date, outstanding per component, paid before. |
+| `com.smss.loanmath.allocation.AllocationLine` | record | STABLE | smss-loan-math#08 | Step, instalment, amount, in fill order. |
+| `com.smss.loanmath.allocation.InstalmentAllocation` | record | STABLE | smss-loan-math#08 | Paid and remaining per component, bucket, status. |
+| `com.smss.loanmath.allocation.InstalmentStatus` | enum | STABLE | smss-loan-math#08 | PAID, OVERDUE, PARTIALLY_PAID, DUE (first match wins). |
+| `com.smss.loanmath.allocation.AllocationResult` | record | STABLE | smss-loan-math#08 | Lines, instalments, allocated, overpayment; `allocated + overpayment = payment`. |
 
 ## Golden vectors
 
 - Format: `golden-vectors.schema.json` (JSON Schema 2020-12). Each vector has `id` (`TV-<AREA>-NN`,
   never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
-  SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0), CLASSIFICATION / PROVISIONING / PAR (0.5.0) and EAR vectors have typed input/expected shapes; other capabilities get theirs
+  SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0), CLASSIFICATION / PROVISIONING / PAR (0.5.0), EAR and PAYOFF (0.7.0), PENALTY and ALLOCATION (0.8.0) vectors have typed input/expected shapes; other capabilities get theirs
   additively with the tickets that add vectors. Readers ignore unknown properties.
-- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ). 0.5.0 adds TV-CLS-01 (general band edges 5/6, 30/31, 60/61, 90/91), TV-CLS-02 (housing edges 90/91, 180/181, 360/361 with a caller-supplied 0–90 treatment), TV-CLS-03 (housing bands without the 0–90 treatment: `expected.errorCode`), TV-CLS-04 (restructured held class), TV-PRV-01 / TV-PRV-02 (BR-LSV-007 rates, half-shilling rounding) and TV-PAR-01 / TV-PAR-02 (PAR 1/30/60/90 edges, zero total). A CLASSIFICATION vector runs one `classify` call per loan with the shared bands; an `expected.errorCode` means every call must fail with that `LoanMathInputException` code. 0.6.0 runs TV-EAR-01 through `EffectiveAnnualRate` (no new vector).
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ). 0.5.0 adds TV-CLS-01 (general band edges 5/6, 30/31, 60/61, 90/91), TV-CLS-02 (housing edges 90/91, 180/181, 360/361 with a caller-supplied 0–90 treatment), TV-CLS-03 (housing bands without the 0–90 treatment: `expected.errorCode`), TV-CLS-04 (restructured held class), TV-PRV-01 / TV-PRV-02 (BR-LSV-007 rates, half-shilling rounding) and TV-PAR-01 / TV-PAR-02 (PAR 1/30/60/90 edges, zero total). A CLASSIFICATION vector runs one `classify` call per loan with the shared bands; an `expected.errorCode` means every call must fail with that `LoanMathInputException` code. 0.6.0 runs TV-EAR-01 through `EffectiveAnnualRate` (no new vector). 0.7.0 adds TV-PAY-01 (TV-SCH-01 after instalment 2, D mid-period), TV-PAY-02 (D on the due date: scheduled interest) and TV-PAY-03 (overdue interest, fees and a half-shilling penalty; total rounded). 0.8.0 adds TV-PEN-01 (grace edge and cap over six days, run in order carrying `chargedAfter`), TV-PEN-02 (annual rate on principal and interest, actual/365), TV-PEN-03 (fees in the basis, half-shilling rounding), TV-ALLOC-01 (partial payment in the FR-LSV-020 order), TV-ALLOC-02 (overpayment returned) and TV-ALLOC-03 (a different caller order, steps outside it never filled).
 - `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
   `NotYetImplementedException`; an implemented one must match every stated output to the shilling
   (percent values after half-up rounding to the stated decimals). A vector without an adapter

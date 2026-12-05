@@ -111,7 +111,7 @@ class LibraryGuardsTest {
                 }
             }
         }
-        assertEquals(11, results.size(), "entry-point methods found: " + results);
+        assertEquals(13, results.size(), "entry-point methods found: " + results);
         for (Class<?> r : results) {
             assertTrue(r.isRecord(), r + " is a record");
             RecordComponent echo = Stream.of(r.getRecordComponents())

@@ -18,6 +18,71 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.8.0] - 2026-12-05
+
+### Added (smss-loan-math#08, §15.3 supporting, BR-LSV-002 / FR-LSV-011 / FR-LSV-020 calculation, decision G7)
+- `LatePenalty.charge` (new, STABLE): penalty for one loan-day. Zero while days late ≤ grace days;
+  after grace, basis × rate (`PER_DAY`) or basis × rate ÷ 365 (`PER_ANNUM_ACTUAL_365`), half-up
+  once to whole shillings, never taking the penalty charged to date above the cap. Basis is overdue
+  principal, principal + interest, or principal + interest + fees; penalties are never a basis and
+  the penalty is its own component, never added to fees. Grace days, basis, rate and cap are
+  `RuleValue`s, all echoed in `parametersUsed()`.
+- `RepaymentAllocation.allocate` (new, STABLE): fills the caller's `AllocationStep` order strictly,
+  oldest instalment first (due date, then number). Buckets on the value date V: due before V is
+  OVERDUE, V through `currentDueThrough` is CURRENT, later is FUTURE (principal only, future
+  interest is never collected). A step not in the order is never filled; the remainder is returned
+  as `overpayment` and never applied. Result: fills in order, paid and remaining per component per
+  instalment, status PAID / OVERDUE / PARTIALLY_PAID / DUE. The order is a `RuleValue`; the library
+  holds no default. FR-LSV-020's "fees and penalties" is two steps (`*_FEES`, `*_PENALTIES`).
+- Golden vectors TV-PEN-01..03 and TV-ALLOC-01..03; the bundle schema gains typed PENALTY and
+  ALLOCATION shapes.
+- `BackDatedRecalculation` (#09, still UNIMPLEMENTED) will reuse these functions; its
+  `RecalculationRequest.allocationOrder` (`RuleValue<List<String>>`) may become
+  `RuleValue<List<AllocationStep>>` in the release that implements it.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.8.0"`. loan-servicing: take grace days, basis, rate and cap from the
+  product version / rule engine (only for agreements that state a penalty, BR-COL-002; skip loans
+  with the deceased flag), call once per loan-day at end of day and carry `chargedAfter`; take the
+  allocation order (FR-LSV-020: OVERDUE_INTEREST, OVERDUE_FEES, OVERDUE_PENALTIES, OVERDUE_PRINCIPAL,
+  then the CURRENT_ steps, then FUTURE_PRINCIPAL) from the rule engine, set `currentDueThrough` per
+  your servicing policy, hand FUTURE_PRINCIPAL amounts to the prepayment path (FR-LSV-024) and
+  `overpayment` to the customer-liability path (FR-LSV-023). Store `parametersUsed()` and
+  `LoanMathInfo.version()` with each charge and allocation.
+- Map `LOAN_MATH_INVALID_PARAMETER` (missing or invalid grace, basis, rate, cap or order) and
+  `LOAN_MATH_INVALID_TERMS` (missing dates, negative amounts, non-positive payment, repeated
+  instalment number, `currentDueThrough` before the value date) to your own problem+json codes.
+
+## [0.7.0] - 2026-12-05
+
+### Added (smss-loan-math#06, §15.7, TV-PAY-01..03)
+- `PayoffQuote.quote` is implemented: Payoff(D) = principal outstanding + interest accrued to D +
+  fees and penalties due. Interest accrued to D = interest already fallen due and unpaid
+  (`interestOverdue`) + the §15.2 accrual of the current period: `DailyAccrual` run day by day on
+  the principal outstanding from the day after `interestAccruedFrom` up to and including D, posted
+  to whole shillings. On the instalment's due date the §15.2 true-up applies, so the interest equals
+  `nextScheduledInterest`.
+- No interest after D and no early-settlement fee (BR-LSV-003; LC-02): `Payoff` has no such
+  component. Each component is returned separately; `total` is their sum rounded half-up to whole
+  shillings. `parametersUsed()` is empty (no rule value is involved).
+- Shape change of the previously UNIMPLEMENTED records (allowed in the implementing MINOR):
+  `PayoffRequest` gains `interestOverdue` (after `nextScheduledInterest`) and `Payoff` gains
+  `interestOverdue` (after `principal`), so arrears interest is itemised instead of lost. The payoff
+  types are now STABLE.
+- Invalid input is `LOAN_MATH_INVALID_TERMS`: a missing value, a negative amount, D outside
+  [interestAccruedFrom, nextDueDate], or a next due date not after interestAccruedFrom.
+- Golden vectors TV-PAY-01 (mid-period), TV-PAY-02 (D on the due date) and TV-PAY-03 (arrears,
+  fees and a half-shilling penalty); the bundle schema gains typed PAYOFF shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.7.0"` for early settlement and payoff letters (FR-LSV-025). Pass the
+  last due date (or disbursement date) as `interestAccruedFrom` and the current instalment's due
+  date and scheduled interest; quotes past the next due date need the loan's arrears expressed as
+  `interestOverdue` with the period moved forward.
+- Loans with accrual stopped (Loss, written off; FR-LSV-010) are not handled here: the library
+  always accrues the current period. Callers quote such loans from their posted balances.
+- Record `LoanMathInfo.version()` with the quote.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added (smss-loan-math#07, §15.6, TV-EAR-01)

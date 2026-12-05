@@ -8,7 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.allocation.AllocationRequest;
+import com.smss.loanmath.allocation.AllocationStep;
+import com.smss.loanmath.allocation.ComponentAmounts;
+import com.smss.loanmath.allocation.InstalmentBalance;
+import com.smss.loanmath.allocation.RepaymentAllocation;
 import com.smss.loanmath.capital.CapitalAndLiquidity;
+import com.smss.loanmath.penalty.LatePenalty;
+import com.smss.loanmath.penalty.OverdueAmounts;
+import com.smss.loanmath.penalty.PenaltyBasis;
+import com.smss.loanmath.penalty.PenaltyRate;
+import com.smss.loanmath.penalty.PenaltyRatePeriod;
+import com.smss.loanmath.penalty.PenaltyRequest;
 import com.smss.loanmath.capital.CoreCapitalRequest;
 import com.smss.loanmath.capital.LiquidityRequest;
 import com.smss.loanmath.dpd.DaysPastDue;
@@ -78,6 +89,17 @@ class EntryPointsTest {
                 new Call("15.3", "smss-loan-math#09", () -> BackDatedRecalculation.recalculate(new RecalculationRequest(
                         new BackDatedPayment("PAY-1", D.minusDays(3), Amount.of(184600)), D.minusDays(1), D, generated,
                         List.of(), List.of(), TAU, RuleValue.of("loan.allocation_order", "1", List.of("OVERDUE_INTEREST"))))),
+                // §15.3 supporting pure functions (penalty, allocation), decision G7
+                new Call("15.3", "smss-loan-math#08", () -> LatePenalty.charge(new PenaltyRequest(D,
+                        new OverdueAmounts(Amount.of(154600), Amount.zero(), Amount.zero()), 10, Amount.zero(),
+                        RuleValue.of("product.penalty.grace_days", "1", 3),
+                        RuleValue.of("product.penalty.basis", "1", PenaltyBasis.OVERDUE_PRINCIPAL),
+                        RuleValue.of("product.penalty.rate", "1", new PenaltyRate(new BigDecimal("0.001"), PenaltyRatePeriod.PER_DAY)),
+                        RuleValue.of("product.penalty.cap", "1", Amount.of(10000))))),
+                new Call("15.3", "smss-loan-math#08", () -> RepaymentAllocation.allocate(new AllocationRequest(D, D,
+                        Amount.of(184600), List.of(new InstalmentBalance(1, D, new ComponentAmounts(Amount.of(30000), Amount.zero(),
+                                Amount.zero(), Amount.of(154600)), Amount.zero())),
+                        RuleValue.of("loan.allocation_order", "1", List.of(AllocationStep.CURRENT_INTEREST))))),
                 new Call("15.4", "smss-loan-math#04", () -> DaysPastDue.compute(new DpdRequest(D,
                         List.of(new InstalmentDue(1, D.minusDays(10), Amount.of(184600))), TAU))),
                 new Call("15.5", "smss-loan-math#05", () -> PortfolioQuality.classify(new ClassificationRequest("L-1", D, 10,
@@ -90,7 +112,7 @@ class EntryPointsTest {
                 new Call("15.6", "smss-loan-math#07", () -> EffectiveAnnualRate.compute(new EarRequest(Amount.of(980000),
                         List.of(new CashFlow(1, Amount.of(1078000))), 12, RuleValue.of("kfs.ear_method", "1", "SRS-15.6-IRR")))),
                 new Call("15.7", "smss-loan-math#06", () -> PayoffQuote.quote(new PayoffRequest(D, Amount.of(686162), r,
-                        D.minusDays(10), D.plusDays(20), Amount.of(20585), Amount.zero(), Amount.zero()))),
+                        D.minusDays(10), D.plusDays(20), Amount.of(20585), Amount.zero(), Amount.zero(), Amount.zero()))),
                 new Call("15.8", "smss-loan-math#10", () -> CapitalAndLiquidity.liquidAssetsRatio(new LiquidityRequest(
                         p, p, p, p, Amount.of(10000000)))),
                 new Call("15.8", "smss-loan-math#10", () -> CapitalAndLiquidity.coreCapital(new CoreCapitalRequest(
@@ -105,7 +127,7 @@ class EntryPointsTest {
 
     /** Tickets whose capability has shipped; their entry points return results (tested in their own classes). */
     private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03", "smss-loan-math#04",
-            "smss-loan-math#05", "smss-loan-math#07");
+            "smss-loan-math#05", "smss-loan-math#06", "smss-loan-math#07", "smss-loan-math#08");
 
     @Test
     void LM02_implementedEntryPointsReturnAResult() throws Throwable {

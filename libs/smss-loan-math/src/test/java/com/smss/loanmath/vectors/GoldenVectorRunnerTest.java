@@ -13,6 +13,15 @@ import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualResult;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.allocation.AllocationLine;
+import com.smss.loanmath.allocation.AllocationRequest;
+import com.smss.loanmath.allocation.AllocationResult;
+import com.smss.loanmath.allocation.AllocationStep;
+import com.smss.loanmath.allocation.ComponentAmounts;
+import com.smss.loanmath.allocation.InstalmentAllocation;
+import com.smss.loanmath.allocation.InstalmentBalance;
+import com.smss.loanmath.allocation.InstalmentStatus;
+import com.smss.loanmath.allocation.RepaymentAllocation;
 import com.smss.loanmath.dpd.DaysPastDue;
 import com.smss.loanmath.dpd.DpdRequest;
 import com.smss.loanmath.dpd.DpdResult;
@@ -24,6 +33,16 @@ import com.smss.loanmath.ear.EffectiveAnnualRate;
 import com.smss.loanmath.money.Amount;
 import com.smss.loanmath.money.AnnualRate;
 import com.smss.loanmath.param.RuleValue;
+import com.smss.loanmath.payoff.Payoff;
+import com.smss.loanmath.payoff.PayoffQuote;
+import com.smss.loanmath.payoff.PayoffRequest;
+import com.smss.loanmath.penalty.LatePenalty;
+import com.smss.loanmath.penalty.OverdueAmounts;
+import com.smss.loanmath.penalty.PenaltyBasis;
+import com.smss.loanmath.penalty.PenaltyRate;
+import com.smss.loanmath.penalty.PenaltyRatePeriod;
+import com.smss.loanmath.penalty.PenaltyRequest;
+import com.smss.loanmath.penalty.PenaltyResult;
 import com.smss.loanmath.portfolio.ClassBand;
 import com.smss.loanmath.portfolio.ClassificationRequest;
 import com.smss.loanmath.portfolio.ClassificationResult;
@@ -81,7 +100,10 @@ class GoldenVectorRunnerTest {
             "CLASSIFICATION", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkClassification),
             "PROVISIONING", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkProvisioning),
             "PAR", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkPar),
-            "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar));
+            "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar),
+            "PAYOFF", new Adapter(PayoffQuote.class, GoldenVectorRunnerTest::checkPayoff),
+            "PENALTY", new Adapter(LatePenalty.class, GoldenVectorRunnerTest::checkPenalty),
+            "ALLOCATION", new Adapter(RepaymentAllocation.class, GoldenVectorRunnerTest::checkAllocation));
 
     @TestFactory
     Stream<DynamicTest> LM01_everyGoldenVectorRuns() {
@@ -301,6 +323,100 @@ class GoldenVectorRunnerTest {
         expectPercent(id, out, "periodicRatePercent", r.periodicRate());
         expectPercent(id, out, "nominalAnnualRatePercent", r.nominalAnnualRate());
         expectPercent(id, out, "effectiveAnnualRatePercent", r.effectiveAnnualRate());
+    }
+
+    // PAYOFF (§15.7) --------------------------------------------------------------------------------
+
+    private static void checkPayoff(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        Payoff r = PayoffQuote.quote(new PayoffRequest(
+                LocalDate.parse(in.get("payoffDate").asString()),
+                money(in, "principalOutstanding"),
+                AnnualRate.of(in.get("annualRate").asString()),
+                LocalDate.parse(in.get("interestAccruedFrom").asString()),
+                LocalDate.parse(in.get("nextDueDate").asString()),
+                money(in, "nextScheduledInterest"),
+                in.has("interestOverdue") ? money(in, "interestOverdue") : Amount.zero(),
+                in.has("feesDue") ? money(in, "feesDue") : Amount.zero(),
+                in.has("penaltiesDue") ? money(in, "penaltiesDue") : Amount.zero()));
+
+        JsonNode out = v.get("expected");
+        expectMoney(id, out, "principal", r.principal());
+        expectMoney(id, out, "interestOverdue", r.interestOverdue());
+        expectMoney(id, out, "interestAccrued", r.interestAccrued());
+        expectMoney(id, out, "fees", r.fees());
+        expectMoney(id, out, "penalties", r.penalties());
+        expectMoney(id, out, "total", r.total());
+        assertEquals(List.of(), r.parametersUsed(), id + " parametersUsed is empty: the payoff takes no rule value");
+    }
+
+    // PENALTY and ALLOCATION (smss-loan-math#08, G7) ------------------------------------------------
+
+    /** Runs LatePenalty once per day in order, carrying chargedAfter into the next day's chargedToDate. */
+    private static void checkPenalty(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        JsonNode o = in.get("overdue");
+        OverdueAmounts overdue = new OverdueAmounts(money(o, "principal"), money(o, "interest"), money(o, "fees"));
+        RuleValue<Integer> grace = RuleValue.of("golden-vector.penalty.grace_days", id, in.get("graceDays").asInt());
+        RuleValue<PenaltyBasis> basis = RuleValue.of("golden-vector.penalty.basis", id, PenaltyBasis.valueOf(in.get("basis").asString()));
+        RuleValue<PenaltyRate> rate = RuleValue.of("golden-vector.penalty.rate", id, new PenaltyRate(
+                new BigDecimal(in.get("rate").asString()), PenaltyRatePeriod.valueOf(in.get("ratePeriod").asString())));
+        RuleValue<Amount> cap = RuleValue.of("golden-vector.penalty.cap", id, money(in, "cap"));
+        Amount charged = money(in, "chargedToDate");
+        JsonNode want = v.get("expected").get("days");
+        assertEquals(in.get("days").size(), want.size(), id + " days");
+        for (int i = 0; i < want.size(); i++) {
+            JsonNode day = in.get("days").get(i);
+            JsonNode e = want.get(i);
+            PenaltyResult r = LatePenalty.charge(new PenaltyRequest(LocalDate.parse(day.get("date").asString()), overdue,
+                    day.get("daysLate").asInt(), charged, grace, basis, rate, cap));
+            String at = id + " " + e.get("date").asString();
+            assertEquals(LocalDate.parse(e.get("date").asString()), r.date(), at);
+            expectMoney(at, e, "penalty", r.penalty());
+            expectMoney(at, e, "chargedAfter", r.chargedAfter());
+            assertEquals(e.get("withinGrace").asBoolean(), r.withinGrace(), at + " withinGrace");
+            assertEquals(e.get("capped").asBoolean(), r.capped(), at + " capped");
+            assertEquals(List.of(grace, basis, rate, cap), r.parametersUsed(), at + " parametersUsed");
+            charged = r.chargedAfter();
+        }
+    }
+
+    private static void checkAllocation(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        List<AllocationStep> steps = new ArrayList<>();
+        in.get("order").forEach(s -> steps.add(AllocationStep.valueOf(s.asString())));
+        RuleValue<List<AllocationStep>> order = RuleValue.of("golden-vector.allocation_order", id, steps);
+        List<InstalmentBalance> instalments = new ArrayList<>();
+        in.get("instalments").forEach(i -> instalments.add(new InstalmentBalance(i.get("number").asInt(),
+                LocalDate.parse(i.get("dueDate").asString()), components(i.get("outstanding")), money(i, "paidBefore"))));
+        AllocationResult r = RepaymentAllocation.allocate(new AllocationRequest(LocalDate.parse(in.get("valueDate").asString()),
+                LocalDate.parse(in.get("currentDueThrough").asString()), money(in, "payment"), instalments, order));
+
+        JsonNode out = v.get("expected");
+        List<AllocationLine> lines = new ArrayList<>();
+        out.get("lines").forEach(l -> lines.add(new AllocationLine(AllocationStep.valueOf(l.get("step").asString()),
+                l.get("instalment").asInt(), money(l, "amount"))));
+        assertEquals(lines, r.lines(), id + " lines");
+        assertEquals(out.get("instalments").size(), r.instalments().size(), id + " instalments");
+        for (int i = 0; i < r.instalments().size(); i++) {
+            JsonNode e = out.get("instalments").get(i);
+            InstalmentAllocation a = r.instalments().get(i);
+            String at = id + " instalment " + e.get("number").asInt();
+            assertEquals(e.get("number").asInt(), a.number(), at);
+            assertEquals(InstalmentStatus.valueOf(e.get("status").asString()), a.status(), at + " status");
+            assertEquals(components(e.get("paid")), a.paid(), at + " paid");
+            assertEquals(components(e.get("remaining")), a.remaining(), at + " remaining");
+        }
+        expectMoney(id, out, "allocated", r.allocated());
+        expectMoney(id, out, "overpayment", r.overpayment());
+        assertEquals(List.of(order), r.parametersUsed(), id + " parametersUsed echoes the order");
+    }
+
+    private static ComponentAmounts components(JsonNode c) {
+        return new ComponentAmounts(money(c, "interest"), money(c, "fees"), money(c, "penalties"), money(c, "principal"));
     }
 
     // helpers ---------------------------------------------------------------------------------------
