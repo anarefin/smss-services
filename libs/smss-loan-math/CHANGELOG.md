@@ -18,6 +18,50 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.11.0] - 2026-12-05
+
+Review fixes (payoff accrual stop and post-maturity, recalculation parameters, EAR precision).
+Additive API: every 0.10.0 signature stays; the expected values of every existing golden vector are unchanged.
+
+### Added
+- `accrual.DatedAccrualStop(reason, effectiveFrom)`: accrual stopped (LOSS / WRITTEN_OFF, FR-LSV-010)
+  from a date on, that day and the §15.2 true-up included; `on(day)` gives the stop in force.
+- `PayoffRequest.accrualStop` (null: accrual runs): §15.7 interest accrued is zero from the stop date.
+- `PayoffRequest.accrueAfterMaturity` (`RuleValue<Boolean>`): Payoff(D) for D after `nextDueDate`
+  (an overdue, matured loan; `nextDueDate` is then the maturity date). Interest accrued = the matured
+  instalment's interest (true-up) plus, only when the rule value is true, §15.2 accrual from the day
+  after maturity to D. Required for such a D (`LOAN_MATH_INVALID_PARAMETER` without it), echoed in
+  `parametersUsed()` when given. The 9-value constructor stays (accrual runs, D up to `nextDueDate`).
+- `RecalculationRequest.accrueAfterMaturity` (required, no built-in default) replaces the library-fixed
+  "no accrual after maturity": when true, accrual continues after the last due date and is owed at once
+  as interest of the last instalment. Echoed in `parametersUsed()` after τ and the order.
+- `RecalculationRequest.accrualStoppedFrom` (`DatedAccrualStop`, null: none): a loan that turned Loss or
+  was written off during the replay stops accruing from that date; `accrualStop` still applies to every day.
+- `penalty.PenaltyCapScope` (LOAN, INSTALMENT) and `PenaltyTerms.capScope` (required): the replay passes
+  the penalty charged to date within the caller's scope (the loan, or the instalment the penalty
+  attaches to) to `LatePenalty`; echoed in `parametersUsed()` after the cap.
+- `DaysPastDue.MAX_UNPAID_TOLERANCE` (§15.4 bound on τ, TZS 1,000) and `AnnualRate.DAYS_PER_YEAR`
+  (actual/365, now the single divisor of `ScheduleGenerator`, `DailyAccrual` and `LatePenalty`). No
+  behaviour change.
+- Golden vectors TV-PAY-04 (matured, no accrual after maturity), TV-PAY-05 (matured, accrual after
+  maturity), TV-PAY-06 (Loss from a date mid-period), TV-PAY-07 (written off after maturity). Bundle
+  schema: PAYOFF inputs gain optional `accrualStoppedFrom` and `accrueAfterMaturity`;
+  BACK_DATED_RECALCULATION inputs gain required `accrueAfterMaturity` and `penalty.capScope` (TV-BDR-01/02
+  now state `false` / `LOAN`, as the 0.10.0 behaviour) and optional `accrualStoppedFrom`.
+
+### Changed
+- `EffectiveAnnualRate`: rates are returned at the rate convention's 6 decimals (half-up), not 12;
+  nominal (i × m) and EAR derive from the returned 6-decimal periodic rate. TV-EAR-01 is unchanged
+  (i 0.036129, nominal 0.433548, EAR 0.530967). The solver tolerance stays 1E-12.
+
+### Upgrade notes
+- Back-dated recalculation: the deprecated 0.10.0 constructors of `RecalculationRequest` and
+  `PenaltyTerms` still compile and link but carry no `accrueAfterMaturity` / cap scope, so
+  `recalculate` rejects them with `LOAN_MATH_INVALID_PARAMETER`. Pass both from the rule engine /
+  product (`false` and `LOAN` reproduce 0.10.0).
+- EAR callers that displayed more than 6 decimals now get 6.
+- Not changed (review note): EAR is 0 when the cash flows add up exactly to P_net.
+
 ## [0.10.0] - 2026-12-05
 
 ### Added (smss-loan-math#09, §15.3, FR-LSV-021 calculation, decision G7, TV-BDR-01..02)

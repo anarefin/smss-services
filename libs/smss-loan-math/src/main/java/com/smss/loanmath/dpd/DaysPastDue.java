@@ -36,6 +36,12 @@ import java.util.List;
 @Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#04")
 public final class DaysPastDue {
 
+    /**
+     * §15.4: "an MFI may set up to TZS 1,000" – the SRS bound on the unpaid tolerance τ, not τ itself
+     * (τ is always the caller's rule value). A larger τ is rejected. Since 0.11.0.
+     */
+    public static final Amount MAX_UNPAID_TOLERANCE = Amount.of(1_000);
+
     private DaysPastDue() {
     }
 
@@ -77,8 +83,7 @@ public final class DaysPastDue {
                     "unpaid tolerance τ is required (rule engine value, [Default] TZS 0)");
         }
         Amount tau = rule.value();
-        // §15.4: "an MFI may set up to TZS 1,000" – the SRS bound on the parameter, not the parameter itself.
-        if (tau.value().signum() < 0 || tau.compareTo(Amount.of(1_000)) > 0) {
+        if (tau.value().signum() < 0 || tau.compareTo(MAX_UNPAID_TOLERANCE) > 0) {
             throw new LoanMathInputException(LoanMathInputException.INVALID_PARAMETER,
                     "unpaid tolerance τ must be between TZS 0 and TZS 1,000 (§15.4), was " + tau
                             + " from rule " + rule.ruleKey() + " v" + rule.ruleVersion());

@@ -5,6 +5,7 @@ import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.Stability;
 import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualResult;
+import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
 import com.smss.loanmath.allocation.AllocationRequest;
 import com.smss.loanmath.allocation.AllocationResult;
@@ -19,6 +20,7 @@ import com.smss.loanmath.money.Amount;
 import com.smss.loanmath.param.RuleValue;
 import com.smss.loanmath.penalty.LatePenalty;
 import com.smss.loanmath.penalty.OverdueAmounts;
+import com.smss.loanmath.penalty.PenaltyCapScope;
 import com.smss.loanmath.penalty.PenaltyRequest;
 import com.smss.loanmath.schedule.ScheduleLine;
 import java.math.BigDecimal;
@@ -34,8 +36,9 @@ import java.util.Map;
  * §15.3 back-dated payment recalculation: entry point. Used by loan-servicing when a payment's value
  * date V is before the loan's last processed date (FR-LSV-021).
  *
- * <p>Pure function of its inputs: no I/O, no clock, no hidden constants. τ, the allocation order and the
- * penalty parameters are {@code RuleValue}s in the request and are echoed in {@code parametersUsed()}.
+ * <p>Pure function of its inputs: no I/O, no clock, no hidden constants. τ, the allocation order, whether
+ * interest accrues after maturity and the penalty parameters (cap scope included) are {@code RuleValue}s in
+ * the request and are echoed in {@code parametersUsed()}, in that order.
  * It composes the library's own functions: {@link DailyAccrual}, {@link RepaymentAllocation},
  * {@link DaysPastDue} and {@link LatePenalty}.
  *
@@ -43,14 +46,18 @@ import java.util.Map;
  * the loan is replayed twice from the disbursement date to the last processed date, day by day:
  * <ol>
  *   <li>Accrual (§15.2) on the principal outstanding at the start of the day, for the instalment next due
- *       on or after the day (none after maturity), with the due-date true-up.</li>
+ *       on or after the day, with the due-date true-up. After maturity only when the caller's
+ *       {@code accrueAfterMaturity} is true: accumulated afresh from the last due date, posted to whole
+ *       shillings and owed at once as interest of the last instalment. Stopped (FR-LSV-010) on every day by
+ *       {@code accrualStop} and from its date on by {@code accrualStoppedFrom}.</li>
  *   <li>The day's history events in the order given: PAYMENT is allocated by {@link RepaymentAllocation}
  *       (CURRENT = due from the value date through the next due date on or after it); FEE_CHARGED adds to
  *       the fees of the instalment next due on or after the day (the last one after maturity);
  *       PENALTY_CHARGED before V is attached as below. On V the new payment is allocated after them.</li>
  *   <li>From V on: DPD at end of day ({@link DaysPastDue}, unpaid = principal + interest + fees) and the
  *       day's penalty: {@link LatePenalty} on the overdue amounts (instalments due before the day), days
- *       late = DPD, cap scope = the loan. A penalty attaches to the oldest instalment with unpaid principal,
+ *       late = DPD, penalty charged to date within the caller's cap scope (the whole loan, or the instalment
+ *       the penalty attaches to). A penalty attaches to the oldest instalment with unpaid principal,
  *       interest or fees (the last instalment when none).</li>
  * </ol>
  * The <b>recalculated</b> replay includes the new payment and recomputes penalties from V on (none
@@ -78,8 +85,9 @@ public final class BackDatedRecalculation {
      *
      * @throws LoanMathInputException {@link LoanMathInputException#INVALID_TERMS} for missing or
      *         inconsistent terms, history or posted days (see the checks below);
-     *         {@link LoanMathInputException#INVALID_PARAMETER} from the composed functions for a missing or
-     *         invalid τ, allocation order or penalty parameter
+     *         {@link LoanMathInputException#INVALID_PARAMETER} for a missing accrue-after-maturity value or
+     *         penalty cap scope, and from the composed functions for a missing or invalid τ, allocation order or
+     *         penalty parameter
      */
     public static RecalculationResult recalculate(RecalculationRequest request) {
         BackDatedPayment payment = request.payment();
@@ -120,10 +128,11 @@ public final class BackDatedRecalculation {
                 adjustments.add(new Adjustment(component, amount, v, request.postingDate(), request.accountingPeriod()));
             }
         });
-        List<RuleValue<?>> used = new ArrayList<>(List.of(request.unpaidTolerance(), request.allocationOrder()));
+        List<RuleValue<?>> used = new ArrayList<>(List.of(request.unpaidTolerance(), request.allocationOrder(),
+                request.accrueAfterMaturity()));
         PenaltyTerms p = request.penalty();
         if (p != null) {
-            used.addAll(List.of(p.graceDays(), p.basis(), p.rate(), p.cap()));
+            used.addAll(List.of(p.graceDays(), p.basis(), p.rate(), p.cap(), p.capScope()));
         }
         return new RecalculationResult(true, adjustments, recalculated.dpd, used);
     }
@@ -132,6 +141,14 @@ public final class BackDatedRecalculation {
     private static LocalDate validate(RecalculationRequest request) {
         LocalDate v = request.payment().valueDate();
         LocalDate last = request.lastProcessedDate();
+        if (request.accrueAfterMaturity() == null) {
+            throw new LoanMathInputException(LoanMathInputException.INVALID_PARAMETER,
+                    "accrue-after-maturity is required (rule engine value): the library holds no post-maturity policy");
+        }
+        if (request.penalty() != null && request.penalty().capScope() == null) {
+            throw new LoanMathInputException(LoanMathInputException.INVALID_PARAMETER,
+                    "penalty cap scope is required (product / rule engine value)");
+        }
         Amount amount = request.payment().amount();
         if (amount == null || amount.value().signum() <= 0) {
             throw terms("payment amount must be positive, was " + amount);
@@ -209,6 +226,7 @@ public final class BackDatedRecalculation {
             final ScheduleLine line;
             ComponentAmounts owed;
             Amount paid = Amount.zero();
+            Amount charged = Amount.zero();
 
             Instalment(ScheduleLine line) {
                 this.line = line;
@@ -219,8 +237,9 @@ public final class BackDatedRecalculation {
                 return owed.interest().plus(owed.fees()).plus(owed.principal());
             }
 
-            void add(Amount fees, Amount penalties) {
-                owed = new ComponentAmounts(owed.interest(), owed.fees().plus(fees), owed.penalties().plus(penalties), owed.principal());
+            void add(Amount interest, Amount fees, Amount penalties) {
+                owed = new ComponentAmounts(owed.interest().plus(interest), owed.fees().plus(fees), owed.penalties().plus(penalties),
+                        owed.principal());
             }
         }
 
@@ -261,16 +280,23 @@ public final class BackDatedRecalculation {
 
         private Amount accrue(LocalDate d, LocalDate start) {
             Instalment current = nextDueOnOrAfter(d);
-            if (!d.isAfter(start) || current == null) {
+            boolean matured = current == null;
+            if (!d.isAfter(start) || matured && !request.accrueAfterMaturity().value()) {
                 return Amount.zero();
             }
-            boolean dueDay = d.equals(current.line.dueDate());
-            Amount principal = owed().principal();
-            AccrualResult r = DailyAccrual.accrue(new AccrualRequest(d, principal, request.annualRate(), periodAccrued,
-                    periodPosted, dueDay ? current.line.interest() : null, request.accrualStop()));
+            boolean dueDay = !matured && d.equals(current.line.dueDate());
+            AccrualStop stop = request.accrualStoppedFrom() == null || request.accrualStoppedFrom().on(d) == AccrualStop.NONE
+                    ? request.accrualStop() : request.accrualStoppedFrom().reason();
+            AccrualResult r = DailyAccrual.accrue(new AccrualRequest(d, owed().principal(), request.annualRate(), periodAccrued,
+                    periodPosted, dueDay ? current.line.interest() : null, stop));
             periodAccrued = dueDay ? BigDecimal.ZERO : r.accruedAfter();
             periodPosted = dueDay ? Amount.zero() : r.postedAfter();
-            return r.postedAmount().plus(r.trueUp());
+            Amount day = r.postedAmount().plus(r.trueUp());
+            if (matured) {
+                // After maturity the accrued interest is due at once, on the last instalment.
+                loan.getLast().add(day, Amount.zero(), Amount.zero());
+            }
+            return day;
         }
 
         private void apply(LoanEvent e, LocalDate d, LocalDate v) {
@@ -278,7 +304,7 @@ public final class BackDatedRecalculation {
                 case PAYMENT -> allocate(e.amount(), d);
                 case FEE_CHARGED -> {
                     Instalment next = nextDueOnOrAfter(d);
-                    (next != null ? next : loan.getLast()).add(e.amount(), Amount.zero());
+                    (next != null ? next : loan.getLast()).add(Amount.zero(), e.amount(), Amount.zero());
                 }
                 case PENALTY_CHARGED -> {
                     if (d.isBefore(v)) {
@@ -329,8 +355,9 @@ public final class BackDatedRecalculation {
                     fees = fees.plus(i.owed.fees());
                 }
             }
-            return LatePenalty.charge(new PenaltyRequest(d, new OverdueAmounts(principal, interest, fees), daysLate, charged,
-                    t.graceDays(), t.basis(), t.rate(), t.cap())).penalty();
+            Amount chargedInScope = t.capScope().value() == PenaltyCapScope.LOAN ? charged : target().charged;
+            return LatePenalty.charge(new PenaltyRequest(d, new OverdueAmounts(principal, interest, fees), daysLate,
+                    chargedInScope, t.graceDays(), t.basis(), t.rate(), t.cap())).penalty();
         }
 
         /** Attaches a penalty to the oldest instalment with unpaid principal, interest or fees (else the last). */
@@ -338,14 +365,21 @@ public final class BackDatedRecalculation {
             if (penalty.value().signum() == 0) {
                 return;
             }
+            Instalment target = target();
+            target.add(Amount.zero(), Amount.zero(), penalty);
+            target.charged = target.charged.plus(penalty);
+            charged = charged.plus(penalty);
+        }
+
+        /** The oldest instalment with unpaid principal, interest or fees, else the last. */
+        private Instalment target() {
             Instalment target = loan.getLast();
             for (Instalment i : loan.reversed()) {
                 if (i.unpaid().value().signum() > 0) {
                     target = i;
                 }
             }
-            target.add(Amount.zero(), penalty);
-            charged = charged.plus(penalty);
+            return target;
         }
 
         private Instalment nextDueOnOrAfter(LocalDate d) {

@@ -164,4 +164,10 @@ class DaysPastDueTest {
         String api = Files.readString(Path.of(System.getProperty("smss.loanmath.contractsDir"), "public-api.md"));
         assertTrue(api.contains("End-of-day") && api.contains("BR-LSV-004"), "public-api.md states both");
     }
+
+    @Test
+    void LM04_15_4_theTauCeilingIsANamedConstant() {
+        // §15.4: "an MFI may set up to TZS 1,000" – the SRS bound on τ, not τ itself.
+        assertEquals(Amount.of(1000), DaysPastDue.MAX_UNPAID_TOLERANCE);
+    }
 }

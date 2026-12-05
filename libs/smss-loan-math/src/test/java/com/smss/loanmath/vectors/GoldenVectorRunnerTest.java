@@ -13,6 +13,7 @@ import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualResult;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.accrual.DatedAccrualStop;
 import com.smss.loanmath.allocation.AllocationLine;
 import com.smss.loanmath.allocation.AllocationRequest;
 import com.smss.loanmath.allocation.AllocationResult;
@@ -44,6 +45,7 @@ import com.smss.loanmath.payoff.PayoffRequest;
 import com.smss.loanmath.penalty.LatePenalty;
 import com.smss.loanmath.penalty.OverdueAmounts;
 import com.smss.loanmath.penalty.PenaltyBasis;
+import com.smss.loanmath.penalty.PenaltyCapScope;
 import com.smss.loanmath.penalty.PenaltyRate;
 import com.smss.loanmath.penalty.PenaltyRatePeriod;
 import com.smss.loanmath.penalty.PenaltyRequest;
@@ -350,6 +352,8 @@ class GoldenVectorRunnerTest {
     private static void checkPayoff(JsonNode v) {
         String id = v.get("id").asString();
         JsonNode in = v.get("inputs");
+        RuleValue<Boolean> accrueAfterMaturity = in.has("accrueAfterMaturity")
+                ? RuleValue.of("golden-vector.accrue_after_maturity", id, in.get("accrueAfterMaturity").asBoolean()) : null;
         Payoff r = PayoffQuote.quote(new PayoffRequest(
                 LocalDate.parse(in.get("payoffDate").asString()),
                 money(in, "principalOutstanding"),
@@ -359,7 +363,8 @@ class GoldenVectorRunnerTest {
                 money(in, "nextScheduledInterest"),
                 in.has("interestOverdue") ? money(in, "interestOverdue") : Amount.zero(),
                 in.has("feesDue") ? money(in, "feesDue") : Amount.zero(),
-                in.has("penaltiesDue") ? money(in, "penaltiesDue") : Amount.zero()));
+                in.has("penaltiesDue") ? money(in, "penaltiesDue") : Amount.zero(),
+                datedStop(in), accrueAfterMaturity));
 
         JsonNode out = v.get("expected");
         expectMoney(id, out, "principal", r.principal());
@@ -368,7 +373,17 @@ class GoldenVectorRunnerTest {
         expectMoney(id, out, "fees", r.fees());
         expectMoney(id, out, "penalties", r.penalties());
         expectMoney(id, out, "total", r.total());
-        assertEquals(List.of(), r.parametersUsed(), id + " parametersUsed is empty: the payoff takes no rule value");
+        assertEquals(accrueAfterMaturity == null ? List.of() : List.of(accrueAfterMaturity), r.parametersUsed(),
+                id + " parametersUsed echoes accrueAfterMaturity when given, nothing else");
+    }
+
+    /** Optional {@code accrualStoppedFrom}: {reason, effectiveFrom}. */
+    private static DatedAccrualStop datedStop(JsonNode in) {
+        if (!in.has("accrualStoppedFrom")) {
+            return null;
+        }
+        JsonNode s = in.get("accrualStoppedFrom");
+        return new DatedAccrualStop(AccrualStop.valueOf(s.get("reason").asString()), LocalDate.parse(s.get("effectiveFrom").asString()));
     }
 
     // LIQUIDITY and CORE_CAPITAL (§15.8) -----------------------------------------------------------
@@ -505,7 +520,8 @@ class GoldenVectorRunnerTest {
                     RuleValue.of("golden-vector.penalty.basis", id, PenaltyBasis.valueOf(t.get("basis").asString())),
                     RuleValue.of("golden-vector.penalty.rate", id, new PenaltyRate(new BigDecimal(t.get("rate").asString()),
                             PenaltyRatePeriod.valueOf(t.get("ratePeriod").asString()))),
-                    RuleValue.of("golden-vector.penalty.cap", id, money(t, "cap")));
+                    RuleValue.of("golden-vector.penalty.cap", id, money(t, "cap")),
+                    RuleValue.of("golden-vector.penalty.cap_scope", id, PenaltyCapScope.valueOf(t.get("capScope").asString())));
         }
         RecalculationResult r = BackDatedRecalculation.recalculate(new RecalculationRequest(
                 new BackDatedPayment(p.get("paymentRef").asString(), LocalDate.parse(p.get("valueDate").asString()), money(p, "amount")),
@@ -513,7 +529,8 @@ class GoldenVectorRunnerTest {
                 YearMonth.parse(in.get("accountingPeriod").asString()), AnnualRate.of(in.get("annualRate").asString()),
                 in.has("accrualStop") ? AccrualStop.valueOf(in.get("accrualStop").asString()) : AccrualStop.NONE,
                 new Schedule(Amount.zero(), lines, Amount.zero(), Amount.zero(), Amount.zero(), List.of()),
-                history, posted, tau, penalty, order));
+                history, posted, tau, penalty, order, datedStop(in),
+                RuleValue.of("golden-vector.accrue_after_maturity", id, in.get("accrueAfterMaturity").asBoolean())));
 
         JsonNode out = v.get("expected");
         assertEquals(out.get("recalculated").asBoolean(), r.recalculated(), id + " recalculated");

@@ -90,7 +90,8 @@ class EntryPointsTest {
                 new Call("15.3", "smss-loan-math#09", () -> BackDatedRecalculation.recalculate(new RecalculationRequest(
                         new BackDatedPayment("PAY-1", D, Amount.of(184600)), D.minusDays(1), D, YearMonth.from(D), r,
                         AccrualStop.NONE, generated, List.of(), List.of(), TAU, null,
-                        RuleValue.of("loan.allocation_order", "1", List.of(AllocationStep.OVERDUE_INTEREST))))),
+                        RuleValue.of("loan.allocation_order", "1", List.of(AllocationStep.OVERDUE_INTEREST)), null,
+                        RuleValue.of("loan.accrue_after_maturity", "1", false)))),
                 // §15.3 supporting pure functions (penalty, allocation), decision G7
                 new Call("15.3", "smss-loan-math#08", () -> LatePenalty.charge(new PenaltyRequest(D,
                         new OverdueAmounts(Amount.of(154600), Amount.zero(), Amount.zero()), 10, Amount.zero(),

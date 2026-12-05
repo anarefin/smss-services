@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -1207,6 +1207,107 @@
       }
     },
     {
+      "id": "TV-PAY-04",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "Matured loan: TV-SCH-01 instalment 6 (principal 179,207, interest 5,376, due 2026-07-31) unpaid; D 10 days after maturity with no accrual after maturity (caller's rule): interest is the matured instalment's scheduled interest 5,376 and nothing after it.",
+      "sinceVersion": "0.11.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "179207.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-08-10",
+        "interestAccruedFrom": "2026-06-30",
+        "nextDueDate": "2026-07-31",
+        "nextScheduledInterest": "5376.00",
+        "accrueAfterMaturity": false
+      },
+      "expected": {
+        "principal": "179207.00",
+        "interestOverdue": "0.00",
+        "interestAccrued": "5376.00",
+        "fees": "0.00",
+        "penalties": "0.00",
+        "total": "184583.00"
+      }
+    },
+    {
+      "id": "TV-PAY-05",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "As TV-PAY-04 with accrual after maturity: 179,207 × 0.36 ÷ 365 = 176.752110 a day; 10 days = 1,767.5211 → 1,768 on top of 5,376 = 7,144.",
+      "sinceVersion": "0.11.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "179207.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-08-10",
+        "interestAccruedFrom": "2026-06-30",
+        "nextDueDate": "2026-07-31",
+        "nextScheduledInterest": "5376.00",
+        "accrueAfterMaturity": true
+      },
+      "expected": {
+        "principal": "179207.00",
+        "interestOverdue": "0.00",
+        "interestAccrued": "7144.00",
+        "fees": "0.00",
+        "penalties": "0.00",
+        "total": "186351.00"
+      }
+    },
+    {
+      "id": "TV-PAY-06",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "As TV-PAY-01 with the loan classified Loss from 2026-04-11 (FR-LSV-010): 04-01..04-10 accrue 10 × 676.762521 = 6,767.62521 → 6,768, nothing from the stop date.",
+      "sinceVersion": "0.11.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "686162.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-04-15",
+        "interestAccruedFrom": "2026-03-31",
+        "nextDueDate": "2026-04-30",
+        "nextScheduledInterest": "20585.00",
+        "accrualStoppedFrom": { "reason": "LOSS", "effectiveFrom": "2026-04-11" }
+      },
+      "expected": {
+        "principal": "686162.00",
+        "interestOverdue": "0.00",
+        "interestAccrued": "6768.00",
+        "fees": "0.00",
+        "penalties": "0.00",
+        "total": "692930.00"
+      }
+    },
+    {
+      "id": "TV-PAY-07",
+      "capability": "PAYOFF",
+      "source": "SRS §15.7 with §15.2 accrual on TV-SCH-01; computed independently (decimal, half-up)",
+      "description": "As TV-PAY-05 with the loan written off from 2026-08-05: after maturity only 08-01..08-04 accrue, 4 × 176.752110 = 707.00844 → 707; 5,376 + 707 = 6,083.",
+      "sinceVersion": "0.11.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "principalOutstanding": "179207.00",
+        "annualRate": "0.360000",
+        "payoffDate": "2026-08-10",
+        "interestAccruedFrom": "2026-06-30",
+        "nextDueDate": "2026-07-31",
+        "nextScheduledInterest": "5376.00",
+        "accrueAfterMaturity": true,
+        "accrualStoppedFrom": { "reason": "WRITTEN_OFF", "effectiveFrom": "2026-08-05" }
+      },
+      "expected": {
+        "principal": "179207.00",
+        "interestOverdue": "0.00",
+        "interestAccrued": "6083.00",
+        "fees": "0.00",
+        "penalties": "0.00",
+        "total": "185290.00"
+      }
+    },
+    {
       "id": "TV-PEN-01",
       "capability": "PENALTY",
       "source": "FR-LSV-011 calculation (decision G7); worked by hand, ticket smss-loan-math#08",
@@ -2064,12 +2165,14 @@
           }
         ],
         "unpaidTolerance": "0.00",
+        "accrueAfterMaturity": false,
         "penalty": {
           "graceDays": 1,
           "basis": "OVERDUE_PRINCIPAL_AND_INTEREST",
           "rate": "0.001000",
           "ratePeriod": "PER_DAY",
-          "cap": "50000.00"
+          "cap": "50000.00",
+          "capScope": "LOAN"
         },
         "order": [
           "OVERDUE_INTEREST",
@@ -2283,12 +2386,14 @@
           }
         ],
         "unpaidTolerance": "0.00",
+        "accrueAfterMaturity": false,
         "penalty": {
           "graceDays": 3,
           "basis": "OVERDUE_PRINCIPAL",
           "rate": "0.000500",
           "ratePeriod": "PER_DAY",
-          "cap": "30000.00"
+          "cap": "30000.00",
+          "capScope": "LOAN"
         },
         "order": [
           "OVERDUE_INTEREST",

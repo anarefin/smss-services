@@ -117,4 +117,10 @@ class MoneyAndRateConventionsTest {
             assertEquals(LoanMathInputException.INVALID_RATE, e.code(), bad);
         }
     }
+
+    @Test
+    void LM01_15_actual365DayCountIsOneConstant() {
+        // §15.1 / §15.2: actual/365, the single divisor of schedule, accrual and penalty.
+        assertEquals(BigDecimal.valueOf(365), AnnualRate.DAYS_PER_YEAR);
+    }
 }

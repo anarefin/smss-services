@@ -49,7 +49,11 @@ class LibraryGuardsTest {
             // smss-loan-math#07: numerical solver settings of the EAR root finder (convergence
             // tolerance and iteration cap), documented in the API; not regulatory values.
             "com.smss.loanmath.ear.EffectiveAnnualRate.TOLERANCE",
-            "com.smss.loanmath.ear.EffectiveAnnualRate.MAX_ITERATIONS");
+            "com.smss.loanmath.ear.EffectiveAnnualRate.MAX_ITERATIONS",
+            // 0.11.0 review fixes: the actual/365 day count of the §15.1/§15.2 formulas (R ÷ 365), and
+            // the SRS §15.4 bound on τ ("up to TZS 1,000"), which only validates the caller's τ.
+            "com.smss.loanmath.money.AnnualRate.DAYS_PER_YEAR",
+            "com.smss.loanmath.dpd.DaysPastDue.MAX_UNPAID_TOLERANCE");
 
     @Test
     void LM01_noBinaryFloatingPointInAnySignatureFieldOrLocalSource() throws IOException {

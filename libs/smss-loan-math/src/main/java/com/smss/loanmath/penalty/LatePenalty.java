@@ -73,7 +73,7 @@ public final class LatePenalty {
         // Rounded once, straight to whole shillings (actual/365 for an annual rate, as §15.2).
         Amount uncapped = rate.period() == PenaltyRatePeriod.PER_DAY
                 ? Amount.postedFrom(exact)
-                : new Amount(exact.divide(BigDecimal.valueOf(365), 0, RoundingMode.HALF_UP));
+                : new Amount(exact.divide(AnnualRate.DAYS_PER_YEAR, 0, RoundingMode.HALF_UP));
         Amount room = cap.minus(charged);
         Amount penalty = uncapped.compareTo(room) <= 0 ? uncapped : room.value().signum() > 0 ? room : Amount.zero();
         return new PenaltyResult(request.date(), basisAmount, uncapped, penalty, charged.plus(penalty), false,

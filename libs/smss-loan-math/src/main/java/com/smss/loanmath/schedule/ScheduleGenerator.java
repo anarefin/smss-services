@@ -4,6 +4,7 @@ import com.smss.loanmath.Api;
 import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.Stability;
 import com.smss.loanmath.money.Amount;
+import com.smss.loanmath.money.AnnualRate;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
@@ -78,7 +79,7 @@ public final class ScheduleGenerator {
             BigDecimal exactInterest = actualDays
                     // §15.1 actual/365: outstanding × R × actual days in the period ÷ 365.
                     ? balance.multiply(annualRate).multiply(BigDecimal.valueOf(ChronoUnit.DAYS.between(previous, due)))
-                            .divide(BigDecimal.valueOf(365), EXACT)
+                            .divide(AnnualRate.DAYS_PER_YEAR, EXACT)
                     : balance.multiply(r, EXACT);
             Amount interest = Amount.postedFrom(exactInterest);
             BigDecimal target = annuity ? level.subtract(interest.value()) : level;
@@ -103,7 +104,7 @@ public final class ScheduleGenerator {
         BigDecimal annualRate = request.annualRate().value();
         return request.periodBasis() == PeriodBasis.MONTHLY
                 ? annualRate.divide(BigDecimal.valueOf(12), EXACT)
-                : annualRate.multiply(BigDecimal.valueOf(request.periodDays())).divide(BigDecimal.valueOf(365), EXACT);
+                : annualRate.multiply(BigDecimal.valueOf(request.periodDays())).divide(AnnualRate.DAYS_PER_YEAR, EXACT);
     }
 
     /** §15.1: A = P·r ÷ (1 − (1 + r)^−n), computed as P·r·(1 + r)^n ÷ ((1 + r)^n − 1); P ÷ n when r = 0. */
