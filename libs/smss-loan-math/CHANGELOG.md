@@ -18,6 +18,31 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.4.0] - 2026-12-05
+
+### Added (smss-loan-math#04, §15.4)
+- `DaysPastDue.compute` is implemented: DPD = max(0, as-of date − due date of the oldest instalment
+  with unpaid amount > τ). "Oldest" is the earliest due date (ties: lowest instalment number); the
+  instalment list may be in any order. An instalment with unpaid residue ≤ τ is ignored and the next
+  oldest unpaid instalment drives DPD. `oldestUnpaidInstalment` is null when DPD is 0.
+- End-of-day semantics: the caller passes each instalment's unpaid amount after all same-day
+  receipts. Group-loan rule BR-LSV-004 is not applied inside the library; loan-servicing applies it
+  on top.
+- τ (unpaid tolerance) is a required `RuleValue<Amount>` ([Default] TZS 0); a value below 0 or above
+  TZS 1,000 (§15.4) is rejected with `LOAN_MATH_INVALID_PARAMETER`. `parametersUsed()` echoes τ.
+- The DPD types (`DaysPastDue`, `DpdRequest`, `DpdResult`, `InstalmentDue`) are now STABLE; their
+  shapes did not change.
+- Golden vectors TV-DPD-01 to TV-DPD-05 on TV-SCH-01 due dates (τ = 0 with several overdue
+  instalments, τ = 1,000 vs τ = 0 with a rounding residue, as-of before the due date, all within τ);
+  the bundle schema gains typed DPD inputs/expected shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.4.0"` for DPD. Call after the day's receipts are applied, take τ from the
+  rule engine (`POST /evaluate`) and store `parametersUsed()` and `LoanMathInfo.version()` with the
+  result. Group loans: apply BR-LSV-004 to the per-loan results yourself.
+- Map `LOAN_MATH_INVALID_PARAMETER` (τ missing or outside 0..1,000) and `LOAN_MATH_INVALID_TERMS`
+  (missing as-of/due date/unpaid, negative unpaid) to your own problem+json codes.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added (smss-loan-math#03, §15.2)

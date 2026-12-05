@@ -12,6 +12,10 @@ import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualResult;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.dpd.DaysPastDue;
+import com.smss.loanmath.dpd.DpdRequest;
+import com.smss.loanmath.dpd.DpdResult;
+import com.smss.loanmath.dpd.InstalmentDue;
 import com.smss.loanmath.ear.CashFlow;
 import com.smss.loanmath.ear.EarRequest;
 import com.smss.loanmath.ear.EarResult;
@@ -58,6 +62,7 @@ class GoldenVectorRunnerTest {
     private static final Map<String, Adapter> ADAPTERS = Map.of(
             "SCHEDULE", new Adapter(ScheduleGenerator.class, GoldenVectorRunnerTest::checkSchedule),
             "ACCRUAL", new Adapter(DailyAccrual.class, GoldenVectorRunnerTest::checkAccrual),
+            "DPD", new Adapter(DaysPastDue.class, GoldenVectorRunnerTest::checkDpd),
             "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar));
 
     @TestFactory
@@ -166,6 +171,24 @@ class GoldenVectorRunnerTest {
         expectMoney(id, out, "trueUp", r.trueUp());
         expectMoney(id, out, "postedAtDueDate", r.postedAfter());
         assertEquals(AccrualStop.valueOf(out.get("stoppedBecause").asString()), r.stoppedBecause(), id + " stoppedBecause");
+    }
+
+    // DPD (§15.4) -----------------------------------------------------------------------------------
+
+    private static void checkDpd(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        List<InstalmentDue> instalments = new ArrayList<>();
+        in.get("instalments").forEach(i -> instalments.add(new InstalmentDue(i.get("number").asInt(),
+                LocalDate.parse(i.get("dueDate").asString()), money(i, "unpaid"))));
+        RuleValue<Amount> tau = RuleValue.of("golden-vector.unpaid_tolerance", id, money(in, "unpaidTolerance"));
+        DpdResult r = DaysPastDue.compute(new DpdRequest(LocalDate.parse(in.get("asOf").asString()), instalments, tau));
+
+        JsonNode out = v.get("expected");
+        assertEquals(out.get("daysPastDue").asInt(), r.daysPastDue(), id + " daysPastDue");
+        JsonNode driver = out.get("oldestUnpaidInstalment");
+        assertEquals(driver.isNull() ? null : driver.asInt(), r.oldestUnpaidInstalment(), id + " oldestUnpaidInstalment");
+        assertEquals(List.of(tau), r.parametersUsed(), id + " parametersUsed echoes τ");
     }
 
     // EAR (§15.6) -----------------------------------------------------------------------------------

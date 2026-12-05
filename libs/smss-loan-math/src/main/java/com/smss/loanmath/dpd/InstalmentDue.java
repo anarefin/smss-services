@@ -12,7 +12,7 @@ import java.time.LocalDate;
  * @param dueDate due date
  * @param unpaid unpaid amount at end of the as-of day
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#04")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#04")
 public record InstalmentDue(
         int number,
         LocalDate dueDate,

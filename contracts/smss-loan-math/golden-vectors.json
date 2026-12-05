@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -285,6 +285,246 @@
         "trueUp": "0.00",
         "postedAtDueDate": "10000.00",
         "stoppedBecause": "LOSS"
+      }
+    },
+    {
+      "id": "TV-DPD-01",
+      "capability": "DPD",
+      "source": "Independent calculation outside the library (Python datetime day difference), hand-checked against §15.4",
+      "description": "τ = 0, several instalments overdue: TV-SCH-01 with instalment 1 paid, instalment 2 part-paid (84,600 unpaid), instalments 3 and 4 unpaid; as of 2027-05-20 the oldest unpaid is instalment 2 (due 2027-03-15): DPD 66.",
+      "sinceVersion": "0.4.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "asOf": "2027-05-20",
+        "unpaidTolerance": "0.00",
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-15",
+            "unpaid": "0.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-15",
+            "unpaid": "84600.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 5,
+            "dueDate": "2027-06-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 6,
+            "dueDate": "2027-07-15",
+            "unpaid": "184583.00"
+          }
+        ]
+      },
+      "expected": {
+        "daysPastDue": 66,
+        "oldestUnpaidInstalment": 2
+      }
+    },
+    {
+      "id": "TV-DPD-02",
+      "capability": "DPD",
+      "source": "Independent calculation outside the library (Python datetime day difference), hand-checked against §15.4",
+      "description": "τ = 1,000 with a rounding residue: instalment 1 has 17.00 left unpaid (residue ≤ τ, ignored), instalment 2 paid, instalments 3 and 4 unpaid; as of 2027-05-20 instalment 3 (due 2027-04-15) drives DPD: 35.",
+      "sinceVersion": "0.4.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "asOf": "2027-05-20",
+        "unpaidTolerance": "1000.00",
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-15",
+            "unpaid": "17.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-15",
+            "unpaid": "0.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 5,
+            "dueDate": "2027-06-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 6,
+            "dueDate": "2027-07-15",
+            "unpaid": "184583.00"
+          }
+        ]
+      },
+      "expected": {
+        "daysPastDue": 35,
+        "oldestUnpaidInstalment": 3
+      }
+    },
+    {
+      "id": "TV-DPD-03",
+      "capability": "DPD",
+      "source": "Independent calculation outside the library (Python datetime day difference), hand-checked against §15.4",
+      "description": "Same loan as TV-DPD-02 with τ = 0 [Default]: the 17.00 residue on instalment 1 (due 2027-02-15) counts, DPD 94.",
+      "sinceVersion": "0.4.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "asOf": "2027-05-20",
+        "unpaidTolerance": "0.00",
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-15",
+            "unpaid": "17.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-15",
+            "unpaid": "0.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 5,
+            "dueDate": "2027-06-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 6,
+            "dueDate": "2027-07-15",
+            "unpaid": "184583.00"
+          }
+        ]
+      },
+      "expected": {
+        "daysPastDue": 94,
+        "oldestUnpaidInstalment": 1
+      }
+    },
+    {
+      "id": "TV-DPD-04",
+      "capability": "DPD",
+      "source": "Independent calculation outside the library (Python datetime day difference), hand-checked against §15.4",
+      "description": "As-of date before the first due date: instalment 1 (due 2027-02-15) fully unpaid, as of 2027-02-10: DPD 0, no driving instalment.",
+      "sinceVersion": "0.4.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "asOf": "2027-02-10",
+        "unpaidTolerance": "0.00",
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 5,
+            "dueDate": "2027-06-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 6,
+            "dueDate": "2027-07-15",
+            "unpaid": "184583.00"
+          }
+        ]
+      },
+      "expected": {
+        "daysPastDue": 0,
+        "oldestUnpaidInstalment": null
+      }
+    },
+    {
+      "id": "TV-DPD-05",
+      "capability": "DPD",
+      "source": "Independent calculation outside the library (Python datetime day difference), hand-checked against §15.4",
+      "description": "τ = 1,000, every past-due instalment within τ (1,000.00 exactly and 0.50 left): unpaid ≤ τ is ignored, the next unpaid instalment (5, due 2027-06-15) is not yet due as of 2027-05-20: DPD 0.",
+      "sinceVersion": "0.4.0",
+      "inputs": {
+        "basedOn": "TV-SCH-01",
+        "asOf": "2027-05-20",
+        "unpaidTolerance": "1000.00",
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-15",
+            "unpaid": "1000.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-15",
+            "unpaid": "0.50"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-15",
+            "unpaid": "0.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-15",
+            "unpaid": "0.00"
+          },
+          {
+            "number": 5,
+            "dueDate": "2027-06-15",
+            "unpaid": "184600.00"
+          },
+          {
+            "number": 6,
+            "dueDate": "2027-07-15",
+            "unpaid": "184583.00"
+          }
+        ]
+      },
+      "expected": {
+        "daysPastDue": 0,
+        "oldestUnpaidInstalment": null
       }
     }
   ]
