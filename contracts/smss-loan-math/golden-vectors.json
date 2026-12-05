@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -1207,11 +1207,685 @@
       }
     },
     {
+      "id": "TV-PEN-01",
+      "capability": "PENALTY",
+      "source": "FR-LSV-011 calculation (decision G7); worked by hand, ticket smss-loan-math#08",
+      "description": "Daily penalty on overdue principal, 0.1 % per day, grace 3 days, cap TZS 500: zero within grace, 154.60 -> 155 a day after grace, the day that reaches the cap gets only the 35 left, then zero.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "overdue": {
+          "principal": "154600.00",
+          "interest": "30000.00",
+          "fees": "2000.00"
+        },
+        "graceDays": 3,
+        "basis": "OVERDUE_PRINCIPAL",
+        "rate": "0.001000",
+        "ratePeriod": "PER_DAY",
+        "cap": "500.00",
+        "chargedToDate": "0.00",
+        "days": [
+          {
+            "date": "2027-03-13",
+            "daysLate": 3
+          },
+          {
+            "date": "2027-03-14",
+            "daysLate": 4
+          },
+          {
+            "date": "2027-03-15",
+            "daysLate": 5
+          },
+          {
+            "date": "2027-03-16",
+            "daysLate": 6
+          },
+          {
+            "date": "2027-03-17",
+            "daysLate": 7
+          },
+          {
+            "date": "2027-03-18",
+            "daysLate": 8
+          }
+        ]
+      },
+      "expected": {
+        "days": [
+          {
+            "date": "2027-03-13",
+            "penalty": "0.00",
+            "chargedAfter": "0.00",
+            "withinGrace": true,
+            "capped": false
+          },
+          {
+            "date": "2027-03-14",
+            "penalty": "155.00",
+            "chargedAfter": "155.00",
+            "withinGrace": false,
+            "capped": false
+          },
+          {
+            "date": "2027-03-15",
+            "penalty": "155.00",
+            "chargedAfter": "310.00",
+            "withinGrace": false,
+            "capped": false
+          },
+          {
+            "date": "2027-03-16",
+            "penalty": "155.00",
+            "chargedAfter": "465.00",
+            "withinGrace": false,
+            "capped": false
+          },
+          {
+            "date": "2027-03-17",
+            "penalty": "35.00",
+            "chargedAfter": "500.00",
+            "withinGrace": false,
+            "capped": true
+          },
+          {
+            "date": "2027-03-18",
+            "penalty": "0.00",
+            "chargedAfter": "500.00",
+            "withinGrace": false,
+            "capped": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-PEN-02",
+      "capability": "PENALTY",
+      "source": "FR-LSV-011 calculation (decision G7); worked by hand, ticket smss-loan-math#08",
+      "description": "Annual penalty rate 36 % on overdue principal and interest, actual/365: 184,600 x 0.36 / 365 = 182.07 -> 182; fees are not in the basis.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "overdue": {
+          "principal": "154600.00",
+          "interest": "30000.00",
+          "fees": "1000.00"
+        },
+        "graceDays": 0,
+        "basis": "OVERDUE_PRINCIPAL_AND_INTEREST",
+        "rate": "0.360000",
+        "ratePeriod": "PER_ANNUM_ACTUAL_365",
+        "cap": "100000.00",
+        "chargedToDate": "0.00",
+        "days": [
+          {
+            "date": "2027-03-20",
+            "daysLate": 10
+          }
+        ]
+      },
+      "expected": {
+        "days": [
+          {
+            "date": "2027-03-20",
+            "penalty": "182.00",
+            "chargedAfter": "182.00",
+            "withinGrace": false,
+            "capped": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-PEN-03",
+      "capability": "PENALTY",
+      "source": "FR-LSV-011 calculation (decision G7); worked by hand, ticket smss-loan-math#08",
+      "description": "Basis principal, interest and fees 150,500 x 0.1 % = 150.50 -> 151 (half-up); penalties already charged (1,000) are never in the basis.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "overdue": {
+          "principal": "150000.00",
+          "interest": "0.00",
+          "fees": "500.00"
+        },
+        "graceDays": 0,
+        "basis": "OVERDUE_PRINCIPAL_INTEREST_AND_FEES",
+        "rate": "0.001000",
+        "ratePeriod": "PER_DAY",
+        "cap": "5000.00",
+        "chargedToDate": "1000.00",
+        "days": [
+          {
+            "date": "2027-03-20",
+            "daysLate": 1
+          }
+        ]
+      },
+      "expected": {
+        "days": [
+          {
+            "date": "2027-03-20",
+            "penalty": "151.00",
+            "chargedAfter": "1151.00",
+            "withinGrace": false,
+            "capped": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "TV-ALLOC-01",
+      "capability": "ALLOCATION",
+      "source": "BR-LSV-002 / FR-LSV-020, -022, -023 calculation (decision G7); TV-SCH-01 instalments 1-4, worked by hand, ticket smss-loan-math#08",
+      "description": "Partial payment 100,000 on 2027-03-20 in the FR-LSV-020 order: overdue interest of 1 and 2, overdue fee of 2, overdue penalty of 1, then 43,138 of overdue principal of 1; nothing reaches current or future.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "valueDate": "2027-03-20",
+        "currentDueThrough": "2027-04-10",
+        "payment": "100000.00",
+        "order": [
+          "OVERDUE_INTEREST",
+          "OVERDUE_FEES",
+          "OVERDUE_PENALTIES",
+          "OVERDUE_PRINCIPAL",
+          "CURRENT_INTEREST",
+          "CURRENT_FEES",
+          "CURRENT_PENALTIES",
+          "CURRENT_PRINCIPAL",
+          "FUTURE_PRINCIPAL"
+        ],
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-10",
+            "outstanding": {
+              "interest": "30000.00",
+              "fees": "0.00",
+              "penalties": "500.00",
+              "principal": "154600.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-10",
+            "outstanding": {
+              "interest": "25362.00",
+              "fees": "1000.00",
+              "penalties": "0.00",
+              "principal": "159238.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-10",
+            "outstanding": {
+              "interest": "20585.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "164015.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-10",
+            "outstanding": {
+              "interest": "15664.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "168936.00"
+            },
+            "paidBefore": "0.00"
+          }
+        ]
+      },
+      "expected": {
+        "lines": [
+          {
+            "step": "OVERDUE_INTEREST",
+            "instalment": 1,
+            "amount": "30000.00"
+          },
+          {
+            "step": "OVERDUE_INTEREST",
+            "instalment": 2,
+            "amount": "25362.00"
+          },
+          {
+            "step": "OVERDUE_FEES",
+            "instalment": 2,
+            "amount": "1000.00"
+          },
+          {
+            "step": "OVERDUE_PENALTIES",
+            "instalment": 1,
+            "amount": "500.00"
+          },
+          {
+            "step": "OVERDUE_PRINCIPAL",
+            "instalment": 1,
+            "amount": "43138.00"
+          }
+        ],
+        "instalments": [
+          {
+            "number": 1,
+            "status": "OVERDUE",
+            "paid": {
+              "interest": "30000.00",
+              "fees": "0.00",
+              "penalties": "500.00",
+              "principal": "43138.00"
+            },
+            "remaining": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "111462.00"
+            }
+          },
+          {
+            "number": 2,
+            "status": "OVERDUE",
+            "paid": {
+              "interest": "25362.00",
+              "fees": "1000.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            },
+            "remaining": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "159238.00"
+            }
+          },
+          {
+            "number": 3,
+            "status": "DUE",
+            "paid": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            },
+            "remaining": {
+              "interest": "20585.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "164015.00"
+            }
+          },
+          {
+            "number": 4,
+            "status": "DUE",
+            "paid": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            },
+            "remaining": {
+              "interest": "15664.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "168936.00"
+            }
+          }
+        ],
+        "allocated": "100000.00",
+        "overpayment": "0.00"
+      }
+    },
+    {
+      "id": "TV-ALLOC-02",
+      "capability": "ALLOCATION",
+      "source": "BR-LSV-002 / FR-LSV-020, -022, -023 calculation (decision G7); TV-SCH-01 instalments 1-4, worked by hand, ticket smss-loan-math#08",
+      "description": "Payment 750,000 above everything collectable (185,100 + 185,600 + 184,600 + future principal 168,936 = 724,236): 25,764 is returned as overpayment; future interest 15,664 is never collected.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "valueDate": "2027-03-20",
+        "currentDueThrough": "2027-04-10",
+        "payment": "750000.00",
+        "order": [
+          "OVERDUE_INTEREST",
+          "OVERDUE_FEES",
+          "OVERDUE_PENALTIES",
+          "OVERDUE_PRINCIPAL",
+          "CURRENT_INTEREST",
+          "CURRENT_FEES",
+          "CURRENT_PENALTIES",
+          "CURRENT_PRINCIPAL",
+          "FUTURE_PRINCIPAL"
+        ],
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-10",
+            "outstanding": {
+              "interest": "30000.00",
+              "fees": "0.00",
+              "penalties": "500.00",
+              "principal": "154600.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-10",
+            "outstanding": {
+              "interest": "25362.00",
+              "fees": "1000.00",
+              "penalties": "0.00",
+              "principal": "159238.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-10",
+            "outstanding": {
+              "interest": "20585.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "164015.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-10",
+            "outstanding": {
+              "interest": "15664.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "168936.00"
+            },
+            "paidBefore": "0.00"
+          }
+        ]
+      },
+      "expected": {
+        "lines": [
+          {
+            "step": "OVERDUE_INTEREST",
+            "instalment": 1,
+            "amount": "30000.00"
+          },
+          {
+            "step": "OVERDUE_INTEREST",
+            "instalment": 2,
+            "amount": "25362.00"
+          },
+          {
+            "step": "OVERDUE_FEES",
+            "instalment": 2,
+            "amount": "1000.00"
+          },
+          {
+            "step": "OVERDUE_PENALTIES",
+            "instalment": 1,
+            "amount": "500.00"
+          },
+          {
+            "step": "OVERDUE_PRINCIPAL",
+            "instalment": 1,
+            "amount": "154600.00"
+          },
+          {
+            "step": "OVERDUE_PRINCIPAL",
+            "instalment": 2,
+            "amount": "159238.00"
+          },
+          {
+            "step": "CURRENT_INTEREST",
+            "instalment": 3,
+            "amount": "20585.00"
+          },
+          {
+            "step": "CURRENT_PRINCIPAL",
+            "instalment": 3,
+            "amount": "164015.00"
+          },
+          {
+            "step": "FUTURE_PRINCIPAL",
+            "instalment": 4,
+            "amount": "168936.00"
+          }
+        ],
+        "instalments": [
+          {
+            "number": 1,
+            "status": "PAID",
+            "paid": {
+              "interest": "30000.00",
+              "fees": "0.00",
+              "penalties": "500.00",
+              "principal": "154600.00"
+            },
+            "remaining": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            }
+          },
+          {
+            "number": 2,
+            "status": "PAID",
+            "paid": {
+              "interest": "25362.00",
+              "fees": "1000.00",
+              "penalties": "0.00",
+              "principal": "159238.00"
+            },
+            "remaining": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            }
+          },
+          {
+            "number": 3,
+            "status": "PAID",
+            "paid": {
+              "interest": "20585.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "164015.00"
+            },
+            "remaining": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            }
+          },
+          {
+            "number": 4,
+            "status": "PARTIALLY_PAID",
+            "paid": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "168936.00"
+            },
+            "remaining": {
+              "interest": "15664.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            }
+          }
+        ],
+        "allocated": "724236.00",
+        "overpayment": "25764.00"
+      }
+    },
+    {
+      "id": "TV-ALLOC-03",
+      "capability": "ALLOCATION",
+      "source": "BR-LSV-002 / FR-LSV-020, -022, -023 calculation (decision G7); TV-SCH-01 instalments 1-4, worked by hand, ticket smss-loan-math#08",
+      "description": "Caller order with penalties before fees and principal before interest (overdue only): 200,000 pays penalty 500, fee 1,000, principal 154,600 of 1 and 43,900 of 2; no step outside the order is filled.",
+      "sinceVersion": "0.8.0",
+      "inputs": {
+        "valueDate": "2027-03-20",
+        "currentDueThrough": "2027-04-10",
+        "payment": "200000.00",
+        "order": [
+          "OVERDUE_PENALTIES",
+          "OVERDUE_FEES",
+          "OVERDUE_PRINCIPAL",
+          "OVERDUE_INTEREST"
+        ],
+        "instalments": [
+          {
+            "number": 1,
+            "dueDate": "2027-02-10",
+            "outstanding": {
+              "interest": "30000.00",
+              "fees": "0.00",
+              "penalties": "500.00",
+              "principal": "154600.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 2,
+            "dueDate": "2027-03-10",
+            "outstanding": {
+              "interest": "25362.00",
+              "fees": "1000.00",
+              "penalties": "0.00",
+              "principal": "159238.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 3,
+            "dueDate": "2027-04-10",
+            "outstanding": {
+              "interest": "20585.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "164015.00"
+            },
+            "paidBefore": "0.00"
+          },
+          {
+            "number": 4,
+            "dueDate": "2027-05-10",
+            "outstanding": {
+              "interest": "15664.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "168936.00"
+            },
+            "paidBefore": "0.00"
+          }
+        ]
+      },
+      "expected": {
+        "lines": [
+          {
+            "step": "OVERDUE_PENALTIES",
+            "instalment": 1,
+            "amount": "500.00"
+          },
+          {
+            "step": "OVERDUE_FEES",
+            "instalment": 2,
+            "amount": "1000.00"
+          },
+          {
+            "step": "OVERDUE_PRINCIPAL",
+            "instalment": 1,
+            "amount": "154600.00"
+          },
+          {
+            "step": "OVERDUE_PRINCIPAL",
+            "instalment": 2,
+            "amount": "43900.00"
+          }
+        ],
+        "instalments": [
+          {
+            "number": 1,
+            "status": "OVERDUE",
+            "paid": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "500.00",
+              "principal": "154600.00"
+            },
+            "remaining": {
+              "interest": "30000.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            }
+          },
+          {
+            "number": 2,
+            "status": "OVERDUE",
+            "paid": {
+              "interest": "0.00",
+              "fees": "1000.00",
+              "penalties": "0.00",
+              "principal": "43900.00"
+            },
+            "remaining": {
+              "interest": "25362.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "115338.00"
+            }
+          },
+          {
+            "number": 3,
+            "status": "DUE",
+            "paid": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            },
+            "remaining": {
+              "interest": "20585.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "164015.00"
+            }
+          },
+          {
+            "number": 4,
+            "status": "DUE",
+            "paid": {
+              "interest": "0.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "0.00"
+            },
+            "remaining": {
+              "interest": "15664.00",
+              "fees": "0.00",
+              "penalties": "0.00",
+              "principal": "168936.00"
+            }
+          }
+        ],
+        "allocated": "200000.00",
+        "overpayment": "0.00"
+      }
+    },
+    {
       "id": "TV-LIQ-01",
       "capability": "LIQUIDITY",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up)",
       "description": "Cash 5,250,000 + bank balances 18,400,000 + eligible T-bills and bonds 9,350,000 = 33,000,000; the segregated collateral account 12,000,000 is not counted; 33,000,000 ÷ 142,800,000 = 0.2310924... → 0.231092.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "cash": "5250000.00",
         "bankBalances": "18400000.00",
@@ -1230,7 +1904,7 @@
       "capability": "LIQUIDITY",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up)",
       "description": "Half-up rounding of the ratio: 2,000,000 ÷ 3,000,000 = 0.6666666... → 0.666667.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "cash": "2000000.00",
         "bankBalances": "0.00",
@@ -1249,7 +1923,7 @@
       "capability": "LIQUIDITY",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up)",
       "description": "Total assets of zero: the ratio is 0.000000, not a division error.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "cash": "0.00",
         "bankBalances": "0.00",
@@ -1268,7 +1942,7 @@
       "capability": "CORE_CAPITAL",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
       "description": "Paid-up share capital 15,000,000 + capital grants 3,000,000 + reserves 2,500,000 + retained earnings 1,200,000 = 21,700,000 against the TZS 20,000,000 minimum: surplus 1,700,000.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "paidUpShareCapital": "15000000.00",
         "capitalGrants": "3000000.00",
@@ -1288,7 +1962,7 @@
       "capability": "CORE_CAPITAL",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
       "description": "Current-year loss: retained earnings −750,000.50 give core capital 19,749,999.50, a shortfall of 250,000.50 against 20,000,000.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "paidUpShareCapital": "15000000.00",
         "capitalGrants": "3000000.00",
@@ -1308,7 +1982,7 @@
       "capability": "CORE_CAPITAL",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
       "description": "Higher minimum set by BoT for the MFI (50,000,000): core capital 21,700,000 falls short by 28,300,000.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "paidUpShareCapital": "15000000.00",
         "capitalGrants": "3000000.00",
@@ -1328,7 +2002,7 @@
       "capability": "CORE_CAPITAL",
       "source": "SRS §15.8; ticket smss-loan-math#10; computed independently (decimal, half-up); minimum per BR-FIN-002",
       "description": "Core capital exactly at the minimum meets it: surplus 0.",
-      "sinceVersion": "0.8.0",
+      "sinceVersion": "0.9.0",
       "inputs": {
         "paidUpShareCapital": "20000000.00",
         "capitalGrants": "0.00",
