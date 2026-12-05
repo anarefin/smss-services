@@ -6,7 +6,7 @@
 
 **Blocked by:** #04 Observability stack, health scraping and per-service / per-MFI dashboards
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Alert rules exist for service down, readiness failing, 5xx rate, outbox/relay backlog and replication-slot WAL retention (the threshold is a configurable parameter fed from the cdc-relay contract, default 10 GB).
   Note: the threshold is `SMSS_ALERT_WAL_RETENTION_BYTES` in deploy/alerting/params.env (10 GB). cdc-relay has no published contract yet, so CHANGE-REQUESTS row 10 asks it to publish the parameter and a delivery-backlog metric.
