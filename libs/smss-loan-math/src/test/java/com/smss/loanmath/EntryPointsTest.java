@@ -81,7 +81,7 @@ class EntryPointsTest {
                 new Call("15.4", "smss-loan-math#04", () -> DaysPastDue.compute(new DpdRequest(D,
                         List.of(new InstalmentDue(1, D.minusDays(10), Amount.of(184600))), TAU))),
                 new Call("15.5", "smss-loan-math#05", () -> PortfolioQuality.classify(new ClassificationRequest("L-1", D, 10,
-                        RuleValue.of("loan.class_bands.general", "1", List.of(new ClassBand(LoanClass.CURRENT, 0, 5))), null))),
+                        RuleValue.of("loan.class_bands.general", "1", List.of(new ClassBand(LoanClass.CURRENT, 0, null))), null))),
                 new Call("15.5", "smss-loan-math#05", () -> PortfolioQuality.provision(new ProvisionRequest(
                         List.of(new LoanExposure("L-1", p, LoanClass.CURRENT)),
                         RuleValue.of("loan.provision_rates", "1", Map.of(LoanClass.CURRENT, new BigDecimal("0.01")))))),
@@ -104,7 +104,7 @@ class EntryPointsTest {
     }
 
     /** Tickets whose capability has shipped; their entry points return results (tested in their own classes). */
-    private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03");
+    private static final Set<String> IMPLEMENTED = Set.of("smss-loan-math#02", "smss-loan-math#03", "smss-loan-math#04", "smss-loan-math#05");
 
     @Test
     void LM02_implementedEntryPointsReturnAResult() throws Throwable {

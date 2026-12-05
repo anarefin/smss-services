@@ -13,7 +13,7 @@ import java.math.BigDecimal;
  * @param rate provision rate applied
  * @param required outstanding principal × rate, whole shillings
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record LoanProvision(
         String loanId,
         LoanClass loanClass,

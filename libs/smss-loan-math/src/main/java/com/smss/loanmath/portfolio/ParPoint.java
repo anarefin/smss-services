@@ -12,7 +12,7 @@ import java.math.BigDecimal;
  * @param atRiskPrincipal outstanding principal of loans with DPD > x
  * @param ratio atRiskPrincipal ÷ total outstanding principal (defined result when the total is zero)
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record ParPoint(
         int threshold,
         Amount atRiskPrincipal,

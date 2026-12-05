@@ -13,7 +13,7 @@ import java.util.List;
  * @param total sum over loans
  * @param parametersUsed the rule values the result was calculated with, for the caller to record rule key and version
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record ProvisionResult(
         List<LoanProvision> loans,
         Amount total,

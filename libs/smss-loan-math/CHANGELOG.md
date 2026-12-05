@@ -18,6 +18,66 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.5.0] - 2026-12-05
+
+### Added (smss-loan-math#05, §15.5)
+- `PortfolioQuality.classify`: class from DPD using the caller's bands (`RuleValue<List<ClassBand>>`,
+  BR-LSV-006 general / BR-LSV-008 housing, from the rule engine). The bands must cover every DPD
+  from 0 exactly once and end in one open band; a gap, an overlap (for example the reg. 45(3)–(4)
+  day-180 overlap, LC-01) or a missing open band is rejected with `LOAN_MATH_INVALID_PARAMETER`.
+  Housing DPD 0–90 is open item OI-03: the library assumes no class, so housing bands without a
+  caller-supplied 0–90 treatment are rejected whatever the loan's DPD.
+- Restructured loans (FR-LSV-042): with `restructuredHeldClass` set, the class does not improve
+  below the held class (`heldForRestructure` true); a worse DPD class still applies. The caller ends
+  the hold (3 on-time instalments [Default], OI-08) by passing null.
+- Month-end freeze stays with loan-servicing (FR-LSV-032): the library classifies for the as-of date
+  it is given.
+- `PortfolioQuality.provision`: per loan, outstanding principal × class rate (`RuleValue<Map<LoanClass,
+  BigDecimal>>`, BR-LSV-007), half-up to whole shillings; MFI total = sum of the per-loan amounts.
+  Every class provisioned needs a rate from 0 to 1 with at most 6 decimals.
+- `PortfolioQuality.portfolioAtRisk`: PAR(x) = outstanding principal of loans with DPD > x ÷ total
+  outstanding principal for each requested x (1, 30, 60, 90), a fraction half-up to 6 decimals; a zero
+  total gives 0 for every ratio.
+- Not provided: write-off ratio, portfolio yield, operating expense ratio and repayment rate (§15.5
+  points to the report catalogue, which gives no formula); they arrive when the definitions do.
+- The portfolio types are now STABLE (shapes unchanged). Golden vectors TV-CLS-01..04, TV-PRV-01..02
+  and TV-PAR-01..02; the bundle schema gains typed CLASSIFICATION / PROVISIONING / PAR shapes and an
+  `expected.errorCode` form for CLASSIFICATION.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.5.0"`. loan-servicing: take the bands per loan type from the rule engine
+  (housing must include the OI-03 0–90 treatment), classify at month-end for the frozen class and
+  store `parametersUsed()` with `LoanMathInfo.version()`. finance: pass the frozen classes and the
+  BR-LSV-007 rates. compliance-reporting: pass thresholds 1, 30, 60, 90.
+- Map `LOAN_MATH_INVALID_PARAMETER` (bands or rates missing or invalid, thresholds empty or negative)
+  and `LOAN_MATH_INVALID_TERMS` (missing as-of date, negative DPD, missing class, missing or negative
+  principal) to your own problem+json codes.
+
+## [0.4.0] - 2026-12-05
+
+### Added (smss-loan-math#04, §15.4)
+- `DaysPastDue.compute` is implemented: DPD = max(0, as-of date − due date of the oldest instalment
+  with unpaid amount > τ). "Oldest" is the earliest due date (ties: lowest instalment number); the
+  instalment list may be in any order. An instalment with unpaid residue ≤ τ is ignored and the next
+  oldest unpaid instalment drives DPD. `oldestUnpaidInstalment` is null when DPD is 0.
+- End-of-day semantics: the caller passes each instalment's unpaid amount after all same-day
+  receipts. Group-loan rule BR-LSV-004 is not applied inside the library; loan-servicing applies it
+  on top.
+- τ (unpaid tolerance) is a required `RuleValue<Amount>` ([Default] TZS 0); a value below 0 or above
+  TZS 1,000 (§15.4) is rejected with `LOAN_MATH_INVALID_PARAMETER`. `parametersUsed()` echoes τ.
+- The DPD types (`DaysPastDue`, `DpdRequest`, `DpdResult`, `InstalmentDue`) are now STABLE; their
+  shapes did not change.
+- Golden vectors TV-DPD-01 to TV-DPD-05 on TV-SCH-01 due dates (τ = 0 with several overdue
+  instalments, τ = 1,000 vs τ = 0 with a rounding residue, as-of before the due date, all within τ);
+  the bundle schema gains typed DPD inputs/expected shapes.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.4.0"` for DPD. Call after the day's receipts are applied, take τ from the
+  rule engine (`POST /evaluate`) and store `parametersUsed()` and `LoanMathInfo.version()` with the
+  result. Group loans: apply BR-LSV-004 to the per-loan results yourself.
+- Map `LOAN_MATH_INVALID_PARAMETER` (τ missing or outside 0..1,000) and `LOAN_MATH_INVALID_TERMS`
+  (missing as-of/due date/unpaid, negative unpaid) to your own problem+json codes.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added (smss-loan-math#03, §15.2)

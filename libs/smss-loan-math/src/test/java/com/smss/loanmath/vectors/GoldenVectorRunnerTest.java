@@ -6,12 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.smss.loanmath.Api;
+import com.smss.loanmath.LoanMathInputException;
 import com.smss.loanmath.NotYetImplementedException;
 import com.smss.loanmath.Stability;
 import com.smss.loanmath.accrual.AccrualRequest;
 import com.smss.loanmath.accrual.AccrualResult;
 import com.smss.loanmath.accrual.AccrualStop;
 import com.smss.loanmath.accrual.DailyAccrual;
+import com.smss.loanmath.dpd.DaysPastDue;
+import com.smss.loanmath.dpd.DpdRequest;
+import com.smss.loanmath.dpd.DpdResult;
+import com.smss.loanmath.dpd.InstalmentDue;
 import com.smss.loanmath.ear.CashFlow;
 import com.smss.loanmath.ear.EarRequest;
 import com.smss.loanmath.ear.EarResult;
@@ -19,6 +24,19 @@ import com.smss.loanmath.ear.EffectiveAnnualRate;
 import com.smss.loanmath.money.Amount;
 import com.smss.loanmath.money.AnnualRate;
 import com.smss.loanmath.param.RuleValue;
+import com.smss.loanmath.portfolio.ClassBand;
+import com.smss.loanmath.portfolio.ClassificationRequest;
+import com.smss.loanmath.portfolio.ClassificationResult;
+import com.smss.loanmath.portfolio.LoanAtRisk;
+import com.smss.loanmath.portfolio.LoanClass;
+import com.smss.loanmath.portfolio.LoanExposure;
+import com.smss.loanmath.portfolio.LoanProvision;
+import com.smss.loanmath.portfolio.ParPoint;
+import com.smss.loanmath.portfolio.ParRequest;
+import com.smss.loanmath.portfolio.ParResult;
+import com.smss.loanmath.portfolio.PortfolioQuality;
+import com.smss.loanmath.portfolio.ProvisionRequest;
+import com.smss.loanmath.portfolio.ProvisionResult;
 import com.smss.loanmath.schedule.PeriodBasis;
 import com.smss.loanmath.schedule.Schedule;
 import com.smss.loanmath.schedule.ScheduleGenerator;
@@ -29,6 +47,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -58,6 +77,10 @@ class GoldenVectorRunnerTest {
     private static final Map<String, Adapter> ADAPTERS = Map.of(
             "SCHEDULE", new Adapter(ScheduleGenerator.class, GoldenVectorRunnerTest::checkSchedule),
             "ACCRUAL", new Adapter(DailyAccrual.class, GoldenVectorRunnerTest::checkAccrual),
+            "DPD", new Adapter(DaysPastDue.class, GoldenVectorRunnerTest::checkDpd),
+            "CLASSIFICATION", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkClassification),
+            "PROVISIONING", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkProvisioning),
+            "PAR", new Adapter(PortfolioQuality.class, GoldenVectorRunnerTest::checkPar),
             "EAR", new Adapter(EffectiveAnnualRate.class, GoldenVectorRunnerTest::checkEar));
 
     @TestFactory
@@ -166,6 +189,101 @@ class GoldenVectorRunnerTest {
         expectMoney(id, out, "trueUp", r.trueUp());
         expectMoney(id, out, "postedAtDueDate", r.postedAfter());
         assertEquals(AccrualStop.valueOf(out.get("stoppedBecause").asString()), r.stoppedBecause(), id + " stoppedBecause");
+    }
+
+    // DPD (§15.4) -----------------------------------------------------------------------------------
+
+    private static void checkDpd(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        List<InstalmentDue> instalments = new ArrayList<>();
+        in.get("instalments").forEach(i -> instalments.add(new InstalmentDue(i.get("number").asInt(),
+                LocalDate.parse(i.get("dueDate").asString()), money(i, "unpaid"))));
+        RuleValue<Amount> tau = RuleValue.of("golden-vector.unpaid_tolerance", id, money(in, "unpaidTolerance"));
+        DpdResult r = DaysPastDue.compute(new DpdRequest(LocalDate.parse(in.get("asOf").asString()), instalments, tau));
+
+        JsonNode out = v.get("expected");
+        assertEquals(out.get("daysPastDue").asInt(), r.daysPastDue(), id + " daysPastDue");
+        JsonNode driver = out.get("oldestUnpaidInstalment");
+        assertEquals(driver.isNull() ? null : driver.asInt(), r.oldestUnpaidInstalment(), id + " oldestUnpaidInstalment");
+        assertEquals(List.of(tau), r.parametersUsed(), id + " parametersUsed echoes τ");
+    }
+
+    // CLASSIFICATION, PROVISIONING, PAR (§15.5) ----------------------------------------------------
+
+    private static void checkClassification(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        List<ClassBand> bandList = new ArrayList<>();
+        in.get("bands").forEach(b -> bandList.add(new ClassBand(LoanClass.valueOf(b.get("class").asString()),
+                b.get("fromDpd").asInt(), b.get("toDpd").isNull() ? null : b.get("toDpd").asInt())));
+        RuleValue<List<ClassBand>> bands = RuleValue.of("golden-vector.class_bands", id, bandList);
+        LocalDate asOf = LocalDate.parse(in.get("asOf").asString());
+        JsonNode out = v.get("expected");
+        int n = 0;
+        for (JsonNode loan : in.get("loans")) {
+            ClassificationRequest req = new ClassificationRequest(loan.get("loanId").asString(), asOf,
+                    loan.get("daysPastDue").asInt(), bands, loan.has("restructuredHeldClass")
+                            ? LoanClass.valueOf(loan.get("restructuredHeldClass").asString()) : null);
+            if (out.has("errorCode")) {
+                assertEquals(out.get("errorCode").asString(), assertThrows(LoanMathInputException.class,
+                        () -> PortfolioQuality.classify(req), id).code(), id + " errorCode");
+                continue;
+            }
+            ClassificationResult r = PortfolioQuality.classify(req);
+            JsonNode want = out.get("results").get(n++);
+            String at = id + " " + want.get("loanId").asString();
+            assertEquals(want.get("loanId").asString(), r.loanId(), at);
+            assertEquals(LoanClass.valueOf(want.get("loanClass").asString()), r.loanClass(), at + " loanClass");
+            assertEquals(want.get("heldForRestructure").asBoolean(), r.heldForRestructure(), at + " heldForRestructure");
+            assertEquals(List.of(bands), r.parametersUsed(), at + " parametersUsed echoes the bands");
+        }
+    }
+
+    private static void checkProvisioning(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        Map<LoanClass, BigDecimal> rateMap = new EnumMap<>(LoanClass.class);
+        in.get("rates").properties().forEach(e -> rateMap.put(LoanClass.valueOf(e.getKey()), new BigDecimal(e.getValue().asString())));
+        RuleValue<Map<LoanClass, BigDecimal>> rates = RuleValue.of("golden-vector.provision_rates", id, rateMap);
+        List<LoanExposure> loans = new ArrayList<>();
+        in.get("loans").forEach(l -> loans.add(new LoanExposure(l.get("loanId").asString(), money(l, "outstandingPrincipal"),
+                LoanClass.valueOf(l.get("loanClass").asString()))));
+        ProvisionResult r = PortfolioQuality.provision(new ProvisionRequest(loans, rates));
+
+        JsonNode out = v.get("expected");
+        assertEquals(out.get("loans").size(), r.loans().size(), id + " loans");
+        for (int i = 0; i < r.loans().size(); i++) {
+            LoanProvision p = r.loans().get(i);
+            JsonNode want = out.get("loans").get(i);
+            assertEquals(want.get("loanId").asString(), p.loanId(), id + " loanId");
+            expectMoney(id + " " + p.loanId(), want, "required", p.required());
+        }
+        expectMoney(id, out, "total", r.total());
+        assertEquals(List.of(rates), r.parametersUsed(), id + " parametersUsed echoes the rates");
+    }
+
+    private static void checkPar(JsonNode v) {
+        String id = v.get("id").asString();
+        JsonNode in = v.get("inputs");
+        List<LoanAtRisk> loans = new ArrayList<>();
+        in.get("loans").forEach(l -> loans.add(new LoanAtRisk(l.get("loanId").asString(), money(l, "outstandingPrincipal"),
+                l.get("daysPastDue").asInt())));
+        List<Integer> thresholds = new ArrayList<>();
+        in.get("thresholds").forEach(x -> thresholds.add(x.asInt()));
+        ParResult r = PortfolioQuality.portfolioAtRisk(new ParRequest(LocalDate.parse(in.get("asOf").asString()), loans, thresholds));
+
+        JsonNode out = v.get("expected");
+        expectMoney(id, out, "totalOutstandingPrincipal", r.totalOutstandingPrincipal());
+        assertEquals(out.get("points").size(), r.points().size(), id + " points");
+        for (int i = 0; i < r.points().size(); i++) {
+            ParPoint p = r.points().get(i);
+            JsonNode want = out.get("points").get(i);
+            String at = id + " PAR" + want.get("threshold").asInt();
+            assertEquals(want.get("threshold").asInt(), p.threshold(), at);
+            expectMoney(at, want, "atRiskPrincipal", p.atRiskPrincipal());
+            assertEquals(new BigDecimal(want.get("ratio").asString()), p.ratio(), at + " ratio");
+        }
     }
 
     // EAR (§15.6) -----------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ import com.smss.loanmath.money.Amount;
  * @param outstandingPrincipal outstanding principal
  * @param loanClass class from classification
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record LoanExposure(
         String loanId,
         Amount outstandingPrincipal,

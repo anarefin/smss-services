@@ -12,7 +12,7 @@ import java.util.List;
  * @param oldestUnpaidInstalment number of the instalment that drives DPD, or null when DPD is 0
  * @param parametersUsed the rule values the result was calculated with, for the caller to record rule key and version
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#04")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#04")
 public record DpdResult(
         int daysPastDue,
         Integer oldestUnpaidInstalment,

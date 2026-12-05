@@ -1,4 +1,4 @@
-# smss-loan-math public API (0.3.0)
+# smss-loan-math public API (0.5.0)
 
 smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
 the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
@@ -49,8 +49,8 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | 15.1 | Schedule generation (reducing balance) | `ScheduleGenerator.generate(ScheduleRequest) -> Schedule` | STABLE (0.2.0) | smss-loan-math#02 | customer-origination, loan-servicing, migration-service, DFA |
 | 15.2 | Daily accrual with due-date true-up | `DailyAccrual.accrue(AccrualRequest) -> AccrualResult` | STABLE (0.3.0) | smss-loan-math#03 | loan-servicing |
 | 15.3 | Back-dated payment recalculation | `BackDatedRecalculation.recalculate(RecalculationRequest) -> RecalculationResult` | UNIMPLEMENTED | smss-loan-math#09 | loan-servicing |
-| 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | UNIMPLEMENTED | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
-| 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | UNIMPLEMENTED | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
+| 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | STABLE (0.4.0) | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
+| 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | STABLE (0.5.0) | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
 | 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | UNIMPLEMENTED | smss-loan-math#07 | customer-origination |
 | 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | UNIMPLEMENTED | smss-loan-math#06 | loan-servicing, DFA |
 | 15.8 | Capital and liquidity | `CapitalAndLiquidity.liquidAssetsRatio / coreCapital` | UNIMPLEMENTED | smss-loan-math#10 | finance, compliance-reporting |
@@ -87,23 +87,23 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.recalculation.Adjustment` | record | UNIMPLEMENTED | smss-loan-math#09 | Value date, posting date and accounting period kept separate. |
 | `com.smss.loanmath.recalculation.AdjustmentComponent` | enum | UNIMPLEMENTED | smss-loan-math#09 | |
 | `com.smss.loanmath.recalculation.DayDpd` | record | UNIMPLEMENTED | smss-loan-math#09 | |
-| `com.smss.loanmath.dpd.DaysPastDue` | entry point | UNIMPLEMENTED | smss-loan-math#04 | 15.4. End-of-day semantics; BR-LSV-004 (group loans) applied by loan-servicing on top. |
-| `com.smss.loanmath.dpd.DpdRequest` | record | UNIMPLEMENTED | smss-loan-math#04 | As-of date, instalments, τ (RuleValue). |
-| `com.smss.loanmath.dpd.InstalmentDue` | record | UNIMPLEMENTED | smss-loan-math#04 | |
-| `com.smss.loanmath.dpd.DpdResult` | record | UNIMPLEMENTED | smss-loan-math#04 | |
-| `com.smss.loanmath.portfolio.PortfolioQuality` | entry point | UNIMPLEMENTED | smss-loan-math#05 | 15.5. Month-end freeze is loan-servicing's. |
-| `com.smss.loanmath.portfolio.LoanClass` | enum | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ClassBand` | record | UNIMPLEMENTED | smss-loan-math#05 | Bands come from the rule engine. |
-| `com.smss.loanmath.portfolio.ClassificationRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ClassificationResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.LoanExposure` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ProvisionRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | Provision rates per class (RuleValue). |
-| `com.smss.loanmath.portfolio.LoanProvision` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ProvisionResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.LoanAtRisk` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ParRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ParPoint` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.portfolio.ParResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.dpd.DaysPastDue` | entry point | STABLE | smss-loan-math#04 | 15.4. DPD = max(0, as-of − due date of the oldest instalment with unpaid > τ). End-of-day semantics: unpaid amounts already reflect all same-day receipts. BR-LSV-004 (group loans) is not applied here; loan-servicing applies it on top. |
+| `com.smss.loanmath.dpd.DpdRequest` | record | STABLE | smss-loan-math#04 | As-of date, instalments, τ (RuleValue, [Default] TZS 0, at most TZS 1,000, else `LOAN_MATH_INVALID_PARAMETER`). |
+| `com.smss.loanmath.dpd.InstalmentDue` | record | STABLE | smss-loan-math#04 | |
+| `com.smss.loanmath.dpd.DpdResult` | record | STABLE | smss-loan-math#04 | |
+| `com.smss.loanmath.portfolio.PortfolioQuality` | entry point | STABLE | smss-loan-math#05 | 15.5. Class from caller DPD bands; provision = outstanding principal × class rate, half-up to shillings, total = sum; PAR(x) = principal with DPD > x ÷ total principal, 6-decimal fraction, 0 when the total is zero. Month-end freeze is loan-servicing's (FR-LSV-032). Write-off ratio, portfolio yield, operating expense ratio and repayment rate are not provided (no formula in the SPEC). |
+| `com.smss.loanmath.portfolio.LoanClass` | enum | STABLE | smss-loan-math#05 | Ordered from best to worst. |
+| `com.smss.loanmath.portfolio.ClassBand` | record | STABLE | smss-loan-math#05 | Bands come from the rule engine (BR-LSV-006 general, BR-LSV-008 housing); a band set must cover every DPD from 0 exactly once, ending in one open band, else `LOAN_MATH_INVALID_PARAMETER`. Housing DPD 0–90 (OI-03) is never assumed. |
+| `com.smss.loanmath.portfolio.ClassificationRequest` | record | STABLE | smss-loan-math#05 | `restructuredHeldClass` (FR-LSV-042): the class does not improve below it; null when no hold applies. |
+| `com.smss.loanmath.portfolio.ClassificationResult` | record | STABLE | smss-loan-math#05 |  |
+| `com.smss.loanmath.portfolio.LoanExposure` | record | STABLE | smss-loan-math#05 |  |
+| `com.smss.loanmath.portfolio.ProvisionRequest` | record | STABLE | smss-loan-math#05 | Provision rates per class (RuleValue, BR-LSV-007), fractions 0..1 with at most 6 decimals; every class provisioned needs a rate. |
+| `com.smss.loanmath.portfolio.LoanProvision` | record | STABLE | smss-loan-math#05 |  |
+| `com.smss.loanmath.portfolio.ProvisionResult` | record | STABLE | smss-loan-math#05 |  |
+| `com.smss.loanmath.portfolio.LoanAtRisk` | record | STABLE | smss-loan-math#05 |  |
+| `com.smss.loanmath.portfolio.ParRequest` | record | STABLE | smss-loan-math#05 | Thresholds x, for example 1, 30, 60, 90. |
+| `com.smss.loanmath.portfolio.ParPoint` | record | STABLE | smss-loan-math#05 |  |
+| `com.smss.loanmath.portfolio.ParResult` | record | STABLE | smss-loan-math#05 | `parametersUsed()` is empty: PAR takes no rule value. |
 | `com.smss.loanmath.ear.EffectiveAnnualRate` | entry point | UNIMPLEMENTED | smss-loan-math#07 | 15.6. Method selectable via RuleValue (OI-16). |
 | `com.smss.loanmath.ear.EarRequest` | record | UNIMPLEMENTED | smss-loan-math#07 | |
 | `com.smss.loanmath.ear.CashFlow` | record | UNIMPLEMENTED | smss-loan-math#07 | |
@@ -121,9 +121,9 @@ The bundle's `library.version` always equals the artifact version. Its source of
 
 - Format: `golden-vectors.schema.json` (JSON Schema 2020-12). Each vector has `id` (`TV-<AREA>-NN`,
   never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
-  SCHEDULE, ACCRUAL (0.3.0) and EAR vectors have typed input/expected shapes; other capabilities get theirs
+  SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0), CLASSIFICATION / PROVISIONING / PAR (0.5.0) and EAR vectors have typed input/expected shapes; other capabilities get theirs
   additively with the tickets that add vectors. Readers ignore unknown properties.
-- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`.
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ). 0.5.0 adds TV-CLS-01 (general band edges 5/6, 30/31, 60/61, 90/91), TV-CLS-02 (housing edges 90/91, 180/181, 360/361 with a caller-supplied 0–90 treatment), TV-CLS-03 (housing bands without the 0–90 treatment: `expected.errorCode`), TV-CLS-04 (restructured held class), TV-PRV-01 / TV-PRV-02 (BR-LSV-007 rates, half-shilling rounding) and TV-PAR-01 / TV-PAR-02 (PAR 1/30/60/90 edges, zero total). A CLASSIFICATION vector runs one `classify` call per loan with the shared bands; an `expected.errorCode` means every call must fail with that `LoanMathInputException` code.
 - `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
   `NotYetImplementedException`; an implemented one must match every stated output to the shilling
   (percent values after half-up rounding to the stated decimals). A vector without an adapter

@@ -43,6 +43,34 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   `client`, `now`, `sleep`, `environment`. The test-fixtures variant now brings
   `io.temporal:temporal-sdk` and `io.temporal:temporal-testing` 1.41.1.
 
+### Added (smss-chassis#14, FR-SHR-091: role-based masking of personal data)
+- `Masker` is implemented (was UNIMPLEMENTED, now INCUBATING): `Masker.of(MaskingPolicy)`.
+  `apply(kind, value, viewer)` returns the value in full, masked (the policy's visible suffix kept,
+  every other letter/digit `*`, separators kept; a value no longer than the suffix is redacted whole)
+  or `Masker.REDACTED` (`****`). New `maskAudit(entry, fields)` masks the named `before`/`after`
+  values of an `AuditEntry` and `loggable(kind, value)` gives a log argument printing the masked form,
+  both as `Viewer.NOBODY` (no roles, no portfolio) sees it. `unimplemented()` is kept.
+- `MaskingPolicy`: who sees what is configuration, not code. `load()` reads the chassis defaults
+  (`com/smss/chassis/dataprotection/masking-policy.properties`: `default=MASKED`,
+  `never-roles=sector-analyst`, `role.field-officer.PHONE=OWN_PORTFOLIO`, `visible-suffix.PHONE=3`,
+  `visible-suffix.NIDA_NUMBER=4`) and then the service's optional classpath
+  `smss/masking-policy.properties`, whose keys replace the defaults; also `defaults()`, `of(map)`,
+  `with(map)`. Keys `default`, `never-roles`, `role.<role>.<KIND>` / `role.<role>.*`,
+  `visible-suffix.<KIND>` (0..4); unknown keys/values throw `IllegalArgumentException`. A caller gets
+  the most permissive access among its roles, except that holding a never-role redacts every kind.
+- `MaskingAccess` (REDACTED, MASKED, OWN_PORTFOLIO, FULL), `@PersonalData(kind)` for response fields,
+  `PortfolioScoped` (`portfolioOfficerId()`), `PortfolioMembership` (`byOfficer()`, `none()`, or the
+  service's own).
+- `PersonalDataModule(masker, portfolio[, callerSupplier])`: Jackson 3 module masking every
+  `@PersonalData` property for `CallerIdentities.current()` (no caller: `Viewer.NOBODY`); register it as
+  a bean. `PersonalDataModule.forRecords(masker)` masks as `Viewer.NOBODY`, for audit values and logs.
+- `Viewer.of(caller, ownPortfolio)`, `Viewer.NOBODY`, `Viewer.NO_USER`.
+- Upgrade note: role names are the Keycloak realm roles (`field-officer`, `sector-analyst`, ...). Roles
+  without a rule now see personal data masked; a service whose callers need more (for example a
+  branch manager, or another service reading a phone to send an SMS) grants it in its
+  `smss/masking-policy.properties`. smss-chassis#09 (`AuditWriter`) should call `maskAudit` before
+  writing.
+
 ### Added (smss-chassis#13, FR-SHR-090: field-level encryption with keyed-hash search)
 - `FieldProtector` is implemented (was UNIMPLEMENTED, now INCUBATING): `FieldProtector.vault(vaultAddress,
   token)` (or a token `Supplier`). Keys come from Vault transit only (platform-compose#02): the key
