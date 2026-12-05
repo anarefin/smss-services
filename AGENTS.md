@@ -7,7 +7,7 @@ Read `CLAUDE.md` in this directory first. All its rules apply to you; this file 
 - When running `/implement-spec` or asked to implement a service, follow `docs/agents/implement-spec.md`.
 - Edit only that service's directory (the table in `CLAUDE.md` lists every service, including libraries and apps).
 - Never edit another service's code or contract. If you need something from it, add a row to `contracts/CHANGE-REQUESTS.md` and continue against the current contract.
-- Before committing, run `scripts/check-scope.sh`; it must pass.
+- Before finishing a service branch, run `scripts/check-scope.sh`; it must pass.
 
 ## Contract changes (`CONTRACT-CHANGES.md`, see `developer-guide.md` §6)
 1. **Session start:** `git fetch origin && git rebase origin/main`, then read `CONTRACT-CHANGES.md` and list every CC whose line for your service is `PENDING` or `IN-PROGRESS`. Adopt those before new work.

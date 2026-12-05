@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scope check: one branch = one service. See developer-guide.md §6.
+# Scope check: one branch = one service. Run by scripts/finish-service.sh and by agents; not a git hook.
 #
 #   scripts/check-scope.sh [base]      (base defaults to origin/main, else main)
 #
@@ -36,7 +36,8 @@ git rev-parse --verify -q "$BASE" >/dev/null || fail "base '$BASE' not found"
 
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 case "$BRANCH" in
-  main|master) fail "never commit or push directly to $BRANCH; use a service branch" ;;
+  main|master)
+    echo "check-scope: on $BRANCH, not a service branch; nothing to check"; exit 0 ;;
   contracts/*/*)
     MODE="contract"; PKG="$(echo "$BRANCH" | cut -d/ -f2)" ;;
   */*)

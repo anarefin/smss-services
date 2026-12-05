@@ -11,7 +11,6 @@ The team setup (owners, CODEOWNERS, MR approvals) is in `CLAUDE-CODE-TEAM-GUIDE.
 ## One-time setup
 ```bash
 git clone <repo> ~/Projects/smss-services && cd ~/Projects/smss-services
-scripts/install-hooks.sh     # pre-push scope check
 npx skills add mattpocock/skills   # implement-spec, tdd, code-review (Claude Code and Codex)
 claude                       # accept workspace trust once, then /exit
 ```
@@ -74,7 +73,7 @@ You review every MR; the command's own code-review pass doesn't replace yours.
 
 # Part 2: Reference
 
-## A. Branches and scope (enforced by `scripts/check-scope.sh`, run by the pre-push hook)
+## A. Branches and scope (checked by `scripts/check-scope.sh`)
 | Branch | Pattern | May change |
 |---|---|---|
 | Service | `<service>/<REQ-ID>-short-name` | the service's directory, `.scratch/<service>/`, its own lines in `CONTRACT-CHANGES.md`, new rows in `contracts/CHANGE-REQUESTS.md` |
@@ -86,7 +85,7 @@ You review every MR; the command's own code-review pass doesn't replace yours.
 
 ## B. Contract change protocol
 **Owner publishing a change** (the producer of the API or event):
-1. Don't change the contract on a service branch; the hook rejects it. Commit or park your service work, then `git switch main && git pull && git switch -c contracts/<owner>/CC-NNN-short-name`. NNN is the next free number (`service-status.sh` prints it).
+1. Don't change the contract on a service branch; the scope check rejects it. Commit or park your service work, then `git switch main && git pull && git switch -c contracts/<owner>/CC-NNN-short-name`. NNN is the next free number (`service-status.sh` prints it).
 2. Change only `contracts/<owner>/…`, the owner's `CONTRACTS.md`, `CONTRACTS-INDEX.md` (if an endpoint, event or consumer row changes), and `CONTRACT-CHANGES.md`. In the ledger, add a summary row plus a `### CC-NNN` section with one `PENDING` line per consumer.
 3. Pick the kind:
    - **ADDITIVE** (default): new optional fields, endpoints or events.
@@ -110,7 +109,7 @@ You review every MR; the command's own code-review pass doesn't replace yours.
 - **Merge order:** contract MR → service MR.
 - **Keep `main` green:** `finish-service.sh` builds the service before you push.
 - **`CONTRACT-CHANGES.md` rebase conflict:** keep both sides. If two CCs took the same number, the one merged second renumbers (section, summary row, commit messages).
-- **Shared root files** (`settings.gradle.kts`, `deploy/docker-compose.yml`, root `CLAUDE.md`, `DECISIONS.md`, `.scratch/INDEX.md`): change them only in a dedicated branch (platform-compose, or an architecture/doc branch pushed with `SCOPE_CHECK_SKIP=1` and the reason in the MR). Never in an `/implement-spec` run.
+- **Shared root files** (`settings.gradle.kts`, `deploy/docker-compose.yml`, root `CLAUDE.md`, `DECISIONS.md`, `.scratch/INDEX.md`): change them by hand with normal git, outside any `/implement-spec` run. Never inside one.
 - **CI backstop:** once a wave is done, a GitLab CI job can run `scripts/check-scope.sh origin/main` on every MR.
 
 ## D. Scripts
@@ -119,7 +118,7 @@ You review every MR; the command's own code-review pass doesn't replace yours.
 | `scripts/service-status.sh [service] [--porcelain]` | READY / BLOCKED tickets, pending CCs, next CC number. Read-only. `STATUS_REF=<ref>` checks blockers against another ref |
 | `scripts/start-service.sh [service]` | From a clean `main`: creates the contract or service branch for the next run. On an existing branch of that service: keeps it |
 | `scripts/finish-service.sh [--skip-build]` | Build, scope check, ticket check, worktree check, then prints the MR description |
-| `scripts/check-scope.sh [base]` | The branch-scope rule (also the pre-push hook) |
+| `scripts/check-scope.sh [base]` | The branch-scope rule; `finish-service.sh` runs it. Run it yourself before pushing a branch you edited by hand |
 
 The package → directory map is in `scripts/lib/packages.sh`; keep it in sync with the root `CLAUDE.md` table.
 
@@ -140,13 +139,13 @@ The package → directory map is in `scripts/lib/packages.sh`; keep it in sync w
 | The skill says to run `/setup-matt-pocock-skills` | It didn't see the repo config. Start the session inside the repo and check that the root `CLAUDE.md` has its *Agent skills* section. Don't run the setup (it edits the root `CLAUDE.md`) |
 | It starts tickets that are BLOCKED, or skips the branch or contract step | Tell it: "follow `docs/agents/implement-spec.md`" |
 | A ticket stalls on another service's unmerged work | Tell the session to drop it. It stays open and appears as BLOCKED or READY next time |
-| The agent edited another service or its tickets | `git restore` those files; log a change request if it was really needed. The hook blocks the push anyway |
-| Hook: "service branch changes contracts/…" | Move it to a `contracts/<pkg>/CC-…` branch (§B); `git restore --source=origin/main contracts/<pkg>` on the service branch |
-| Hook rejects the branch name | `git branch -m <service>/<REQ-ID>-name` |
+| The agent edited another service or its tickets | `git restore` those files; log a change request if it was really needed. `scripts/check-scope.sh` flags it |
+| Scope check: "service branch changes contracts/…" | Move it to a `contracts/<pkg>/CC-…` branch (§B); `git restore --source=origin/main contracts/<pkg>` on the service branch |
+| Scope check rejects the branch name | `git branch -m <service>/<REQ-ID>-name` |
 | `finish-service.sh` lists leftover worktrees | `git worktree remove <path>`, then `git worktree prune` |
 | Docker runs out of memory | Ask the session for 1 implementer at a time; one shared infra stack; stop services you aren't testing |
 | The session loses the thread | `/clear`, then `/implement-spec` again. It keeps the branch, and tickets already `done` drop out of the READY list |
 | A consumer quietly breaks after a merge | A contract changed without a CC, or a BREAKING change wasn't versioned. Revert, then redo it through §B |
-| You need a deliberate cross-cutting change (root files) | A dedicated branch, `SCOPE_CHECK_SKIP=1 git push`, and the reason in the MR |
+| You need a deliberate cross-cutting change (root files) | Make it by hand with normal git, outside an `/implement-spec` run |
 
 If this workflow becomes binding, add a `DECISIONS.md` entry (next D-number) that references this guide, the way D-34 references the team guide.

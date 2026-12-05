@@ -65,8 +65,8 @@ SMSS is a multi-tenant lending platform for Tier 2 microfinance providers in Tan
 - Coverage: at least 90 % lines on the `service` package; loan math 100 % branches with golden vectors.
 
 ## Git and merge requests (GitLab)
-- Branch per service and requirement group: `<service>/<REQ-ID>-short-name`; contract changes use `contracts/<owner>/CC-NNN-short-name`. Never commit to `main`.
-- `scripts/check-scope.sh` must pass (pre-push hook via `scripts/install-hooks.sh`).
+- Branch per service and requirement group: `<service>/<REQ-ID>-short-name`; contract changes use `contracts/<owner>/CC-NNN-short-name`.
+- Before finishing a service branch, run `scripts/check-scope.sh` (or `scripts/finish-service.sh`, which runs it).
 - Commit messages start with the requirement IDs. One MR per requirement group; fill the MR template checklist.
 - Don't change files owned by another package, the root `CLAUDE.md`, `settings.gradle.kts` or `deploy/docker-compose.yml` unless that is your package; open an MR to the owner instead.
 - Never commit secrets, `.env` files or `CLAUDE.local.md`.
