@@ -62,7 +62,9 @@
         "EAR",
         "PAYOFF",
         "LIQUIDITY",
-        "CORE_CAPITAL"
+        "CORE_CAPITAL",
+        "PENALTY",
+        "ALLOCATION"
       ]
     },
     "vector": {
@@ -114,6 +116,14 @@
         {
           "if": { "properties": { "capability": { "const": "PAYOFF" } } },
           "then": { "properties": { "inputs": { "$ref": "#/$defs/payoffInputs" }, "expected": { "$ref": "#/$defs/payoffExpected" } } }
+        },
+        {
+          "if": { "properties": { "capability": { "const": "PENALTY" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/penaltyInputs" }, "expected": { "$ref": "#/$defs/penaltyExpected" } } }
+        },
+        {
+          "if": { "properties": { "capability": { "const": "ALLOCATION" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/allocationInputs" }, "expected": { "$ref": "#/$defs/allocationExpected" } } }
         }
       ]
     },
@@ -431,6 +441,132 @@
         "fees": { "$ref": "#/$defs/money" },
         "penalties": { "$ref": "#/$defs/money" },
         "total": { "$ref": "#/$defs/money", "description": "Sum of the components, half-up to whole shillings." }
+      }
+    },
+    "penaltyInputs": {
+      "description": "Late penalty (FR-LSV-011 calculation, G7). Run com.smss.loanmath.penalty.LatePenalty once per entry of days, in order, with the same overdue amounts and parameters, carrying chargedAfter into the next day's chargedToDate (starting at chargedToDate). Grace, basis, rate and cap are rule-engine / product values.",
+      "type": "object",
+      "required": ["overdue", "graceDays", "basis", "rate", "ratePeriod", "cap", "chargedToDate", "days"],
+      "properties": {
+        "overdue": {
+          "type": "object",
+          "required": ["principal", "interest", "fees"],
+          "properties": {
+            "principal": { "$ref": "#/$defs/money" },
+            "interest": { "$ref": "#/$defs/money" },
+            "fees": { "$ref": "#/$defs/money", "description": "Fees only; penalties are never part of a basis." }
+          }
+        },
+        "graceDays": { "type": "integer", "minimum": 0 },
+        "basis": { "enum": ["OVERDUE_PRINCIPAL", "OVERDUE_PRINCIPAL_AND_INTEREST", "OVERDUE_PRINCIPAL_INTEREST_AND_FEES"] },
+        "rate": { "$ref": "#/$defs/rate", "description": "Decimal fraction per ratePeriod." },
+        "ratePeriod": { "enum": ["PER_DAY", "PER_ANNUM_ACTUAL_365"] },
+        "cap": { "$ref": "#/$defs/money", "description": "Maximum total penalty in the scope of chargedToDate." },
+        "chargedToDate": { "$ref": "#/$defs/money" },
+        "days": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["date", "daysLate"],
+            "properties": {
+              "date": { "type": "string", "format": "date" },
+              "daysLate": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "penaltyExpected": {
+      "type": "object",
+      "required": ["days"],
+      "properties": {
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["date", "penalty", "chargedAfter", "withinGrace", "capped"],
+            "properties": {
+              "date": { "type": "string", "format": "date" },
+              "penalty": { "$ref": "#/$defs/money", "description": "Whole shillings, half-up, never above what the cap leaves." },
+              "chargedAfter": { "$ref": "#/$defs/money" },
+              "withinGrace": { "type": "boolean" },
+              "capped": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "allocationStep": {
+      "enum": ["OVERDUE_INTEREST", "OVERDUE_FEES", "OVERDUE_PENALTIES", "OVERDUE_PRINCIPAL", "CURRENT_INTEREST", "CURRENT_FEES", "CURRENT_PENALTIES", "CURRENT_PRINCIPAL", "FUTURE_PRINCIPAL"]
+    },
+    "components": {
+      "type": "object",
+      "required": ["interest", "fees", "penalties", "principal"],
+      "properties": {
+        "interest": { "$ref": "#/$defs/money" },
+        "fees": { "$ref": "#/$defs/money" },
+        "penalties": { "$ref": "#/$defs/money" },
+        "principal": { "$ref": "#/$defs/money" }
+      }
+    },
+    "allocationInputs": {
+      "description": "Repayment allocation (BR-LSV-002 / FR-LSV-020 calculation, G7). Mirrors com.smss.loanmath.allocation.AllocationRequest. Due before valueDate = OVERDUE, from valueDate through currentDueThrough = CURRENT, later = FUTURE (principal only). Steps fill in order, oldest instalment first; the order is a rule-engine value.",
+      "type": "object",
+      "required": ["valueDate", "currentDueThrough", "payment", "order", "instalments"],
+      "properties": {
+        "valueDate": { "type": "string", "format": "date" },
+        "currentDueThrough": { "type": "string", "format": "date" },
+        "payment": { "$ref": "#/$defs/money" },
+        "order": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/allocationStep" } },
+        "instalments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["number", "dueDate", "outstanding", "paidBefore"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1 },
+              "dueDate": { "type": "string", "format": "date" },
+              "outstanding": { "$ref": "#/$defs/components" },
+              "paidBefore": { "$ref": "#/$defs/money" }
+            }
+          }
+        }
+      }
+    },
+    "allocationExpected": {
+      "type": "object",
+      "required": ["lines", "instalments", "allocated", "overpayment"],
+      "properties": {
+        "lines": {
+          "type": "array",
+          "description": "Every fill in the order it happened.",
+          "items": {
+            "type": "object",
+            "required": ["step", "instalment", "amount"],
+            "properties": {
+              "step": { "$ref": "#/$defs/allocationStep" },
+              "instalment": { "type": "integer", "minimum": 1 },
+              "amount": { "$ref": "#/$defs/money" }
+            }
+          }
+        },
+        "instalments": {
+          "type": "array",
+          "description": "Oldest first.",
+          "items": {
+            "type": "object",
+            "required": ["number", "status", "paid", "remaining"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1 },
+              "status": { "enum": ["PAID", "OVERDUE", "PARTIALLY_PAID", "DUE"] },
+              "paid": { "$ref": "#/$defs/components" },
+              "remaining": { "$ref": "#/$defs/components" }
+            }
+          }
+        },
+        "allocated": { "$ref": "#/$defs/money" },
+        "overpayment": { "$ref": "#/$defs/money", "description": "Remainder returned, never applied (FR-LSV-023)." }
       }
     }
   }
