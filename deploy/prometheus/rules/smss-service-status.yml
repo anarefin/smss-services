@@ -1,0 +1,13 @@
+# Service status series for the dashboards (platform-compose#04, NFR-OPS-001). Alert rules: platform-compose#05.
+#   1 = up / ready / healthy, 0 = down (metrics endpoint unreachable, or the check failing or timing out)
+groups:
+  - name: smss-service-status
+    rules:
+      - record: smss:service_metrics_up
+        expr: max by (service) (up{job="smss-metrics"})
+      - record: smss:service_ready
+        expr: min by (service) (probe_success{job="smss-readiness"})
+      - record: smss:service_healthy
+        expr: min by (service) (probe_success{job="smss-health"})
+      - record: smss:service_status
+        expr: min by (service) (smss:service_metrics_up) * on (service) smss:service_ready * on (service) smss:service_healthy

@@ -1,0 +1,12 @@
+# Dashboards as code (platform-compose#04, NFR-OPS-001) for the platform organisation (org 1).
+# The per-MFI KPI dashboard is also imported into every MFI organisation by grafana/bootstrap.sh.
+apiVersion: 1
+providers:
+  - name: smss
+    orgId: 1
+    folder: SMSS
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/smss

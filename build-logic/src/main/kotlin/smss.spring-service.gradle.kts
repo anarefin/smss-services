@@ -24,6 +24,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("io.micrometer:micrometer-registry-prometheus")
+    // NFR-OPS-001 (platform-compose#04): Micrometer Tracing over OpenTelemetry, OTLP export to the collector;
+    // puts traceId/spanId in the MDC for the log pattern. Endpoint and sampling come from the x-service env.
+    implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
     runtimeOnly("org.postgresql:postgresql")
 
     implementation(lib("mapstruct"))

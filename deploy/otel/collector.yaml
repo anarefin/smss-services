@@ -1,19 +1,80 @@
-# Receives OTLP from services (wired later by smss-chassis), forwards traces to Tempo and logs to Loki.
+# OpenTelemetry collector (platform-compose#04, NFR-OPS-001).
+#   traces: OTLP from services (Spring Boot OTLP exporter, x-service env) and APISIX (opentelemetry plugin) -> Tempo
+#   logs:   (a) stdout of every container of the Compose project, tailed from the Docker json-file logs;
+#               each line gets service.name from the Compose service label and the OpenTelemetry trace ID
+#               parsed from the log pattern (x-service LOGGING_PATTERN_CORRELATION: "[traceId,spanId,correlation_id]")
+#           (b) OTLP logs, for services that later export them directly
+#           -> Loki (OTLP endpoint; trace_id/span_id become structured metadata, service.name the service_name label)
+# No per-service configuration: a service added from deploy/templates/service.compose.yml is picked up as is.
+extensions:
+  health_check: { endpoint: 0.0.0.0:13133 }
+
 receivers:
   otlp:
     protocols:
       grpc: { endpoint: 0.0.0.0:4317 }
       http: { endpoint: 0.0.0.0:4318 }
+  file_log/docker:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    start_at: end
+    poll_interval: 1s
+    include_file_name: false
+    operators:
+      # Docker json-file line: {"log":"...","stream":"stdout","attrs":{"com.docker.compose.service":"aml",...},"time":"..."}
+      - type: json_parser
+        timestamp: { parse_from: attributes.time, layout_type: gotime, layout: "2006-01-02T15:04:05.999999999Z07:00" }
+      - type: router
+        default: drop-unlabelled
+        routes:
+          - output: service-name
+            expr: 'attributes.attrs != nil and attributes.attrs["com.docker.compose.service"] != nil'
+      - id: drop-unlabelled          # containers outside a Compose project
+        type: filter
+        expr: "true"
+      - id: service-name
+        type: move
+        from: attributes.attrs["com.docker.compose.service"]
+        to: resource["service.name"]
+      - type: move
+        if: 'attributes.attrs["com.docker.compose.project"] != nil'
+        from: attributes.attrs["com.docker.compose.project"]
+        to: resource["compose.project"]
+      - type: move
+        from: attributes.stream
+        to: attributes["log.iostream"]
+      - type: move
+        from: attributes.log
+        to: body
+      - type: remove
+        field: attributes.attrs
+      - type: remove
+        field: attributes.time
+      # OpenTelemetry trace context from the log line: "[<32 hex trace id>,<16 hex span id>," (chassis
+      # CorrelationId.LOG_PATTERN) or Spring Boot's default "[<trace id>-<span id>]".
+      - type: regex_parser
+        parse_from: body
+        if: 'body matches "[0-9a-f]{32}[,-][0-9a-f]{16}"'
+        regex: '(?P<trace_id>[0-9a-f]{32})[,-](?P<span_id>[0-9a-f]{16})'
+        trace:
+          trace_id: { parse_from: attributes.trace_id }
+          span_id: { parse_from: attributes.span_id }
+        on_error: send_quiet
+
 processors:
   memory_limiter: { check_interval: 1s, limit_mib: 100 }
   batch: {}
+
 exporters:
-  otlp/tempo:
+  otlp_grpc/tempo:
     endpoint: tempo:4317
     tls: { insecure: true }
-  otlphttp/loki:
+  otlp_http/loki:
     endpoint: http://loki:3100/otlp
+
 service:
+  extensions: [health_check]
+  telemetry:
+    logs: { level: warn }
   pipelines:
-    traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp/tempo] }
-    logs:   { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlphttp/loki] }
+    traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp_grpc/tempo] }
+    logs:   { receivers: [otlp, file_log/docker], processors: [memory_limiter, batch], exporters: [otlp_http/loki] }

@@ -1,0 +1,11 @@
+# blackbox-exporter (platform-compose#04, NFR-OPS-001): probes each service's /actuator/health/readiness and
+# /actuator/health/liveness. Spring Boot answers 503 when a check is DOWN; anything but 2xx within the
+# timeout is a failed probe (probe_success 0).
+modules:
+  http_2xx:
+    prober: http
+    timeout: 4s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      no_follow_redirects: true

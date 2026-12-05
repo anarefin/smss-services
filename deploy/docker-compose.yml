@@ -21,7 +21,8 @@ x-limits-small: &small
   restart: unless-stopped
   logging:
     driver: json-file
-    options: { max-size: "10m", max-file: "2" }
+    # labels: every log line carries its Compose service/project; the collector maps it to service.name (#04)
+    options: { max-size: "10m", max-file: "2", labels: "com.docker.compose.service,com.docker.compose.project" }
 
 x-oneshot: &oneshot
   restart: "no"
@@ -53,6 +54,17 @@ x-service: &service
     VAULT_ADDR: http://vault:8200
     VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-smss-dev-root}
     S3_ENDPOINT: http://objectstore:9000
+    # Observability (platform-compose#04, NFR-OPS-001): OTLP traces to the collector, the OpenTelemetry trace
+    # ID on every log line (pattern = smss-chassis CorrelationId.LOG_PATTERN), readiness includes the database.
+    MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+    MANAGEMENT_TRACING_EXPORT_ENABLED: ${TRACING_EXPORT_ENABLED:-true}
+    MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-1.0}
+    LOGGING_PATTERN_CORRELATION: "[%X{traceId:-},%X{spanId:-},%X{correlation_id:-}] "
+    MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+    MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"   # metrics are scraped by Prometheus, not pushed
+    # Eager bean creation: with lazy init, the first health probe can create beans on a request thread while
+    # `main` still runs the ApplicationRunners, and the two deadlock in the bean factory (seen in #04 testing).
+    SPRING_MAIN_LAZY_INITIALIZATION: ${SPRING_LAZY_INIT:-false}
     JAVA_TOOL_OPTIONS: >-
       -XX:+UseSerialGC -XX:MaxRAMPercentage=70 -XX:TieredStopAtLevel=1
       -Xss256k -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=128m
@@ -380,16 +392,48 @@ services:
       retries: 10
       start_period: 180s
 
-  # ───────────── Observability (profile "obs") ─────────────
+  # ───────────── Observability (profile "obs"; platform-compose#04, NFR-OPS-001) ─────────────
+  # Metrics: Prometheus scrapes /actuator/prometheus of every service in bootstrap/services.list and probes
+  #   /actuator/health/{readiness,liveness} through blackbox-exporter (targets written by obs-bootstrap).
+  # Traces: services (OTLP, x-service env) and APISIX (opentelemetry plugin) -> otel-collector -> Tempo.
+  # Logs:   every container's stdout (Docker json-file, Compose service label) -> otel-collector -> Loki,
+  #         with the OpenTelemetry trace ID parsed from each line. Dashboards: grafana/dashboards (as code).
+  # Per-MFI views: one Grafana organisation per MFI whose Prometheus is prom-label-proxy (mfi_id enforced).
+  obs-bootstrap:   # one-shot: Prometheus file_sd targets from services.list + static busybox for health checks
+    <<: *oneshot
+    image: busybox:1.37-musl
+    profiles: [obs]
+    mem_limit: 32m
+    entrypoint: ["sh", "/smss/bootstrap.sh"]
+    volumes:
+      - ./obs/bootstrap.sh:/smss/bootstrap.sh:ro
+      - ./bootstrap/services.list:/smss/services.list:ro
+      - obs-sd:/sd
+      - obs-tools:/tools
+    network_mode: none
+
   otel-collector:
     <<: *small
     image: otel/opentelemetry-collector-contrib:0.166.0
     profiles: [obs]
+    user: "0:0"          # reads the (root-owned) Docker json-file logs of every container
     mem_limit: 128m
     cpus: 0.25
     command: ["--config=/etc/otel/collector.yaml"]
-    volumes: [./otel/collector.yaml:/etc/otel/collector.yaml:ro]
+    volumes:
+      - ./otel/collector.yaml:/etc/otel/collector.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - obs-tools:/obs-tools:ro
     networks: [smss-internal]
+    depends_on:
+      obs-bootstrap: { condition: service_completed_successfully }
+      loki: { condition: service_healthy }
+      tempo: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/obs-tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   prometheus:
     <<: *small
@@ -400,9 +444,56 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d
-    volumes: [./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - obs-sd:/etc/prometheus/sd:ro
     ports: ["127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"]
     networks: [smss-internal, smss-edge]
+    depends_on:
+      obs-bootstrap: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  blackbox-exporter:   # probes /actuator/health/readiness and /liveness of every service for Prometheus
+    <<: *small
+    image: prom/blackbox-exporter:v0.28.0
+    profiles: [obs]
+    mem_limit: 32m
+    cpus: 0.1
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes: [./obs/blackbox.yml:/etc/blackbox/blackbox.yml:ro]
+    networks: [smss-internal]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9115/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  prom-label-proxy:   # MFI-scoped Prometheus: enforces mfi_id = <X-Smss-Mfi-Id header> on every query
+    <<: *small
+    image: quay.io/prometheuscommunity/prom-label-proxy:v0.12.1
+    profiles: [obs]
+    mem_limit: 32m
+    cpus: 0.1
+    command:
+      - -insecure-listen-address=0.0.0.0:8080
+      - -upstream=http://prometheus:9090
+      - -label=mfi_id
+      - -header-name=X-Smss-Mfi-Id
+      - -enable-label-apis
+      - -error-on-replace
+    networks: [smss-internal]
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--header", "X-Smss-Mfi-Id: healthcheck", "http://127.0.0.1:8080/api/v1/query?query=vector(1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   loki:
     <<: *small
@@ -411,8 +502,18 @@ services:
     mem_limit: 192m
     cpus: 0.25
     command: ["-config.file=/etc/loki/loki.yaml"]
-    volumes: [./loki/loki.yaml:/etc/loki/loki.yaml:ro]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - obs-tools:/obs-tools:ro
     networks: [smss-internal]
+    depends_on:
+      obs-bootstrap: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/obs-tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
 
   tempo:
     <<: *small
@@ -421,25 +522,67 @@ services:
     mem_limit: 192m
     cpus: 0.25
     command: ["-config.file=/etc/tempo/tempo.yaml"]
-    volumes: [./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - obs-tools:/obs-tools:ro
     networks: [smss-internal]
+    depends_on:
+      obs-bootstrap: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/obs-tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3200/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
 
   grafana:
     <<: *small
     image: grafana/grafana:12.4.16
     profiles: [obs]
-    mem_limit: 192m
+    mem_limit: 256m
     cpus: 0.25
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_VIEWERS_CAN_EDIT: "false"    # viewers cannot write their own queries in Explore
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-    volumes: [./grafana/provisioning:/etc/grafana/provisioning:ro]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards/smss:ro
     ports: ["${GRAFANA_HOST_PORT:-3000}:3000"]
     networks: [smss-internal, smss-edge]
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  grafana-bootstrap:   # one-shot: per-MFI organisation, MFI-scoped data source, KPI dashboard, viewer (grafana/bootstrap.sh)
+    <<: *oneshot
+    image: curlimages/curl:8.17.0
+    profiles: [obs]
+    mem_limit: 32m
+    entrypoint: ["sh", "/smss/bootstrap.sh"]
+    environment:
+      GRAFANA_ADMIN: ${GRAFANA_ADMIN:-admin}
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      MFI_VIEWER_PASSWORD: ${GRAFANA_MFI_VIEWER_PASSWORD:-smss-dev-viewer}
+    volumes:
+      - ./grafana/bootstrap.sh:/smss/bootstrap.sh:ro
+      - ./grafana/mfis.list:/smss/mfis.list:ro
+      - ./grafana/dashboards:/smss/dashboards:ro
+    networks: [smss-internal]
+    depends_on:
+      grafana: { condition: service_healthy }
+      prom-label-proxy: { condition: service_healthy }
 
   # ───────────────────── Backend services (one per package) ─────────────────────
   # Each entry is deploy/templates/service.compose.yml filled in (deploy/scripts/new-service-entry.sh).
@@ -652,4 +795,6 @@ volumes:
   etcd-data:
   objectstore-data:
   reposilite-data:
+  obs-sd:               # Prometheus file_sd targets, written by obs-bootstrap from bootstrap/services.list
+  obs-tools:            # static busybox for health checks of the distroless observability images
   bootstrap-creds:      # generated client credentials + gateway TLS key (credentials-init); never committed

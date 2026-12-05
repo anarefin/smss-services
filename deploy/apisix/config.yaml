@@ -42,6 +42,7 @@ plugins:                   # explicit list (replaces the default set)
   - limit-count
   - proxy-rewrite
   - prometheus
+  - opentelemetry          # spans to the OTel collector; plugin_metadata set by apisix/routes.sh (#04)
 plugin_attr:
   prometheus:
     export_addr:

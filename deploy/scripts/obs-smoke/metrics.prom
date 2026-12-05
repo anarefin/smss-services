@@ -1,0 +1,12 @@
+# HELP smss_receipts_total Confirmed receipts (platform-compose#04 KPI metric convention, deploy/CONTRACTS.md)
+# TYPE smss_receipts_total counter
+smss_receipts_total{mfi_id="11111111-1111-1111-1111-111111111111"} 42
+smss_receipts_total{mfi_id="22222222-2222-2222-2222-222222222222"} 7
+# HELP smss_postings_pending Postings waiting to be posted to the ledger
+# TYPE smss_postings_pending gauge
+smss_postings_pending{mfi_id="11111111-1111-1111-1111-111111111111"} 3
+smss_postings_pending{mfi_id="22222222-2222-2222-2222-222222222222"} 11
+# HELP smss_exceptions_open Open operational exceptions
+# TYPE smss_exceptions_open gauge
+smss_exceptions_open{mfi_id="11111111-1111-1111-1111-111111111111"} 1
+smss_exceptions_open{mfi_id="22222222-2222-2222-2222-222222222222"} 5

@@ -29,7 +29,7 @@ Start only what you need, e.g. `docker compose -f deploy/docker-compose.yml up -
 | Reposilite (Maven repo for chassis/loan-math) | http://localhost:8084 |
 | PostgreSQL | `127.0.0.1:5432` db `smss`; each service has its own role and schema (`<service_name>` / `smss_dev`) |
 | Reporting PostgreSQL | `127.0.0.1:5433` db `smss_reporting` |
-| Grafana / Prometheus (`obs`) | http://localhost:3000, http://127.0.0.1:9090 |
+| Grafana / Prometheus (`obs`) | http://localhost:3000 (admin/admin; MFI viewers `mfi-<code>-viewer`), http://127.0.0.1:9090 |
 
 Services publish no host ports. You reach them through APISIX. They sit only on the `smss-internal` network, which is `internal: true` and therefore has no egress (INT-005).
 
@@ -38,7 +38,7 @@ Services publish no host ports. You reach them through APISIX. They sit only on 
 |---|---|
 | 18 services × 320 MB (SerialGC, C1 only, lazy init, Hikari pool 3) | ≈ 5.8 GB |
 | Default infra: Postgres ×2, Keycloak, Temporal + UI, APISIX + etcd, Vault, RustFS, Reposilite | ≈ 3.0 GB |
-| `obs` profile | ≈ 1.0 GB |
+| `obs` profile (collector, Prometheus, blackbox, label proxy, Loki, Tempo, Grafana) | ≈ 1.1 GB |
 | `av` profile (ClamAV) | 1.5 GB |
 | **Total, all profiles** | **≈ 11.3 GB** |
 
@@ -54,7 +54,19 @@ After that, a service uncomments the pinned `com.smss:smss-chassis:<version>` de
 - **Temporal:** uses `temporalio/auto-setup:1.29.7`, the last auto-setup tag. Moving to `temporalio/server` plus an admin-tools schema job is a later task.
 - **Vault:** runs in dev mode (in-memory); `vault-bootstrap` reloads it on every `up`. Services use the dev root token in this edition.
 - **ClamAV:** `clamav/clamav-debian` because the alpine `clamav/clamav` tag is amd64 only.
-- **Not built yet:** pgBackRest backups, Grafana dashboards, alerts and the CI pipeline. HA and DR are out of scope for this edition (D-14).
+- **Not built yet:** pgBackRest backups, alerts and the CI pipeline. HA and DR are out of scope for this edition (D-14).
+- **Container logs:** the OTel collector reads every container's Docker json-file log from `/var/lib/docker/containers` (read-only, runs as root). That works on Linux and Docker Desktop.
+
+## Observability (`obs` profile, platform-compose#04, NFR-OPS-001)
+| Piece | Where | What it does |
+|---|---|---|
+| `obs-bootstrap` (one-shot) | `obs/bootstrap.sh` | writes the Prometheus target list from `bootstrap/services.list`, so a service added from the template is scraped with no extra configuration; copies busybox for the health checks of the distroless images |
+| Prometheus + blackbox-exporter | `prometheus/`, `obs/blackbox.yml` | jobs `smss-metrics` (`/actuator/prometheus`), `smss-readiness` and `smss-health` (probes); recording rules `smss:service_{metrics_up,ready,healthy,status}` |
+| OTel collector | `otel/collector.yaml` | OTLP traces from services and the APISIX `opentelemetry` plugin go to Tempo; every container's stdout goes to Loki with `service_name` and the trace ID parsed from the log line |
+| Grafana | `grafana/provisioning/`, `grafana/dashboards/` | dashboards as code: *Services overview*, *Service* (per service), *MFI business KPIs* (per MFI); a trace ID in Loki links to Tempo |
+| Per-MFI organisations | `grafana/bootstrap.sh`, `grafana/mfis.list`, `prom-label-proxy` | one Grafana org per MFI whose Prometheus data source enforces `mfi_id`; viewer `mfi-<code>-viewer` (dev password `smss-dev-viewer`) |
+
+Metric and log conventions, and the KPI series the dashboards read, are in `CONTRACTS.md`. Live acceptance test: `deploy/scripts/obs-smoke-test.sh` (run `./gradlew :services:aml:bootJar` first).
 
 ## Bootstrap (platform-compose#02)
 | Piece | Where | What it creates |

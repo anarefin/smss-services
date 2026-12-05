@@ -1,29 +1,49 @@
-# Scrapes /actuator/prometheus on every service (NFR-OPS-001).
+# Prometheus (platform-compose#04, NFR-OPS-001). Every service in bootstrap/services.list is scraped with no
+# per-service configuration: obs-bootstrap writes the file_sd target list from it (obs/bootstrap.sh).
+#   smss-metrics    GET /actuator/prometheus                 up{job="smss-metrics", service=...}
+#   smss-readiness  GET /actuator/health/readiness (blackbox) probe_success{probe="readiness", service=...}
+#   smss-health     GET /actuator/health/liveness  (blackbox) probe_success{probe="health", service=...}
+# A failing readiness check shows as probe_success 0 on the smss-readiness target of that service.
 global:
-  scrape_interval: 30s
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [/etc/prometheus/rules/*.yml]
+
 scrape_configs:
-  - job_name: smss-services
+  - job_name: smss-metrics
     metrics_path: /actuator/prometheus
-    static_configs:
-      - targets:
-          - aml:8080
-          - audit:8080
-          - cdc-relay:8080
-          - collections:8080
-          - compliance-reporting:8080
-          - customer-origination:8080
-          - documents:8080
-          - exceptions-recon:8080
-          - finance:8080
-          - institution-iam:8080
-          - integration-hub:8080
-          - loan-servicing:8080
-          - migration-service:8080
-          - notifications:8080
-          - payment-tracker:8080
-          - provider-sim:8080
-          - rule-engine:8080
-          - sector-reports:8080
+    file_sd_configs:
+      - files: [/etc/prometheus/sd/smss-services.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - { source_labels: [service], target_label: instance }
+
+  - job_name: smss-readiness
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    file_sd_configs:
+      - files: [/etc/prometheus/sd/smss-services.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - { source_labels: [__address__], regex: "(.+)", replacement: "http://$1/actuator/health/readiness", target_label: __param_target }
+      - { source_labels: [service], target_label: instance }
+      - { target_label: probe, replacement: readiness }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
+  - job_name: smss-health
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    file_sd_configs:
+      - files: [/etc/prometheus/sd/smss-services.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - { source_labels: [__address__], regex: "(.+)", replacement: "http://$1/actuator/health/liveness", target_label: __param_target }
+      - { source_labels: [service], target_label: instance }
+      - { target_label: probe, replacement: health }
+      - { target_label: __address__, replacement: "blackbox-exporter:9115" }
+
   - job_name: apisix
     static_configs:
       - targets: [apisix:9091]
+        labels: { service: apisix }

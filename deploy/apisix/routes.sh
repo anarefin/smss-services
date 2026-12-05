@@ -5,6 +5,7 @@
 #   route http-to-https      plain HTTP /api/* -> HTTPS redirect
 #     openid-connect         bearer JWT required, verified against Keycloak realm smss (JWKS)
 #     smss-rate-limit        per user and per MFI; 429 + Retry-After
+#     opentelemetry          gateway span, traceparent passed to the service (platform-compose#04)
 # Rate limits are [Default] values, configurable per environment.
 set -eu
 ADMIN=http://apisix:9180/apisix/admin
@@ -37,6 +38,15 @@ curl -fsS -o /dev/null -X PUT "$ADMIN/routes/http-to-https" -H "$KEY" -d '{
 }'
 echo "route http /api/* -> https"
 
+# tracing (platform-compose#04, NFR-OPS-001): spans for every routed request go to the OTel collector; the
+# W3C traceparent is continued from the caller and passed on to the service, so a trace runs gateway -> service.
+curl -fsS -o /dev/null -X PUT "$ADMIN/plugin_metadata/opentelemetry" -H "$KEY" -d "{
+  \"resource\": { \"service.name\": \"apisix\" },
+  \"collector\": { \"address\": \"${OTEL_COLLECTOR_ADDRESS:-otel-collector:4318}\", \"request_timeout\": 3 },
+  \"batch_span_processor\": { \"batch_timeout\": 2, \"inactive_timeout\": 1, \"max_export_batch_size\": 16 }
+}"
+echo "opentelemetry: spans -> ${OTEL_COLLECTOR_ADDRESS:-otel-collector:4318}"
+
 GW_SECRET=$(cat "$CREDS/clients/apisix-gateway")
 n=0
 for svc in $(grep -v '^#' /smss/services.list); do
@@ -47,6 +57,7 @@ for svc in $(grep -v '^#' /smss/services.list); do
     \"vars\": [[\"scheme\", \"==\", \"https\"]],
     \"plugins\": {
       \"request-id\": { \"header_name\": \"X-Request-Id\" },
+      \"opentelemetry\": { \"sampler\": { \"name\": \"always_on\" } },
       \"openid-connect\": {
         \"client_id\": \"apisix-gateway\",
         \"client_secret\": \"$GW_SECRET\",
