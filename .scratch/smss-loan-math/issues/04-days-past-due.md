@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] DPD = max(0, as-of date − due date of the oldest instalment with unpaid amount > τ).
 - [x] τ (unpaid tolerance) is a caller-supplied parameter, default TZS 0 **[Default]**, accepted up to TZS 1,000; a value above 1,000 is rejected with a stable error.
