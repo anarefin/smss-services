@@ -6,10 +6,10 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Construction from double or float is impossible.
-- [ ] Arithmetic requires an explicit rounding mode where scale could change.
-- [ ] Persists to and reads from NUMERIC(18,2) unchanged; overflow is rejected.
-- [ ] JSON round-trip uses strings such as "184600.00".
-- [ ] 100 % branch coverage on the type.
+- [x] Construction from double or float is impossible.
+- [x] Arithmetic requires an explicit rounding mode where scale could change.
+- [x] Persists to and reads from NUMERIC(18,2) unchanged; overflow is rejected.
+- [x] JSON round-trip uses strings such as "184600.00".
+- [x] 100 % branch coverage on the type.

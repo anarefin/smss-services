@@ -71,9 +71,14 @@ dependencies {
     compileOnly(springBootBom)
     compileOnly("org.springframework:spring-webmvc")
     compileOnly("org.springframework:spring-tx")
+    // smss-chassis#04: the outbox publisher joins the caller's transaction through spring-jdbc
+    // (DataSourceUtils / JdbcTemplate); every service has it through spring-boot-starter-data-jpa.
+    compileOnly("org.springframework:spring-jdbc")
     compileOnly("jakarta.servlet:jakarta.servlet-api")
     compileOnly("jakarta.validation:jakarta.validation-api")
     compileOnly("tools.jackson.core:jackson-databind")
+    // smss-chassis#07: JPA AttributeConverter for Money (services have jakarta.persistence via data-jpa).
+    compileOnly("jakarta.persistence:jakarta.persistence-api")
 
     testImplementation("org.springframework:spring-webmvc")
     testImplementation("org.springframework:spring-tx")
@@ -89,6 +94,9 @@ dependencies {
     // Kept equal to the Spring Boot 4.2.0 BOM (testcontainers 2.0.5, postgresql 42.7.14).
     "testFixturesApi"("org.testcontainers:testcontainers-postgresql:2.0.5")
     "testFixturesApi"("org.postgresql:postgresql:42.7.14")
+    // OutboxTestSupport (smss-chassis#04): producers validate outbox rows against their published
+    // JSON Schemas; brings Jackson 3 (tools.jackson) with it.
+    "testFixturesApi"(libs.json.schema.validator)
 
     // Tests only: prove tenant scoping through real JdbcTemplate and Hibernate (JPA) on PostgreSQL.
     testImplementation("org.springframework:spring-jdbc")
@@ -98,6 +106,9 @@ dependencies {
     testImplementation(libs.json.schema.validator)
     testImplementation("tools.jackson.core:jackson-databind")
     testImplementation(gradleTestKit())
+
+    // smss-chassis#07: Money through Hibernate (above) into NUMERIC(18,2) on the shared RLS harness container.
+    testImplementation("jakarta.persistence:jakarta.persistence-api")
 }
 
 tasks.test {
@@ -111,3 +122,21 @@ tasks.test {
     // -PupdateApiBaseline=true rewrites contracts/smss-chassis/public-api.txt (additive changes only).
     systemProperty("smss.chassis.updateApiBaseline", providers.gradleProperty("updateApiBaseline").getOrElse("false"))
 }
+
+// smss-chassis#07 AC 5: 100 % branch (and line) coverage on the money package, always enforced.
+val moneyCoverage = tasks.register<JacocoCoverageVerification>("moneyCoverageVerification") {
+    description = "Fails unless com.smss.chassis.money has 100 % branch and line coverage."
+    group = "verification"
+    dependsOn(tasks.test)
+    executionData(tasks.test.map { t -> t.extensions.getByType<JacocoTaskExtension>().destinationFile!! })
+    sourceDirectories.from(sourceSets.main.map { it.allJava.srcDirs })
+    classDirectories.from(sourceSets.main.map { m -> m.output.classesDirs.asFileTree.matching { include("com/smss/chassis/money/**") } })
+    violationRules {
+        rule {
+            element = "BUNDLE"
+            limit { counter = "BRANCH"; value = "COVEREDRATIO"; minimum = "1.0".toBigDecimal() }
+            limit { counter = "LINE"; value = "COVEREDRATIO"; minimum = "1.0".toBigDecimal() }
+        }
+    }
+}
+tasks.check { dependsOn(moneyCoverage) }

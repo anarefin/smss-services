@@ -6,11 +6,11 @@
 
 **Blocked by:** #04 Transactional outbox + §18.3 event envelope
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A first delivery records (consumer, event_id, processed_at) and runs the handler in one transaction.
-- [ ] A redelivery of the same event_id is a no-op that still returns 2xx.
-- [ ] A handler failure rolls back the inbox row and returns a non-2xx so the relay retries.
-- [ ] Only calls with a service JWT for the relay client are accepted.
-- [ ] The inbox table has mfi_id NOT NULL, RLS and FORCE ROW LEVEL SECURITY, with an RLS test.
-- [ ] Unknown payload fields are ignored (additive contract changes).
+- [x] A first delivery records (consumer, event_id, processed_at) and runs the handler in one transaction.
+- [x] A redelivery of the same event_id is a no-op that still returns 2xx.
+- [x] A handler failure rolls back the inbox row and returns a non-2xx so the relay retries.
+- [x] Only calls with a service JWT for the relay client are accepted.
+- [x] The inbox table has mfi_id NOT NULL, RLS and FORCE ROW LEVEL SECURITY, with an RLS test.
+- [x] Unknown payload fields are ignored (additive contract changes).

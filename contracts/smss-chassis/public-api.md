@@ -12,11 +12,13 @@ template `gradle/templates/service.versions.toml`), never as `project(":libs:sms
   `com.smss:smss-chassis`. Splitting it into several artifacts later is a MAJOR change.
 - No runtime dependencies (JDK only). Since 0.2.0 the artifact also has a `test-fixtures` feature
   variant with the RLS test harness `com.smss.chassis.testing.RlsTestHarness` (Testcontainers
-  PostgreSQL): `testImplementation(testFixtures("com.smss:smss-chassis:<version>"))`. Test-only, not
+  PostgreSQL) and, since smss-chassis#04, `com.smss.chassis.testing.OutboxTestSupport` (outbox rows as
+  wire envelopes, validated against a producer's published JSON Schema from `classpath:contracts/`): `testImplementation(testFixtures("com.smss:smss-chassis:<version>"))`. Test-only, not
   covered by `public-api.txt`. Spring wiring (filters, `@RestControllerAdvice` base,
   JPA entities, auto-configuration) arrives additively with the tickets named below.
 - The web support from smss-chassis#03 (`ProblemAdvice`, `SmssJsonModule`) compiles against Spring
-  MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 as `compileOnly`: the POM still has
+  MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 as `compileOnly` (the outbox from
+  smss-chassis#04 adds spring-jdbc; the inbox from smss-chassis#05 uses the same): the POM still has
   no dependencies, and every consumer (a `smss.spring-service` Boot service) already has them.
 
 ## Stability levels
@@ -43,9 +45,13 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | tenant context | `com.smss.chassis.tenant.TenantPlacement` | INCUBATING | smss-chassis#02 | Level, own database (level 3), own schema (level 2). |
 | tenant context | `com.smss.chassis.tenant.TenancyLevel` | STABLE | smss-chassis#02 | Levels 1-3 of SHARED-CORE §5.2. |
 | tenant context | `com.smss.chassis.tenant.GlobalTableRegistry` | INCUBATING | smss-chassis#02 | Platform-wide tables (decision proposal G1), declared in `META-INF/smss/global-tables` or `of(...)`. |
-| outbox | `com.smss.chassis.outbox.OutboxPublisher` | UNIMPLEMENTED | smss-chassis#04 | `publish(OutboxMessage)` in the caller's `@Transactional` method (D-30). |
-| outbox | `com.smss.chassis.outbox.OutboxMessage` | STABLE | smss-chassis#01 | Input to the publisher; §17.1 outbox columns. |
-| inbox | `com.smss.chassis.inbox.InboxGuard` | UNIMPLEMENTED | smss-chassis#05 | `handleOnce(consumer, envelope, handler)` for `POST /events`. |
+| outbox | `com.smss.chassis.outbox.OutboxPublisher` | STABLE | smss-chassis#04 | `jdbc(dataSource, source, clock, json, correlationId)`; `publish(OutboxMessage)` in the caller's `@Transactional` method (D-30), refused outside a transaction on that `DataSource`. Stores the full §18.3 envelope: `event_id` UUID v7, `mfi_id` from `TenantContext`, `aggregate_seq` 1, 2, 3... per (mfi_id, aggregate_id) with no gaps, `occurred_at` from `SmssClock` (microseconds). |
+| outbox | `com.smss.chassis.outbox.OutboxMessage` | STABLE | smss-chassis#01 | Input to the publisher; §17.1 outbox columns. Use the constructor without `aggregateSeq` (0.3.0): the publisher assigns it and refuses a non-zero value. |
+| outbox | `com.smss.chassis.outbox.OutboxTables` | INCUBATING | smss-chassis#04 | `migrationSql(schema)` for Flyway: `outbox` (§17.1 columns + every §18.3 field under its wire name; `id` is `event_id`) and `outbox_aggregate_seq`, both tenant-scoped with forced RLS, plus the retention-job policies. |
+| outbox | `com.smss.chassis.outbox.OutboxRetentionJob` | INCUBATING | smss-chassis#04 | Decision proposal G6: deletes the service's own outbox rows older than the retention (7 days [Default]) in batches (1000 [Default]); `@Scheduled` on `smss.outbox.retention.cron` (default hourly); runs without tenant. |
+| inbox | `com.smss.chassis.inbox.InboxGuard` | STABLE | smss-chassis#05 | `jdbc(dataSource, transactionManager, clock)`; `handleOnce(consumer, envelope, handler)` starts and commits its own transaction with the tenant from the envelope's mfi_id: inbox row (consumer, event_id, processed_at) first, then the handler; a redelivered event_id returns `false` without running it; a handler exception rolls the inbox row back. Refused inside an active transaction. |
+| inbox | `com.smss.chassis.inbox.EventsEndpoint` | INCUBATING | smss-chassis#05 | Body of the consumer's `POST /events` controller: `receive(caller, body, handler)` accepts only the `cdc-relay` service account (401 UNAUTHENTICATED / 403 FORBIDDEN), validates the §18.3 envelope (400 VALIDATION_FAILED), ignores unknown envelope and payload fields, answers 204 after the commit (also for a redelivery); handler failure gives non-2xx so the relay retries. |
+| inbox | `com.smss.chassis.inbox.InboxTables` | INCUBATING | smss-chassis#05 | `migrationSql(schema)` for Flyway: `inbox (mfi_id, consumer, event_id, processed_at)`, PK `(mfi_id, consumer, event_id)`, tenant-scoped with forced RLS. |
 | idempotency | `com.smss.chassis.idempotency.IdempotencyStore` | UNIMPLEMENTED | smss-chassis#06 | `Idempotency-Key` store, 7-day default retention (configurable), IDEMPOTENCY_CONFLICT. |
 | idempotency | `com.smss.chassis.idempotency.StoredResponse` | STABLE | smss-chassis#01 | Replayed status, content type, body. |
 | problem+json | `com.smss.chassis.problem.Problem` | INCUBATING | smss-chassis#03 | RFC 9457 body with stable `code`, rule key + version. |
@@ -58,7 +64,8 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | pagination | `com.smss.chassis.api.Cursors` | INCUBATING | smss-chassis#03 | Opaque base64url keyset cursors. |
 | optimistic concurrency | `com.smss.chassis.api.IfMatch` | INCUBATING | smss-chassis#03 | `check(ifMatch, version)`: 428 IF_MATCH_REQUIRED, 412 VERSION_CONFLICT; `etag(version)`. |
 | payload formats | `com.smss.chassis.json.SmssJsonModule` | INCUBATING | smss-chassis#03 | Jackson 3 module: Money as `"184600.00"` (string only on input), dates ISO-8601, timestamps ISO-8601 UTC with offset. Register as a bean. |
-| money | `com.smss.chassis.money.Money` | INCUBATING | smss-chassis#07 | TZS, scale 2, no double/float, explicit `RoundingMode`. JSON string format via `SmssJsonModule` (#03); JPA NUMERIC(18,2) mapping added by #07. |
+| money | `com.smss.chassis.money.Money` | INCUBATING | smss-chassis#07 | TZS, NUMERIC(18,2): scale 2, at most 16 integer digits (`ArithmeticException` on overflow), no double/float, explicit `RoundingMode` on `of`, `multiply`, `divide`. `parse` accepts only a plain decimal (no exponent, max 20 chars). Operands (amount, factor, divisor) beyond 16 integer digits or 32 decimals are refused before scaling. JSON string format via `SmssJsonModule` (#03). |
+| money | `com.smss.chassis.money.MoneyConverter` | INCUBATING | smss-chassis#07 | Auto-applied JPA `AttributeConverter` Money <-> NUMERIC(18,2); declare `@Column(precision = 18, scale = 2)`; NULL <-> null; reads are exact. |
 | clock | `com.smss.chassis.clock.SmssClock` | INCUBATING | smss-chassis#11 | `now()`, `today()` (EAT), `system()`, `fixed(...)`. Simulated time (SIM-007) added by #11. |
 | event envelope | `com.smss.chassis.event.EventEnvelope` | STABLE | smss-chassis#01 | §18.3 envelope, SRS wire names (`WIRE_FIELDS`, `toWireMap()`); schema `events/EventEnvelope.json`. |
 | event envelope | `com.smss.chassis.event.EventTypes` | STABLE | smss-chassis#01 | Event types owned by the chassis. |
@@ -129,3 +136,46 @@ detail follow `Accept-Language` (`sw` gives Kiswahili, anything else English).
 
 Schema `$id`s use the prefix `https://smss.local/contracts/<owner>/`; it is an identifier only and
 is never fetched (INT-005). Event schemas reference the envelope with a relative `$ref`.
+
+## Outbox table (§17.1, D-30, smss-chassis#04)
+
+Created in every service schema by `OutboxTables.migrationSql(schema)`; cdc-relay captures its
+inserts. One row per event; the envelope fields keep their §18.3 wire names, except the primary key:
+
+| Column | Type | Envelope field |
+|---|---|---|
+| id | uuid (v7) PK | `event_id` |
+| mfi_id | uuid NOT NULL (RLS key) | `mfi_id` |
+| aggregate_type | text NOT NULL | (none; §17.1 column) |
+| aggregate_id | text NOT NULL | `aggregate_id` |
+| aggregate_seq | bigint NOT NULL, >= 1, unique per (mfi_id, aggregate_id) | `aggregate_seq` |
+| event_type | text NOT NULL | `event_type` |
+| event_version | int NOT NULL | `event_version` |
+| source | text NOT NULL | `source` |
+| occurred_at | timestamptz NOT NULL | `occurred_at` |
+| value_date | date | `value_date` |
+| correlation_id | text | `correlation_id` |
+| idempotency_key | text | (none; §17.1 column, not yet filled) |
+| payload | jsonb NOT NULL (a JSON object) | `payload` |
+
+`outbox_aggregate_seq (mfi_id, aggregate_id, last_seq)` holds the last sequence per aggregate and is
+never cleaned. Only the owning service deletes outbox rows (`OutboxRetentionJob`, decision proposal
+G6); the relay never does. The retention policies open rows past the cutoff only on a connection
+with no tenant and `app.outbox_purge_before` set for the job's own transaction.
+
+## Inbox and `POST /events` (§17.1, §18.3, D-30, smss-chassis#05)
+
+Created in every consuming service schema by `InboxTables.migrationSql(schema)`:
+
+| Column | Type | Notes |
+|---|---|---|
+| mfi_id | uuid NOT NULL (RLS key) | envelope `mfi_id` |
+| consumer | text NOT NULL | the consuming package name |
+| event_id | uuid NOT NULL | envelope `event_id` |
+| processed_at | timestamptz NOT NULL | from `SmssClock` |
+
+Primary key `(mfi_id, consumer, event_id)`. Every service exposes `POST /events` for cdc-relay with
+`EventsEndpoint.receive`: only the relay's client-credentials token (client `cdc-relay`, no tenant)
+is accepted; the response is 204 only after the inbox row and the handler's work committed, 204 for
+a redelivery, non-2xx (problem+json) when the handler fails, so the relay retries. Per-aggregate
+ordering and gap handling (§18.3) are not part of this helper.

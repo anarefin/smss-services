@@ -6,12 +6,12 @@
 
 **Blocked by:** #02 Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Publishing outside an active transaction is refused.
-- [ ] Entity and outbox row commit or roll back together (component test on real PostgreSQL).
-- [ ] aggregate_seq increases by one per aggregate with no gaps under concurrent writers.
-- [ ] event_id is a time-ordered UUID; mfi_id comes from the tenant context; occurred_at comes from the chassis clock.
-- [ ] The outbox table has mfi_id NOT NULL, RLS and FORCE ROW LEVEL SECURITY, with an RLS test.
-- [ ] Payload is validated against the producer's published JSON Schema in tests.
-- [ ] Decision (proposed, see DECISIONS-PROPOSED.md G6): a chassis scheduled job deletes the service's own outbox rows older than a configured retention (default 7 days) in batches; only the owning service ever deletes them.
+- [x] Publishing outside an active transaction is refused.
+- [x] Entity and outbox row commit or roll back together (component test on real PostgreSQL).
+- [x] aggregate_seq increases by one per aggregate with no gaps under concurrent writers.
+- [x] event_id is a time-ordered UUID; mfi_id comes from the tenant context; occurred_at comes from the chassis clock.
+- [x] The outbox table has mfi_id NOT NULL, RLS and FORCE ROW LEVEL SECURITY, with an RLS test.
+- [x] Payload is validated against the producer's published JSON Schema in tests.
+- [x] Decision (proposed, see DECISIONS-PROPOSED.md G6): a chassis scheduled job deletes the service's own outbox rows older than a configured retention (default 7 days) in batches; only the owning service ever deletes them.
