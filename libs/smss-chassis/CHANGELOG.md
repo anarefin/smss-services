@@ -37,6 +37,24 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 - Test fixtures: `OutboxTestSupport.envelopes(dataSource, aggregateId)` and
   `schemaErrors(schemaId, json)` for producer contract tests against published JSON Schemas.
 
+### Added (smss-chassis#05, §17.1 inbox, §18.3 consumer rules, D-30)
+- `InboxGuard` is implemented (was UNIMPLEMENTED, now STABLE): `InboxGuard.jdbc(dataSource,
+  transactionManager, clock)`. `handleOnce(consumer, envelope, handler)` starts and commits its own
+  transaction with `TenantContext` set from the envelope's `mfi_id`, inserts the inbox row
+  (consumer, event_id, processed_at from `SmssClock`) and then runs the handler in the same
+  transaction. A redelivered event_id returns `false` without running the handler (concurrent
+  duplicates included); a handler exception rolls the inbox row back and propagates. Refused
+  (`IllegalStateException`) inside an active transaction, so the commit always precedes the 2xx.
+- `EventsEndpoint`: body of a consumer's `POST /events` controller. `receive(caller, body, handler)`
+  accepts only the relay's service account (`RELAY_CLIENT_ID` = `cdc-relay`, configurable; 401
+  UNAUTHENTICATED without a caller, 403 FORBIDDEN otherwise), reads the §18.3 envelope with
+  `readEnvelope(JsonNode)` (400 VALIDATION_FAILED when malformed; unknown envelope and payload fields
+  ignored; payload handed over as a `JsonNode`) and answers 204 after the commit, also for a
+  redelivery.
+- `InboxTables.migrationSql(schema)`: Flyway SQL for `inbox (mfi_id, consumer, event_id,
+  processed_at)`, primary key `(mfi_id, consumer, event_id)`, `mfi_id uuid NOT NULL`, forced RLS and
+  the `tenant_isolation` policy.
+
 ### Changed
 - `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
   `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.
@@ -61,6 +79,13 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 - Register `new OutboxRetentionJob(dataSource, clock, retention, batchSize)` as a bean and enable
   scheduling. Keep the retention longer than cdc-relay's delivery and retry window.
 - The publisher uses spring-jdbc from the service's classpath (`compileOnly` in the chassis).
+- Consumers: add `InboxTables.migrationSql("<schema>")` to a Flyway migration and drop any own inbox
+  table. Replace `InboxGuard.unimplemented()` with `InboxGuard.jdbc(dataSource, transactionManager,
+  clock)` on the tenant-scoped `DataSource` and the transaction manager over it. Expose
+  `@PostMapping("/events") ResponseEntity<Void> events(@RequestBody JsonNode body)` returning
+  `new EventsEndpoint(guard, "<package>").receive(caller, body, handler)`, with the caller from the
+  verified JWT (smss-chassis#08). Do not annotate the controller or the call `@Transactional`; the
+  handler's `@Transactional` service methods join the inbox transaction.
 - The test-fixtures variant now brings `com.networknt:json-schema-validator`; put your
   `contracts/` on the test classpath under `contracts/` to validate payloads.
 

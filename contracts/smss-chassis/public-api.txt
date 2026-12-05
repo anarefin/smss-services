@@ -182,9 +182,19 @@ com.smss.chassis.idempotency.StoredResponse :: public int com.smss.chassis.idemp
 com.smss.chassis.idempotency.StoredResponse :: public java.lang.String com.smss.chassis.idempotency.StoredResponse.contentType()
 com.smss.chassis.idempotency.StoredResponse :: public java.lang.String com.smss.chassis.idempotency.StoredResponse.toString()
 com.smss.chassis.idempotency.StoredResponse :: type record
+com.smss.chassis.inbox.EventsEndpoint :: public com.smss.chassis.inbox.EventsEndpoint(com.smss.chassis.inbox.InboxGuard,java.lang.String)
+com.smss.chassis.inbox.EventsEndpoint :: public com.smss.chassis.inbox.EventsEndpoint(com.smss.chassis.inbox.InboxGuard,java.lang.String,java.lang.String)
+com.smss.chassis.inbox.EventsEndpoint :: public org.springframework.http.ResponseEntity<java.lang.Void> com.smss.chassis.inbox.EventsEndpoint.receive(com.smss.chassis.auth.CallerIdentity,tools.jackson.databind.JsonNode,java.util.function.Consumer<com.smss.chassis.event.EventEnvelope>)
+com.smss.chassis.inbox.EventsEndpoint :: public static com.smss.chassis.event.EventEnvelope com.smss.chassis.inbox.EventsEndpoint.readEnvelope(tools.jackson.databind.JsonNode)
+com.smss.chassis.inbox.EventsEndpoint :: public static final java.lang.String com.smss.chassis.inbox.EventsEndpoint.RELAY_CLIENT_ID
+com.smss.chassis.inbox.EventsEndpoint :: type class
 com.smss.chassis.inbox.InboxGuard :: public abstract boolean com.smss.chassis.inbox.InboxGuard.handleOnce(java.lang.String,com.smss.chassis.event.EventEnvelope,java.util.function.Consumer<com.smss.chassis.event.EventEnvelope>)
+com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxGuard com.smss.chassis.inbox.InboxGuard.jdbc(javax.sql.DataSource,org.springframework.transaction.PlatformTransactionManager,com.smss.chassis.clock.SmssClock)
 com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxGuard com.smss.chassis.inbox.InboxGuard.unimplemented()
 com.smss.chassis.inbox.InboxGuard :: type interface
+com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.INBOX
+com.smss.chassis.inbox.InboxTables :: public static java.lang.String com.smss.chassis.inbox.InboxTables.migrationSql(java.lang.String)
+com.smss.chassis.inbox.InboxTables :: type class
 com.smss.chassis.json.SmssJsonModule :: extends tools.jackson.databind.module.SimpleModule
 com.smss.chassis.json.SmssJsonModule :: public com.smss.chassis.json.SmssJsonModule()
 com.smss.chassis.json.SmssJsonModule :: type class

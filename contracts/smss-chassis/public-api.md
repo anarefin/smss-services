@@ -18,7 +18,7 @@ template `gradle/templates/service.versions.toml`), never as `project(":libs:sms
   JPA entities, auto-configuration) arrives additively with the tickets named below.
 - The web support from smss-chassis#03 (`ProblemAdvice`, `SmssJsonModule`) compiles against Spring
   MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 as `compileOnly` (the outbox from
-  smss-chassis#04 adds spring-jdbc): the POM still has
+  smss-chassis#04 adds spring-jdbc; the inbox from smss-chassis#05 uses the same): the POM still has
   no dependencies, and every consumer (a `smss.spring-service` Boot service) already has them.
 
 ## Stability levels
@@ -49,7 +49,9 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | outbox | `com.smss.chassis.outbox.OutboxMessage` | STABLE | smss-chassis#01 | Input to the publisher; §17.1 outbox columns. Use the constructor without `aggregateSeq` (0.3.0): the publisher assigns it and refuses a non-zero value. |
 | outbox | `com.smss.chassis.outbox.OutboxTables` | INCUBATING | smss-chassis#04 | `migrationSql(schema)` for Flyway: `outbox` (§17.1 columns + every §18.3 field under its wire name; `id` is `event_id`) and `outbox_aggregate_seq`, both tenant-scoped with forced RLS, plus the retention-job policies. |
 | outbox | `com.smss.chassis.outbox.OutboxRetentionJob` | INCUBATING | smss-chassis#04 | Decision proposal G6: deletes the service's own outbox rows older than the retention (7 days [Default]) in batches (1000 [Default]); `@Scheduled` on `smss.outbox.retention.cron` (default hourly); runs without tenant. |
-| inbox | `com.smss.chassis.inbox.InboxGuard` | UNIMPLEMENTED | smss-chassis#05 | `handleOnce(consumer, envelope, handler)` for `POST /events`. |
+| inbox | `com.smss.chassis.inbox.InboxGuard` | STABLE | smss-chassis#05 | `jdbc(dataSource, transactionManager, clock)`; `handleOnce(consumer, envelope, handler)` starts and commits its own transaction with the tenant from the envelope's mfi_id: inbox row (consumer, event_id, processed_at) first, then the handler; a redelivered event_id returns `false` without running it; a handler exception rolls the inbox row back. Refused inside an active transaction. |
+| inbox | `com.smss.chassis.inbox.EventsEndpoint` | INCUBATING | smss-chassis#05 | Body of the consumer's `POST /events` controller: `receive(caller, body, handler)` accepts only the `cdc-relay` service account (401 UNAUTHENTICATED / 403 FORBIDDEN), validates the §18.3 envelope (400 VALIDATION_FAILED), ignores unknown envelope and payload fields, answers 204 after the commit (also for a redelivery); handler failure gives non-2xx so the relay retries. |
+| inbox | `com.smss.chassis.inbox.InboxTables` | INCUBATING | smss-chassis#05 | `migrationSql(schema)` for Flyway: `inbox (mfi_id, consumer, event_id, processed_at)`, PK `(mfi_id, consumer, event_id)`, tenant-scoped with forced RLS. |
 | idempotency | `com.smss.chassis.idempotency.IdempotencyStore` | UNIMPLEMENTED | smss-chassis#06 | `Idempotency-Key` store, 7-day default retention (configurable), IDEMPOTENCY_CONFLICT. |
 | idempotency | `com.smss.chassis.idempotency.StoredResponse` | STABLE | smss-chassis#01 | Replayed status, content type, body. |
 | problem+json | `com.smss.chassis.problem.Problem` | INCUBATING | smss-chassis#03 | RFC 9457 body with stable `code`, rule key + version. |
@@ -160,3 +162,20 @@ inserts. One row per event; the envelope fields keep their §18.3 wire names, ex
 never cleaned. Only the owning service deletes outbox rows (`OutboxRetentionJob`, decision proposal
 G6); the relay never does. The retention policies open rows past the cutoff only on a connection
 with no tenant and `app.outbox_purge_before` set for the job's own transaction.
+
+## Inbox and `POST /events` (§17.1, §18.3, D-30, smss-chassis#05)
+
+Created in every consuming service schema by `InboxTables.migrationSql(schema)`:
+
+| Column | Type | Notes |
+|---|---|---|
+| mfi_id | uuid NOT NULL (RLS key) | envelope `mfi_id` |
+| consumer | text NOT NULL | the consuming package name |
+| event_id | uuid NOT NULL | envelope `event_id` |
+| processed_at | timestamptz NOT NULL | from `SmssClock` |
+
+Primary key `(mfi_id, consumer, event_id)`. Every service exposes `POST /events` for cdc-relay with
+`EventsEndpoint.receive`: only the relay's client-credentials token (client `cdc-relay`, no tenant)
+is accepted; the response is 204 only after the inbox row and the handler's work committed, 204 for
+a redelivery, non-2xx (problem+json) when the handler fails, so the relay retries. Per-aggregate
+ordering and gap handling (§18.3) are not part of this helper.
