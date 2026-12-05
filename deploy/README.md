@@ -76,5 +76,18 @@ Service list for all of the above: `bootstrap/services.list`. New service: add i
 
 Environment profiles (§21.5): `docker compose --env-file deploy/profiles/<dev|test|uat|preprod|demo>.env -f deploy/docker-compose.yml up -d`.
 
+### Environment profiles, simulated time and data rules (platform-compose#08)
+| Profile | `SMSS_SIMULATED_TIME_ENABLED` (SIM-007) | `SMSS_DATA_SEED` (§21.5) |
+|---|---|---|
+| `dev` | `true` | `synthetic` |
+| `test` | `true` | `synthetic-anonymised` (synthetic + irreversibly anonymised samples) |
+| `demo` | `true` | `synthetic` |
+| `uat` | `false` | `anonymised-consented` |
+| `preprod` | `false` | `synthetic-production-sized` |
+
+- The switch is one setting per environment, set only in the profile file and passed through the `x-service` anchor to every service, provider-sim included (default without a profile: dev, `true`). When `false`, the clock is real time and provider-sim must refuse `POST /sim/v1/clock/advance`; the clock itself (smss-chassis#11) and the endpoint (provider-sim) read this variable, they are not built here.
+- No profile mounts production data: every bind mount comes from `deploy/` and every database URL points at a Compose database.
+- Test: `deploy/scripts/env-profile-test.sh` (static checks for every profile, then a smoke test reading the switch inside provider-sim and aml containers; `ENVPROFILE_SMOKE=0` for static only; needs the `smss/<service>:dev` images).
+
 Live acceptance test of the whole infrastructure (isolated project, shifted ports, removed afterwards):
 `deploy/scripts/stack-smoke-test.sh` (`SMOKE_AV=1` adds ClamAV, `SMOKE_SERVICE=<service>` starts one service).

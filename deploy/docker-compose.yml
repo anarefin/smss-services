@@ -50,6 +50,8 @@ x-service: &service
     SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
     SMSS_ENVIRONMENT: ${SMSS_ENVIRONMENT:-dev}
     SMSS_DATA_SEED: ${SMSS_DATA_SEED:-synthetic}
+    # SIM-007 switch, one value per environment profile (profiles/<env>.env): true in dev/test/demo, false in uat/preprod.
+    SMSS_SIMULATED_TIME_ENABLED: ${SMSS_SIMULATED_TIME_ENABLED:-true}
     KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/smss
     KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/certs
     KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/token
