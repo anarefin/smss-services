@@ -6,7 +6,7 @@
 
 **Blocked by:** platform-compose#01 Gradle root, build-logic convention plugins, version catalog template and local Maven repository; platform-compose#02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The library is published with a semantic version under the `com.smss:smss-loan-math` coordinates and can be declared by version (never as a project dependency) from a service build (D-16, D-17).
 - [x] The public API names one entry point per §15 capability (15.1–15.8) with inputs and outputs expressed in domain terms; the API is documented and its compatibility rules (semantic versioning, additive minor releases) are stated in the release notes.
