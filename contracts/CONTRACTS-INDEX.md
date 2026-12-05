@@ -6,6 +6,21 @@ Binding additions from `../DECISIONS.md` are merged below and marked with their 
 
 Rules (00-common §18): contract-first, OpenAPI 3.1 per service, JSON Schema per event in the shared registry, reviewed before code. A package may only call or consume what is listed here or published by the owner; anything missing is raised as a contract change request in `contracts/CHANGE-REQUESTS.md`, never invented locally. All gaps found at split time are closed in `../DECISIONS.md`.
 
+### Registry layout (contract registry skeleton, smss-chassis#01)
+
+Each owner publishes its contracts under `contracts/<package>/` (package name from the root `CLAUDE.md` table):
+
+| Path | Content | Lint |
+|---|---|---|
+| `contracts/<package>/openapi.yaml` | The package's HTTP API, OpenAPI 3.1, base path `/api/<service>/v1` (§18.1) | OAS 3.1 meta-schema |
+| `contracts/<package>/events/<EventName>.json` | One JSON Schema 2020-12 per published event, `$id` `https://smss.local/contracts/<package>/events/<EventName>.json` (identifier only, never fetched); refines the §18.3 envelope with `allOf: [{"$ref": "../../smss-chassis/events/EventEnvelope.json"}]` or, inside smss-chassis, `EventEnvelope.json` | JSON Schema meta-schema |
+| `contracts/<package>/*.md` | Human notes (for a library: its public API and stability levels) | none |
+| other `*.json` / `*.yaml` | Data such as golden-vector bundles | must parse |
+
+Lint runs in `./gradlew build` (root `lintContracts` over all of `contracts/`, and each JVM module's own `lintContracts` over `contracts/<module>/`), from the platform-compose build-logic. Changes to a published file follow `../CONTRACT-CHANGES.md`.
+
+**Published:** smss-chassis — `contracts/smss-chassis/public-api.md` (library API, artifact `com.smss:smss-chassis`), `events/EventEnvelope.json` (§18.3, D-30), `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04), `events/UsageReported.json` (D-23) — CC-001.
+
 ### 18.2 Key endpoints
 
 | Service              | Method and path                                                                          | Purpose                                                                                         |
@@ -175,9 +190,9 @@ calls follow 18.1 (idempotency key, problem+json errors).
 | institution.TaskDecided | institution-iam | customer-origination, loan-servicing, collections, finance, compliance-reporting, aml, rule-engine | task, business key, decision, approver, comment | D-24 |
 | rule.RuleVersionApproved | rule-engine | collections | rule key, version, effective from | D-12 |
 | documents.TemplatePublished | documents | collections | template, language, version | D-12 |
-| exception.Raised / exception.Resolved | any service (via smss-chassis) | exceptions-recon | type, severity, source service and record, owner role, SLA | D-04 |
+| exception.Raised / exception.Resolved | any service (via smss-chassis) | exceptions-recon | type, severity, source service and record, owner role, SLA — schemas `smss-chassis/events/ExceptionRaised.json`, `ExceptionResolved.json` | D-04 |
 | exceptions.StatusChanged | exceptions-recon | finance, institution-iam, raising service | exception, status, severity, blocks close | D-04 |
-| platform.UsageReported | every service | institution-iam | mfi, meter, quantity, date, tariff profile | D-23 |
+| platform.UsageReported | every service (via smss-chassis) | institution-iam | mfi, meter, quantity, date, tariff profile — schema `smss-chassis/events/UsageReported.json` | D-23 |
 | audit record (audit_outbox) | every service (via smss-chassis) | audit | actor, action, entity, before/after, IP/device | D-03 |
 
 ### Ports

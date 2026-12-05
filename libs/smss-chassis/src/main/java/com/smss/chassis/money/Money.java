@@ -1,0 +1,110 @@
+package com.smss.chassis.money;
+
+import com.smss.chassis.Api;
+import com.smss.chassis.Stability;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Objects;
+
+/**
+ * An amount of Tanzanian shillings with exactly two decimals, stored as NUMERIC(18,2) and carried in
+ * JSON as a two-decimal string ("184600.00"). There is no way to build one from {@code double} or
+ * {@code float}; every operation that could change the scale takes an explicit {@link RoundingMode}.
+ * JPA mapping and JSON (de)serialisation arrive with smss-chassis#07.
+ */
+@Api(stability = Stability.INCUBATING, since = "0.1.0", ticket = "smss-chassis#07")
+public final class Money implements Comparable<Money> {
+
+    /** ISO 4217 code of every Money value in this edition. */
+    public static final String CURRENCY = "TZS";
+
+    /** Decimal places of every Money value (NUMERIC(18,2)). */
+    public static final int SCALE = 2;
+
+    private static final Money ZERO = new Money(BigDecimal.ZERO.setScale(SCALE));
+
+    private final BigDecimal amount;
+
+    private Money(BigDecimal amount) {
+        this.amount = amount;
+    }
+
+    /** Exact conversion; throws {@link ArithmeticException} if {@code amount} has more than two decimals. */
+    public static Money of(BigDecimal amount) {
+        Objects.requireNonNull(amount, "amount");
+        return new Money(amount.setScale(SCALE, RoundingMode.UNNECESSARY));
+    }
+
+    /** Conversion that rounds to two decimals with the given mode. */
+    public static Money of(BigDecimal amount, RoundingMode rounding) {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(rounding, "rounding");
+        return new Money(amount.setScale(SCALE, rounding));
+    }
+
+    /** Parses a decimal string such as "184600.00"; more than two decimals is refused. */
+    public static Money parse(String amount) {
+        Objects.requireNonNull(amount, "amount");
+        return of(new BigDecimal(amount));
+    }
+
+    public static Money zero() {
+        return ZERO;
+    }
+
+    public BigDecimal amount() {
+        return amount;
+    }
+
+    public Money plus(Money other) {
+        return new Money(amount.add(other.amount));
+    }
+
+    public Money minus(Money other) {
+        return new Money(amount.subtract(other.amount));
+    }
+
+    public Money negate() {
+        return new Money(amount.negate());
+    }
+
+    /** Multiplies by a factor (rate, quantity) and rounds the product to two decimals with {@code rounding}. */
+    public Money multiply(BigDecimal factor, RoundingMode rounding) {
+        Objects.requireNonNull(factor, "factor");
+        Objects.requireNonNull(rounding, "rounding");
+        return new Money(amount.multiply(factor).setScale(SCALE, rounding));
+    }
+
+    public boolean isZero() {
+        return amount.signum() == 0;
+    }
+
+    public boolean isNegative() {
+        return amount.signum() < 0;
+    }
+
+    public boolean isPositive() {
+        return amount.signum() > 0;
+    }
+
+    @Override
+    public int compareTo(Money other) {
+        return amount.compareTo(other.amount);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof Money m && amount.equals(m.amount);
+    }
+
+    @Override
+    public int hashCode() {
+        return amount.hashCode();
+    }
+
+    /** Plain two-decimal string, the wire format of §18.1: "184600.00". */
+    @Override
+    public String toString() {
+        return amount.toPlainString();
+    }
+}

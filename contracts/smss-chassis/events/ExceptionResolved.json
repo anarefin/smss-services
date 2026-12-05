@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/smss-chassis/events/ExceptionResolved.json",
+  "title": "exception.Resolved (version 1)",
+  "description": "Published by the raising service through its outbox when it resolves an exception it raised (D-04); consumed by exceptions-recon. The resolution time is the envelope occurred_at.",
+  "allOf": [
+    { "$ref": "EventEnvelope.json" },
+    {
+      "properties": {
+        "event_type": { "const": "exception.Resolved" },
+        "event_version": { "const": 1 },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["exception_id", "type", "source_service", "source_record"],
+      "properties": {
+        "exception_id": {
+          "description": "exception_id of the matching exception.Raised.",
+          "$ref": "EventEnvelope.json#/$defs/uuid"
+        },
+        "type": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "source_service": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "source_record": { "$ref": "ExceptionRaised.json#/$defs/sourceRecord" },
+        "resolution": {
+          "description": "How the exception was resolved.",
+          "type": ["string", "null"]
+        },
+        "resolved_by": {
+          "description": "User id that resolved it, or null for an automatic resolution.",
+          "oneOf": [{ "$ref": "EventEnvelope.json#/$defs/uuid" }, { "type": "null" }]
+        }
+      }
+    }
+  }
+}
