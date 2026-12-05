@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The simulated-time switch is a single per-environment setting read by every service and provider-sim.
 - [ ] In Dev, Test and Demo profiles, advancing the clock through provider-sim succeeds; in UAT and Pre-production it is refused (SIM-007).
