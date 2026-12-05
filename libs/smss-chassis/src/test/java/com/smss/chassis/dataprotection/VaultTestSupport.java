@@ -42,13 +42,15 @@ final class VaultTestSupport {
                     .withCopyToContainer(Transferable.of(bootstrap), "/smss/bootstrap.sh")
                     .withCopyToContainer(Transferable.of(SERVICE + "\n"), "/smss/services.list")
                     .withCopyToContainer(Transferable.of("test-client-secret"), "/creds/clients/" + SERVICE)
+                    .withCopyToContainer(Transferable.of("test-s3-secret"), "/s3creds/" + SERVICE)
                     .withExposedPorts(8200)
                     .waitingFor(Wait.forHttp("/v1/sys/health").forPort(8200).withStartupTimeout(Duration.ofMinutes(1)));
             c.start();
             vault = c;
-            exec(ENV + " SERVICE_DB_PASSWORD=x KEYCLOAK_TOKEN_URI=http://keycloak/token S3_ENDPOINT=http://s3"
-                    + " S3_ACCESS_KEY=x S3_SECRET_KEY=x sh /smss/bootstrap.sh");
-            serviceToken = exec(ENV + " vault token create -policy=smss-" + SERVICE + " -field=token").strip();
+            // As root: the bootstrap writes each service's scoped token to <tokens>/<service>/token.
+            exec("root", ENV + " SERVICE_DB_PASSWORD=x KEYCLOAK_TOKEN_URI=http://keycloak/token S3_ENDPOINT=http://s3"
+                    + " sh /smss/bootstrap.sh");
+            serviceToken = exec("root", "cat /tokens/" + SERVICE + "/token").strip();
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
@@ -71,8 +73,13 @@ final class VaultTestSupport {
     }
 
     private static String exec(String command) {
+        return exec(null, command);
+    }
+
+    private static String exec(String user, String command) {
         try {
-            ExecResult r = vault.execInContainer("sh", "-c", command);
+            ExecResult r = user == null ? vault.execInContainer("sh", "-c", command)
+                    : vault.execInContainerWithUser(user, "sh", "-c", command);
             if (r.getExitCode() != 0) {
                 throw new IllegalStateException("vault exec failed (" + r.getExitCode() + "): " + r.getStderr());
             }

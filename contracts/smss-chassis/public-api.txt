@@ -146,6 +146,7 @@ com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.Stri
 com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.String com.smss.chassis.dataprotection.FieldProtector.searchHash(com.smss.chassis.dataprotection.ProtectedField,java.lang.String)
 com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.unimplemented()
 com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.vault(java.net.URI,java.lang.String)
+com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.vault(java.net.URI,java.nio.file.Path)
 com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis.dataprotection.FieldProtector com.smss.chassis.dataprotection.FieldProtector.vault(java.net.URI,java.util.function.Supplier<java.lang.String>)
 com.smss.chassis.dataprotection.FieldProtector :: public static final int com.smss.chassis.dataprotection.FieldProtector.MAX_INPUT_LENGTH
 com.smss.chassis.dataprotection.FieldProtector :: type interface
@@ -333,9 +334,6 @@ com.smss.chassis.idempotency.IdempotencyStore :: public static final java.lang.S
 com.smss.chassis.idempotency.IdempotencyStore :: public static final java.time.Duration com.smss.chassis.idempotency.IdempotencyStore.DEFAULT_RETENTION
 com.smss.chassis.idempotency.IdempotencyStore :: type interface
 com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.IDEMPOTENCY_KEY
-com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.PURGE_BEFORE_SETTING
-com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.RETENTION_DELETE_POLICY
-com.smss.chassis.idempotency.IdempotencyTables :: public static final java.lang.String com.smss.chassis.idempotency.IdempotencyTables.RETENTION_READ_POLICY
 com.smss.chassis.idempotency.IdempotencyTables :: public static java.lang.String com.smss.chassis.idempotency.IdempotencyTables.migrationSql(java.lang.String)
 com.smss.chassis.idempotency.IdempotencyTables :: type class
 com.smss.chassis.idempotency.StoredResponse :: public boolean com.smss.chassis.idempotency.StoredResponse.equals(java.lang.Object)
@@ -376,8 +374,6 @@ com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxG
 com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxGuard com.smss.chassis.inbox.InboxGuard.unimplemented()
 com.smss.chassis.inbox.InboxGuard :: type interface
 com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.AGGREGATE_SEQ
-com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.GAP_BEFORE_SETTING
-com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.GAP_SWEEP_READ_POLICY
 com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.INBOX
 com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.PARKED
 com.smss.chassis.inbox.InboxTables :: public static java.lang.String com.smss.chassis.inbox.InboxTables.migrationSql(java.lang.String)
@@ -451,9 +447,6 @@ com.smss.chassis.outbox.OutboxRetentionJob :: public void com.smss.chassis.outbo
 com.smss.chassis.outbox.OutboxRetentionJob :: type class
 com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.AGGREGATE_SEQ
 com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.OUTBOX
-com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.PURGE_BEFORE_SETTING
-com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.RETENTION_DELETE_POLICY
-com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.RETENTION_READ_POLICY
 com.smss.chassis.outbox.OutboxTables :: public static java.lang.String com.smss.chassis.outbox.OutboxTables.migrationSql(java.lang.String)
 com.smss.chassis.outbox.OutboxTables :: type class
 com.smss.chassis.problem.ApiProblemException :: extends java.lang.RuntimeException
@@ -522,6 +515,7 @@ com.smss.chassis.problem.ProblemMessages :: type class
 com.smss.chassis.tenant.CachingTenantDirectory :: implements com.smss.chassis.tenant.TenantDirectory
 com.smss.chassis.tenant.CachingTenantDirectory :: public com.smss.chassis.tenant.CachingTenantDirectory(com.smss.chassis.tenant.TenantDirectory,java.time.Duration,com.smss.chassis.clock.SmssClock)
 com.smss.chassis.tenant.CachingTenantDirectory :: public java.time.Duration com.smss.chassis.tenant.CachingTenantDirectory.ttl()
+com.smss.chassis.tenant.CachingTenantDirectory :: public java.util.Collection<com.smss.chassis.tenant.TenantPlacement> com.smss.chassis.tenant.CachingTenantDirectory.placements()
 com.smss.chassis.tenant.CachingTenantDirectory :: public java.util.Optional<com.smss.chassis.tenant.TenantPlacement> com.smss.chassis.tenant.CachingTenantDirectory.lookup(java.util.UUID)
 com.smss.chassis.tenant.CachingTenantDirectory :: public static final java.time.Duration com.smss.chassis.tenant.CachingTenantDirectory.DEFAULT_TTL
 com.smss.chassis.tenant.CachingTenantDirectory :: public void com.smss.chassis.tenant.CachingTenantDirectory.invalidate(java.util.UUID)
@@ -535,6 +529,14 @@ com.smss.chassis.tenant.GlobalTableRegistry :: public static com.smss.chassis.te
 com.smss.chassis.tenant.GlobalTableRegistry :: public static com.smss.chassis.tenant.GlobalTableRegistry com.smss.chassis.tenant.GlobalTableRegistry.of(java.lang.String...)
 com.smss.chassis.tenant.GlobalTableRegistry :: public static final java.lang.String com.smss.chassis.tenant.GlobalTableRegistry.RESOURCE
 com.smss.chassis.tenant.GlobalTableRegistry :: type class
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.IDEMPOTENCY_PURGE
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.INBOX_EXPIRED_GAPS
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.OUTBOX_PURGE
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.POLICY_PREFIX
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.ROLE_SUFFIX
+com.smss.chassis.tenant.MaintenanceRole :: public static java.lang.String com.smss.chassis.tenant.MaintenanceRole.provisioningSql(java.lang.String)
+com.smss.chassis.tenant.MaintenanceRole :: public static java.lang.String com.smss.chassis.tenant.MaintenanceRole.roleName(java.lang.String)
+com.smss.chassis.tenant.MaintenanceRole :: type class
 com.smss.chassis.tenant.MissingTenantException :: extends java.lang.IllegalStateException
 com.smss.chassis.tenant.MissingTenantException :: public com.smss.chassis.tenant.MissingTenantException()
 com.smss.chassis.tenant.MissingTenantException :: type class
@@ -559,6 +561,7 @@ com.smss.chassis.tenant.TenantDataSource :: public static javax.sql.DataSource c
 com.smss.chassis.tenant.TenantDataSource :: public static javax.sql.DataSource com.smss.chassis.tenant.TenantDataSource.wrap(javax.sql.DataSource,com.smss.chassis.tenant.TenantDirectory,java.util.function.Function<java.lang.String, javax.sql.DataSource>)
 com.smss.chassis.tenant.TenantDataSource :: type class
 com.smss.chassis.tenant.TenantDirectory :: public abstract java.util.Optional<com.smss.chassis.tenant.TenantPlacement> com.smss.chassis.tenant.TenantDirectory.lookup(java.util.UUID)
+com.smss.chassis.tenant.TenantDirectory :: public default java.util.Collection<com.smss.chassis.tenant.TenantPlacement> com.smss.chassis.tenant.TenantDirectory.placements()
 com.smss.chassis.tenant.TenantDirectory :: public static com.smss.chassis.tenant.CachingTenantDirectory com.smss.chassis.tenant.TenantDirectory.cached(com.smss.chassis.tenant.TenantDirectory)
 com.smss.chassis.tenant.TenantDirectory :: public static com.smss.chassis.tenant.CachingTenantDirectory com.smss.chassis.tenant.TenantDirectory.cached(com.smss.chassis.tenant.TenantDirectory,java.time.Duration,com.smss.chassis.clock.SmssClock)
 com.smss.chassis.tenant.TenantDirectory :: public static com.smss.chassis.tenant.TenantDirectory com.smss.chassis.tenant.TenantDirectory.pooled()

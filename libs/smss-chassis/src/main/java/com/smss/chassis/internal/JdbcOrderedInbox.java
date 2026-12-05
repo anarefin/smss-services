@@ -8,11 +8,10 @@ import com.smss.chassis.inbox.EventsEndpoint;
 import com.smss.chassis.inbox.GapPolicy;
 import com.smss.chassis.inbox.InboxTables;
 import com.smss.chassis.inbox.OrderedInbox;
+import com.smss.chassis.tenant.MaintenanceRole;
 import com.smss.chassis.tenant.TenantContext;
-import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -49,8 +48,6 @@ public final class JdbcOrderedInbox implements OrderedInbox {
     private static final String NEXT_PARKED = "SELECT event_id, envelope::text, exception_id FROM " + InboxTables.PARKED
             + " WHERE consumer = ? AND aggregate_id = ? AND aggregate_seq = ? ORDER BY parked_at LIMIT 1 FOR UPDATE";
     private static final String UNPARK = "DELETE FROM " + InboxTables.PARKED + " WHERE consumer = ? AND event_id = ?";
-    private static final String EXPIRED = "SELECT mfi_id, consumer, event_id FROM " + InboxTables.PARKED
-            + " WHERE exception_id IS NULL AND parked_at < CAST(? AS timestamptz) ORDER BY parked_at";
     private static final String LOCK_EXPIRED = "SELECT p.envelope::text, p.parked_at, s.last_seq FROM "
             + InboxTables.PARKED + " p JOIN " + InboxTables.AGGREGATE_SEQ + " s"
             + " ON s.mfi_id = p.mfi_id AND s.consumer = p.consumer AND s.aggregate_id = p.aggregate_id"
@@ -174,36 +171,22 @@ public final class JdbcOrderedInbox implements OrderedInbox {
         return true;
     }
 
+    /** Held events past the cutoff in every placement, through the maintenance function (no tenant policy). */
     private List<Object[]> expired(Instant cutoff) {
+        OffsetDateTime at = OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC);
         List<Object[]> out = new ArrayList<>();
-        try (Connection c = dataSource.getConnection()) {
-            boolean autoCommit = c.getAutoCommit();
-            c.setAutoCommit(false);
-            try {
-                try (PreparedStatement set = c.prepareStatement("SELECT set_config(?, ?, true)")) {
-                    set.setString(1, InboxTables.GAP_BEFORE_SETTING);
-                    set.setString(2, cutoff.toString());
-                    set.execute();
-                }
-                try (PreparedStatement ps = c.prepareStatement(EXPIRED)) {
-                    ps.setString(1, cutoff.toString());
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            out.add(new Object[] {rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class)});
-                        }
+        MaintenanceSql.onEveryPlacement(dataSource, MaintenanceRole.INBOX_EXPIRED_GAPS, 1, (c, sql) -> {
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setObject(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new Object[] {rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class)});
                     }
                 }
-                c.commit();
-                return out;
-            } catch (SQLException | RuntimeException e) {
-                c.rollback();
-                throw e;
-            } finally {
-                c.setAutoCommit(autoCommit);
             }
-        } catch (SQLException e) {
-            throw new IllegalStateException("gap sweep failed: " + e.getMessage(), e);
-        }
+            return null;
+        });
+        return out;
     }
 
     private RaisedException sequenceException(String type, String consumer, EventEnvelope envelope, String why) {

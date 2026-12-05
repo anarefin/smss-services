@@ -4,6 +4,8 @@ import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
 import com.smss.chassis.clock.SmssClock;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +20,16 @@ public interface TenantDirectory {
 
     /** The placement of {@code mfiId}, or empty when the directory does not know the MFI. */
     Optional<TenantPlacement> lookup(UUID mfiId);
+
+    /**
+     * Every level-2 and level-3 placement the directory knows (level-1 MFIs may be left out). The
+     * cross-tenant jobs (outbox and idempotency retention, inbox gap sweep) run in the shared pool and
+     * in each distinct schema and database listed here. Default: none, every MFI at level 1. A directory
+     * bound to institution-iam must override it (CHANGE-REQUESTS #12). Since 0.3.0.
+     */
+    default Collection<TenantPlacement> placements() {
+        return List.of();
+    }
 
     /** Every MFI at level 1: the directory for a service before it is bound to institution-iam. */
     static TenantDirectory pooled() {

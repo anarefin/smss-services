@@ -1,6 +1,7 @@
 package com.smss.chassis.testing;
 
 import com.smss.chassis.tenant.GlobalTableRegistry;
+import com.smss.chassis.tenant.MaintenanceRole;
 import com.smss.chassis.tenant.TenantContext;
 import com.smss.chassis.tenant.TenantDataSource;
 import java.sql.Connection;
@@ -92,14 +93,15 @@ public final class RlsTestHarness {
 
     /**
      * Creates a service role and its schema like the Compose init script: role {@code schema}, LOGIN,
-     * no SUPERUSER, no BYPASSRLS, owning schema {@code schema}, {@code search_path = schema}.
-     * Returns the role name.
+     * no SUPERUSER, no BYPASSRLS, owning schema {@code schema}, {@code search_path = schema}; then
+     * provisions its {@link MaintenanceRole} as the superuser. Returns the role name.
      */
     public String createServiceSchema(String schema) {
         String s = identifier(schema);
         run(adminUser, database, "CREATE ROLE " + s + " LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '" + SERVICE_PASSWORD + "';"
                 + "CREATE SCHEMA " + s + " AUTHORIZATION " + s + ";"
                 + "ALTER ROLE " + s + " SET search_path = " + s + ";");
+        run(adminUser, database, MaintenanceRole.provisioningSql(s));
         return s;
     }
 
@@ -117,6 +119,7 @@ public final class RlsTestHarness {
         String r = identifier(serviceRole);
         run(adminUser, database, "CREATE DATABASE " + db);
         run(adminUser, db, "REVOKE ALL ON SCHEMA public FROM PUBLIC; CREATE SCHEMA " + r + " AUTHORIZATION " + r + ";");
+        run(adminUser, db, MaintenanceRole.provisioningSql(r));
     }
 
     /** Connections as {@code role} to the default database, without tenant scoping. */
@@ -158,9 +161,45 @@ public final class RlsTestHarness {
     }
 
     /**
+     * FR-PLT-011: fails unless the {@link MaintenanceRole} of {@code serviceRole} is sealed: it exists,
+     * cannot log in, is neither SUPERUSER nor BYPASSRLS, and no role is a member of it, so no session
+     * can {@code SET ROLE} to it and use the policies granted to it.
+     */
+    public void assertMaintenanceRoleSealed(String serviceRole) {
+        String problem = maintenanceRoleProblem(MaintenanceRole.roleName(identifier(serviceRole)));
+        if (problem != null) {
+            throw new AssertionError(problem);
+        }
+    }
+
+    private String maintenanceRoleProblem(String role) {
+        try (Connection c = adminDataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("""
+                        SELECT r.rolcanlogin, r.rolsuper, r.rolbypassrls,
+                               (SELECT count(*) FROM pg_auth_members m WHERE m.roleid = r.oid)
+                        FROM pg_roles r WHERE r.rolname = ?""")) {
+            ps.setString(1, role);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return "maintenance role " + role + " does not exist";
+                }
+                if (rs.getBoolean(1) || rs.getBoolean(2) || rs.getBoolean(3)) {
+                    return "maintenance role " + role + " can log in or is SUPERUSER/BYPASSRLS";
+                }
+                if (rs.getLong(4) != 0) {
+                    return "maintenance role " + role + " has members who could SET ROLE to it";
+                }
+                return null;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
      * FR-PLT-011: fails unless {@code schema.table} has {@code mfi_id uuid NOT NULL}, row level
      * security enabled and forced, a policy on {@code app.mfi_id} for every command, and no policy
-     * that ignores the tenant setting.
+     * that ignores the tenant setting, except policies {@code TO} a sealed {@link MaintenanceRole} only.
      */
     public void assertTenantScoped(String schema, String table) {
         List<String> problems = tenantProblems(schema, table);
@@ -271,7 +310,15 @@ public final class RlsTestHarness {
                 if (usesTenant && "ALL".equals(policy[0]) && policy[3].equals("PERMISSIVE")) {
                     tenantPolicy = true;
                 } else if (!usesTenant && policy[3].equals("PERMISSIVE")) {
-                    problems.add("policy " + policy[4] + " ignores " + TenantDataSource.TENANT_SETTING);
+                    String role = policy[5];
+                    if (role == null || !role.endsWith(MaintenanceRole.ROLE_SUFFIX)) {
+                        problems.add("policy " + policy[4] + " ignores " + TenantDataSource.TENANT_SETTING);
+                    } else {
+                        String sealed = maintenanceRoleProblem(role);
+                        if (sealed != null) {
+                            problems.add("policy " + policy[4] + ": " + sealed);
+                        }
+                    }
                 }
             }
             if (!tenantPolicy) {
@@ -327,16 +374,19 @@ public final class RlsTestHarness {
         }
     }
 
-    /** cmd, qual, with_check, permissive, name. */
+    /** cmd, qual, with_check, permissive, name, the only role (null unless exactly one non-public role). */
     private static List<String[]> policies(Connection c, String schema, String table) throws SQLException {
         List<String[]> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cmd, qual, with_check, permissive, policyname FROM pg_policies WHERE schemaname = ? AND tablename = ?")) {
+                "SELECT cmd, qual, with_check, permissive, policyname,"
+                        + " CASE WHEN cardinality(roles) = 1 AND roles[1] <> 'public' THEN roles[1] END"
+                        + " FROM pg_policies WHERE schemaname = ? AND tablename = ?")) {
             ps.setString(1, schema);
             ps.setString(2, table);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)});
+                    out.add(new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                            rs.getString(6)});
                 }
             }
         }

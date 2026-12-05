@@ -5,6 +5,7 @@ import com.smss.chassis.Stability;
 import com.smss.chassis.clock.SmssClock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,6 +50,12 @@ public final class CachingTenantDirectory implements TenantDirectory {
             entries.put(mfiId, entry);
         }
         return entry.placement();
+    }
+
+    /** The source's {@link TenantDirectory#placements()}, read through on every call (jobs only). */
+    @Override
+    public Collection<TenantPlacement> placements() {
+        return Objects.requireNonNull(source.placements(), "directory returned null placements");
     }
 
     /** Drops the cached placement of {@code mfiId}: the directory changed it. */

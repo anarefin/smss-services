@@ -1,7 +1,6 @@
 package com.smss.chassis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -14,6 +13,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -79,17 +81,26 @@ class PublicApiDocumentationTest {
         assertEquals(List.of(), missing);
     }
 
+    /**
+     * The capabilities still UNIMPLEMENTED, by name. Remove a type when its ticket ships; the set may
+     * become empty.
+     */
+    private static final Set<String> EXPECTED_UNIMPLEMENTED = Set.of(
+            "com.smss.chassis.audit.AuditWriter",      // smss-chassis#09
+            "com.smss.chassis.usage.UsageMeter");      // smss-chassis#12
+
     @Test
     void CH01_everyUnimplementedEntryPointFailsLoudly() throws Exception {
         List<Class<?>> unimplemented = PublicApi.apiTypes().stream()
                 .filter(c -> c.getAnnotation(Api.class) != null)
                 .filter(c -> c.getAnnotation(Api.class).stability() == Stability.UNIMPLEMENTED)
                 .toList();
-        // Shrinks as delivering tickets ship (smss-chassis#02 TenantDataSource, #04 OutboxPublisher, ...).
-        assertFalse(unimplemented.isEmpty(), "expected the unimplemented capabilities, got " + unimplemented);
-        int calls = 0;
+        assertEquals(new TreeSet<>(EXPECTED_UNIMPLEMENTED),
+                unimplemented.stream().map(Class::getName).collect(Collectors.toCollection(TreeSet::new)),
+                "UNIMPLEMENTED types differ from the expected set: update EXPECTED_UNIMPLEMENTED with the ticket");
         for (Class<?> type : unimplemented) {
             String ticket = type.getAnnotation(Api.class).ticket();
+            int calls = 0;
             if (type.isInterface()) {
                 Object placeholder = type.getMethod("unimplemented").invoke(null);
                 for (Method m : type.getMethods()) {
@@ -107,8 +118,8 @@ class PublicApiDocumentationTest {
                     }
                 }
             }
+            assertTrue(calls >= 1, type.getName() + " has no entry point to exercise");
         }
-        assertTrue(calls >= unimplemented.size(), "only " + calls + " entry points exercised");
     }
 
     private static void expectNotYetImplemented(Class<?> type, Method m, Object target, String ticket) throws Exception {

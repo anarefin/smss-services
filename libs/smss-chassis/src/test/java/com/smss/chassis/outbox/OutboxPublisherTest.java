@@ -291,7 +291,7 @@ class OutboxPublisherTest {
         String count = "SELECT count(*) FROM outbox WHERE aggregate_id = ?";
         assertEquals(0, jdbc.queryForObject(count, Long.class, loanId), "no tenant, no job setting: zero rows");
         long seenByA = TenantContext.callAs(MFI_A, () -> tx.execute(s -> {
-            jdbc.queryForObject("SELECT set_config('" + OutboxTables.PURGE_BEFORE_SETTING + "', ?, true)", String.class,
+            jdbc.queryForObject("SELECT set_config('app.outbox_purge_before', ?, true)", String.class,
                     NOW.toString());
             jdbc.update("DELETE FROM outbox WHERE aggregate_id = ?", loanId);
             return jdbc.queryForObject(count, Long.class, loanId) + countOther(loanId);

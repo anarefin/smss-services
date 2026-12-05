@@ -170,6 +170,33 @@ public final class VaultFieldProtector implements FieldProtector {
 
     private static Map<?, ?> call(RestClient http, Supplier<String> token, String operation, String path,
                                   Map<String, String> body) {
+        try {
+            return callOnce(http, token, operation, path, body);
+        } catch (VaultForbidden e) {
+            // A token file may have been rotated since it was last read (CHANGE-REQUESTS #11): re-read, retry once.
+            if (token instanceof VaultTokenFile file && file.refresh()) {
+                try {
+                    return callOnce(http, token, operation, path, body);
+                } catch (VaultForbidden again) {
+                    throw again.failure;
+                }
+            }
+            throw e.failure;
+        }
+    }
+
+    /** A 403 from Vault, carrying the exception to throw if a retry does not help. */
+    private static final class VaultForbidden extends RuntimeException {
+        private final IllegalStateException failure;
+
+        VaultForbidden(IllegalStateException failure) {
+            super(null, null, false, false);
+            this.failure = failure;
+        }
+    }
+
+    private static Map<?, ?> callOnce(RestClient http, Supplier<String> token, String operation, String path,
+                                      Map<String, String> body) {
         String t = token.get();
         if (t == null || t.isBlank()) {
             throw new IllegalStateException("No Vault token for " + operation);
@@ -185,7 +212,12 @@ public final class VaultFieldProtector implements FieldProtector {
             }
             return response;
         } catch (RestClientResponseException e) {
-            throw new IllegalStateException("Vault " + operation + " failed with HTTP " + e.getStatusCode().value(), null);
+            IllegalStateException failure =
+                    new IllegalStateException("Vault " + operation + " failed with HTTP " + e.getStatusCode().value(), null);
+            if (e.getStatusCode().value() == 403) {
+                throw new VaultForbidden(failure);
+            }
+            throw failure;
         } catch (RestClientException e) {
             throw new IllegalStateException("Vault " + operation + " failed: " + e.getClass().getSimpleName(), null);
         }

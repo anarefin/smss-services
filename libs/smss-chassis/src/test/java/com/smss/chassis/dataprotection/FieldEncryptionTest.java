@@ -9,16 +9,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.smss.chassis.tenant.TenantContext;
 import com.smss.chassis.tenant.TenantDataSource;
 import com.smss.chassis.testing.RlsTestHarness;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * FR-SHR-090 (smss-chassis#13) on real PostgreSQL with RLS on and a real Vault loaded by the Compose
@@ -139,6 +145,33 @@ class FieldEncryptionTest {
         assertNotEquals(p1.ciphertext(), p2.ciphertext());
         assertEquals(p1.keyedHash(), p2.keyedHash());
         assertEquals(h1, p1.keyedHash());
+    }
+
+    @Test
+    void FR_SHR_090_theScopedTokenIsReadFromVaultTokenFileAndReReadWhenItChangesOrOn403(@TempDir Path dir)
+            throws IOException {
+        Path file = dir.resolve("token");
+        Files.writeString(file, VaultTestSupport.serviceToken() + "\n");
+        FieldProtector fromFile = FieldProtector.vault(VaultTestSupport.address(), file);
+        String hash = fromFile.searchHash(ProtectedField.PHONE, "+255700000111");
+        assertEquals(protector.searchHash(ProtectedField.PHONE, "+255700000111"), hash);
+
+        // The file changes (rotated to a token Vault refuses): the next call reads it and fails with 403.
+        String revoked = "r".repeat(VaultTestSupport.serviceToken().length());
+        Files.writeString(file, revoked);
+        Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2026-01-01T00:00:00Z")));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> fromFile.searchHash(ProtectedField.PHONE, "+255700000111"));
+        assertTrue(e.getMessage().contains("403"), e.getMessage());
+        assertFalse(e.getMessage().contains(revoked), "never prints the token");
+
+        // Rotated back with the same size and modification time, so change detection misses it: the 403
+        // makes the protector re-read the file and retry once.
+        Files.writeString(file, VaultTestSupport.serviceToken());
+        Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2026-01-01T00:00:00Z")));
+        assertEquals(hash, fromFile.searchHash(ProtectedField.PHONE, "+255700000111"));
+        assertThrows(IllegalStateException.class,
+                () -> FieldProtector.vault(VaultTestSupport.address(), dir.resolve("missing")));
     }
 
     @Test

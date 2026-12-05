@@ -2,7 +2,10 @@ package com.smss.chassis.inbox;
 
 import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
+import com.smss.chassis.internal.MaintenanceSql;
 import com.smss.chassis.internal.SqlIdentifiers;
+import com.smss.chassis.tenant.MaintenanceRole;
+import java.util.List;
 import com.smss.chassis.tenant.TenantDataSource;
 
 /**
@@ -26,28 +29,20 @@ public final class InboxTables {
     /** {@link OrderedInbox}: events held until the missing aggregate_seq arrives. Since 0.3.0. */
     public static final String PARKED = "inbox_parked";
 
-    /** Transaction-local setting the gap sweep sets to its cutoff instant (ISO-8601). */
-    public static final String GAP_BEFORE_SETTING = "app.inbox_gap_before";
-
-    /** Policy letting the gap sweep find held events past the gap timeout, without tenant. */
-    public static final String GAP_SWEEP_READ_POLICY = "inbox_parked_gap_sweep_read";
-
     private InboxTables() {
     }
 
     /**
      * Repeatable Flyway SQL for {@link OrderedInbox} (§18.3 ordering, OI-17): {@code schema.inbox_aggregate_seq}
-     * and {@code schema.inbox_parked}, both tenant-scoped with forced RLS (FR-PLT-011). The held-event
-     * table has one more policy, {@value #GAP_SWEEP_READ_POLICY}: SELECT only, only on a connection with
-     * no tenant and {@value #GAP_BEFORE_SETTING} set, and only rows held before that instant. Run it after
-     * {@link #migrationSql}.
+     * and {@code schema.inbox_parked}, both tenant-scoped with forced RLS (FR-PLT-011). The gap sweep
+     * finds held events of every MFI only through the {@link MaintenanceRole} function
+     * {@value MaintenanceRole#INBOX_EXPIRED_GAPS}: the held-event table's only other policy is SELECT
+     * {@code TO} the service's maintenance role. Run it after {@link #migrationSql}.
      */
     public static String orderingMigrationSql(String schema) {
         String s = SqlIdentifiers.require("schema", schema);
         String seq = s + "." + AGGREGATE_SEQ;
         String parked = s + "." + PARKED;
-        String sweep = "nullif(current_setting('" + TenantDataSource.TENANT_SETTING + "', true), '') IS NULL"
-                + " AND parked_at < nullif(current_setting('" + GAP_BEFORE_SETTING + "', true), '')::timestamptz";
         return String.join("\n",
                 "CREATE TABLE IF NOT EXISTS " + seq + " (",
                 "    mfi_id       uuid   NOT NULL,",
@@ -73,8 +68,7 @@ public final class InboxTables {
                         + " WHERE exception_id IS NULL;",
                 TenantDataSource.rlsMigrationSql(s, AGGREGATE_SEQ),
                 TenantDataSource.rlsMigrationSql(s, PARKED),
-                "DROP POLICY IF EXISTS " + GAP_SWEEP_READ_POLICY + " ON " + parked + ";",
-                "CREATE POLICY " + GAP_SWEEP_READ_POLICY + " ON " + parked + " FOR SELECT USING (" + sweep + ");");
+                MaintenanceSql.tableAccess(s, PARKED, List.of("SELECT"), List.of("inbox_parked_gap_sweep_read")));
     }
 
     /** Repeatable Flyway SQL creating {@code schema.inbox} with tenant-scoped RLS (FR-PLT-011). */

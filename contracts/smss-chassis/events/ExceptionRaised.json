@@ -19,7 +19,7 @@
       "required": ["exception_id", "type", "severity", "source_service", "source_record", "owner_role", "sla"],
       "properties": {
         "exception_id": {
-          "description": "Id the raising service gives the exception; exception.Resolved and exceptions.StatusChanged refer to it.",
+          "description": "Id the raising service gives the exception; exception.Resolved refers to it.",
           "$ref": "EventEnvelope.json#/$defs/uuid"
         },
         "type": {

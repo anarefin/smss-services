@@ -2,7 +2,10 @@ package com.smss.chassis.outbox;
 
 import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
+import com.smss.chassis.internal.MaintenanceSql;
 import com.smss.chassis.internal.SqlIdentifiers;
+import com.smss.chassis.tenant.MaintenanceRole;
+import java.util.List;
 import com.smss.chassis.tenant.TenantDataSource;
 
 /**
@@ -15,10 +18,11 @@ import com.smss.chassis.tenant.TenantDataSource;
  * deleted; it is never cleaned up.
  *
  * <p>Both tables are tenant-scoped ({@code mfi_id uuid NOT NULL}, RLS forced, policy
- * {@value TenantDataSource#TENANT_POLICY}). The outbox has two more policies for the
- * {@link OutboxRetentionJob} (decision proposal G6), {@value #RETENTION_READ_POLICY} and
- * {@value #RETENTION_DELETE_POLICY}: they apply only on a connection with no tenant set and
- * {@value #PURGE_BEFORE_SETTING} set, and then only to rows that occurred before that instant.
+ * {@value TenantDataSource#TENANT_POLICY}). The {@link OutboxRetentionJob} (decision proposal G6)
+ * reaches old rows of every MFI only through the {@link MaintenanceRole} function
+ * {@value MaintenanceRole#OUTBOX_PURGE}: the outbox's only other policies are SELECT and DELETE
+ * {@code TO} the service's maintenance role, which no service session can become. No policy reads a
+ * session setting other than {@value TenantDataSource#TENANT_SETTING}.
  */
 @Api(stability = Stability.INCUBATING, since = "0.3.0")
 public final class OutboxTables {
@@ -29,25 +33,17 @@ public final class OutboxTables {
     /** Last assigned {@code aggregate_seq} per (mfi_id, aggregate_id). */
     public static final String AGGREGATE_SEQ = "outbox_aggregate_seq";
 
-    /** Transaction-local setting the retention job sets to the cutoff instant (ISO-8601). */
-    public static final String PURGE_BEFORE_SETTING = "app.outbox_purge_before";
-
-    /** Policy letting the retention job select rows past retention, without tenant. */
-    public static final String RETENTION_READ_POLICY = "outbox_retention_read";
-
-    /** Policy letting the retention job delete rows past retention, without tenant. */
-    public static final String RETENTION_DELETE_POLICY = "outbox_retention_delete";
-
-    private static final String RETENTION_PREDICATE =
-            "nullif(current_setting('" + TenantDataSource.TENANT_SETTING + "', true), '') IS NULL"
-                    + " AND occurred_at < nullif(current_setting('" + PURGE_BEFORE_SETTING + "', true), '')::timestamptz";
+    /** Pre-0.3.0 snapshot policies keyed on a session setting; the migration drops them. */
+    private static final List<String> LEGACY_POLICIES = List.of("outbox_retention_read", "outbox_retention_delete");
 
     private OutboxTables() {
     }
 
     /**
      * Repeatable Flyway SQL creating {@code schema.outbox} and {@code schema.outbox_aggregate_seq} with
-     * the §17.1 columns, the full §18.3 envelope and tenant-scoped RLS (FR-PLT-011).
+     * the §17.1 columns, the full §18.3 envelope and tenant-scoped RLS (FR-PLT-011), and gives the
+     * maintenance role of the migrating role SELECT and DELETE on the outbox (see {@link MaintenanceRole};
+     * fails when it was not provisioned).
      */
     public static String migrationSql(String schema) {
         String s = SqlIdentifiers.require("schema", schema);
@@ -79,9 +75,6 @@ public final class OutboxTables {
                 ");",
                 TenantDataSource.rlsMigrationSql(s, OUTBOX),
                 TenantDataSource.rlsMigrationSql(s, AGGREGATE_SEQ),
-                "DROP POLICY IF EXISTS " + RETENTION_READ_POLICY + " ON " + outbox + ";",
-                "DROP POLICY IF EXISTS " + RETENTION_DELETE_POLICY + " ON " + outbox + ";",
-                "CREATE POLICY " + RETENTION_READ_POLICY + " ON " + outbox + " FOR SELECT USING (" + RETENTION_PREDICATE + ");",
-                "CREATE POLICY " + RETENTION_DELETE_POLICY + " ON " + outbox + " FOR DELETE USING (" + RETENTION_PREDICATE + ");");
+                MaintenanceSql.tableAccess(s, OUTBOX, List.of("SELECT", "DELETE"), LEGACY_POLICIES));
     }
 }

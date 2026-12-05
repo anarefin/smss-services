@@ -4,10 +4,10 @@ import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
 import com.smss.chassis.clock.SmssClock;
 import com.smss.chassis.tenant.TenantContext;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
+import com.smss.chassis.internal.MaintenanceSql;
+import com.smss.chassis.tenant.MaintenanceRole;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,13 +15,17 @@ import org.springframework.scheduling.annotation.Scheduled;
 /**
  * Deletes the service's own outbox rows older than the retention, in batches (decision proposal G6,
  * NFR-ARC-004 mechanism). Only the owning service deletes its outbox rows: the job works on the
- * unqualified {@link OutboxTables#OUTBOX} of the service role's own schema, and cdc-relay never
- * deletes. Keep the retention longer than the relay's delivery and retry window.
+ * {@link OutboxTables#OUTBOX} of the service's own schemas, and cdc-relay never deletes.
+ *
+ * <p>Retention is by age only: the service cannot know whether cdc-relay has delivered a row (G6 says
+ * delete only delivered rows, but delivery state lives in the relay). Configure the retention longer
+ * than the relay's whole delivery and retry window, so no undelivered row is ever old enough to purge.
  *
  * <p>Register it as a bean with the service's tenant-scoped {@code DataSource}; with
  * {@code @EnableScheduling} it runs on {@value #CRON_PROPERTY} (default hourly). It runs without a
- * tenant: the outbox's retention policies (see {@link OutboxTables}) open only rows older than the
- * cutoff, and only for the job's own transaction.
+ * tenant in every placement of that DataSource (shared schema, each level-2 schema and level-3 database
+ * its {@code TenantDirectory} lists), through the {@link MaintenanceRole} function
+ * {@value MaintenanceRole#OUTBOX_PURGE}; no RLS policy opens rows to a tenantless session.
  */
 @Api(stability = Stability.INCUBATING, since = "0.3.0")
 public final class OutboxRetentionJob {
@@ -34,9 +38,6 @@ public final class OutboxRetentionJob {
 
     /** Spring property with the job's cron expression. */
     public static final String CRON_PROPERTY = "smss.outbox.retention.cron";
-
-    private static final String DELETE_BATCH = "DELETE FROM " + OutboxTables.OUTBOX + " WHERE id IN (SELECT id FROM "
-            + OutboxTables.OUTBOX + " WHERE occurred_at < CAST(? AS timestamptz) ORDER BY occurred_at LIMIT ?)";
 
     private final DataSource dataSource;
     private final SmssClock clock;
@@ -68,8 +69,8 @@ public final class OutboxRetentionJob {
     }
 
     /**
-     * Deletes every outbox row that occurred before {@code clock.now() - retention}, one batch per
-     * transaction, and returns how many it deleted.
+     * Deletes every outbox row that occurred before {@code clock.now() - retention} in every placement,
+     * one batch per transaction, and returns how many it deleted.
      *
      * @throws IllegalStateException when called with a tenant set: the job spans all MFIs of the schema
      */
@@ -77,42 +78,7 @@ public final class OutboxRetentionJob {
         if (TenantContext.current().isPresent()) {
             throw new IllegalStateException("The outbox retention job runs without a tenant");
         }
-        String cutoff = clock.now().minus(retention).toString();
-        long total = 0;
-        int deleted;
-        do {
-            deleted = deleteBatch(cutoff);
-            total += deleted;
-        } while (deleted == batchSize);
-        return total;
-    }
-
-    private int deleteBatch(String cutoff) {
-        try (Connection c = dataSource.getConnection()) {
-            boolean autoCommit = c.getAutoCommit();
-            c.setAutoCommit(false);
-            try {
-                try (PreparedStatement set = c.prepareStatement("SELECT set_config(?, ?, true)")) {
-                    set.setString(1, OutboxTables.PURGE_BEFORE_SETTING);
-                    set.setString(2, cutoff);
-                    set.execute();
-                }
-                int n;
-                try (PreparedStatement delete = c.prepareStatement(DELETE_BATCH)) {
-                    delete.setString(1, cutoff);
-                    delete.setInt(2, batchSize);
-                    n = delete.executeUpdate();
-                }
-                c.commit();
-                return n;
-            } catch (SQLException | RuntimeException e) {
-                c.rollback();
-                throw e;
-            } finally {
-                c.setAutoCommit(autoCommit);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("outbox retention batch failed: " + e.getMessage(), e);
-        }
+        Instant cutoff = clock.now().minus(retention);
+        return MaintenanceSql.purgeEveryPlacement(dataSource, MaintenanceRole.OUTBOX_PURGE, cutoff, batchSize);
     }
 }

@@ -4,7 +4,9 @@ import com.smss.chassis.Api;
 import com.smss.chassis.Stability;
 import com.smss.chassis.internal.Unimplemented;
 import com.smss.chassis.internal.VaultFieldProtector;
+import com.smss.chassis.internal.VaultTokenFile;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -57,6 +59,17 @@ public interface FieldProtector {
     static FieldProtector vault(URI vaultAddress, String token) {
         Objects.requireNonNull(token, "token");
         return vault(vaultAddress, () -> token);
+    }
+
+    /**
+     * As {@link #vault(URI, String)}, the token read from {@code tokenFile} ({@code VAULT_TOKEN_FILE},
+     * for example {@code /run/smss-vault/token}, which holds the service's scoped token; CHANGE-REQUESTS
+     * #11). The file is re-read when its modification time or size changes, and once more after a 403
+     * from Vault before the call is retried. The service's production wiring; the String overload is for
+     * tests. Since 0.3.0.
+     */
+    static FieldProtector vault(URI vaultAddress, Path tokenFile) {
+        return vault(vaultAddress, new VaultTokenFile(tokenFile));
     }
 
     /** As {@link #vault(URI, String)}, the token read on every call (for renewed tokens). */

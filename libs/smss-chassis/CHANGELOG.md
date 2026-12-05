@@ -11,6 +11,38 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ## [Unreleased] (next MINOR, 0.3.0)
 
+### Security (review fixes: purge/sweep via SECURITY DEFINER, all placements, RLS isolation tests)
+- **Tenancy hole closed.** The setting-keyed RLS policies of the 0.3.0 snapshots
+  (`outbox_retention_read/delete` on `app.outbox_purge_before`, `idempotency_retention_read/delete`
+  on `app.idempotency_purge_before`, `inbox_parked_gap_sweep_read` on `app.inbox_gap_before`) let any
+  tenantless session read or delete every MFI's rows by setting the value itself. They are gone (the
+  migrations drop them), and so are the constants `OutboxTables.PURGE_BEFORE_SETTING` /
+  `RETENTION_READ_POLICY` / `RETENTION_DELETE_POLICY`, the same three on `IdempotencyTables`, and
+  `InboxTables.GAP_BEFORE_SETTING` / `GAP_SWEEP_READ_POLICY` (never released).
+- New `tenant.MaintenanceRole`: `provisioningSql(serviceRole)` (superuser, once per database) creates
+  the sealed role and schema `<serviceRole>_maintenance` (NOLOGIN, no members, no BYPASSRLS) with the
+  SECURITY DEFINER functions `outbox_purge`, `idempotency_purge` and `inbox_expired_gaps`. They refuse
+  a tenant session, take the cutoff as a typed argument, are executable only by the service role and
+  return only a count or (mfi_id, consumer, event_id). The table migrations grant that role access
+  through policies `TO` it only; they fail if it was not provisioned.
+- `OutboxRetentionJob`, `IdempotencyRetentionJob` and the gap sweep (`OrderedInbox.escalateExpiredGaps`,
+  `InboxGapEscalationJob`) call those functions and now run in every placement of the service's
+  `DataSource` built with `TenantDataSource.wrap(shared, directory, dedicatedDatabases)`: the shared
+  schema, every level-2 schema and every level-3 database that the new
+  `TenantDirectory.placements()` (default: none) lists. `CachingTenantDirectory.placements()` reads
+  through. The cutoff is passed as a typed `timestamptz`, no longer as an ISO string.
+- `RlsTestHarness`: `createServiceSchema` and `createDedicatedDatabase` provision the maintenance role;
+  new `assertMaintenanceRoleSealed(serviceRole)`; `assertTenantScoped` / `assertSchemaCompliant` accept
+  a policy that ignores `app.mfi_id` only when it is `TO` a sealed maintenance role.
+- Outbox retention stays age-based (G6 "delivered only" is not knowable to the service): public-api.md
+  states that the retention must exceed cdc-relay's delivery and retry window.
+- `ExceptionStatusHandler` / `ExceptionStatusChange` are marked EXPERIMENTAL / provisional until
+  exceptions-recon#01 publishes exceptions.StatusChanged (CHANGE-REQUESTS #4); `ExceptionRaised.json`
+  no longer describes exceptions-recon's own event.
+- `FieldProtector.vault(URI, Path tokenFile)` (CHANGE-REQUESTS #11): reads the scoped Vault token from
+  `VAULT_TOKEN_FILE` (`/run/smss-vault/token`), re-reads it when the file changes and once after a
+  403 before one retry. The String overload stays for tests.
+
 ### Security (review fixes: idempotency principal binding, body cap, exception event source check)
 - `IdempotencyFilter` binds every stored key to the caller's principal (the verified token's `sub`
   from `CallerIdentities`; no token counts as its own principal) through the request hash. Another
@@ -248,8 +280,8 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   `ActivityIdempotency.runOnce(ActivityIdempotency.currentKey(), ...)`; the store needs
   `IdempotencyTables.migrationSql` (#06). Unit-test workflows with `TemporalTestKit` from the test fixtures.
 - Field encryption (#13): replace `FieldProtector.unimplemented()` with
-  `FieldProtector.vault(URI.create(${VAULT_ADDR}), ${VAULT_TOKEN})` (both already in the Compose
-  service environment). Add `ProtectedColumns.migrationSql("<schema>", "<table>", "nida")` (and
+  `FieldProtector.vault(URI.create(${VAULT_ADDR}), Path.of(${VAULT_TOKEN_FILE}))` (Compose sets
+  `/run/smss-vault/token`; services no longer get `VAULT_TOKEN`, CHANGE-REQUESTS #11). Add `ProtectedColumns.migrationSql("<schema>", "<table>", "nida")` (and
   `phone`, `date_of_birth`) after `rlsMigrationSql` in Flyway; never keep a plaintext column. Store
   the three parts of `protect(...)`; search with `WHERE nida_hash = :searchHash`. After an operator
   rotates `smss-field-encryption`, run `ProtectedFieldRewrapper.rewrap(...)` per MFI (for example a
@@ -265,8 +297,13 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   clock, objectMapper, correlationIdSupplier)` on the same tenant-scoped `DataSource` your
   transaction manager uses, and call it in the `@Transactional` method that saves the entity.
 - Build messages with the constructor without `aggregateSeq`; a non-zero `aggregateSeq` is refused.
+- Before the first Flyway migration, have the platform run `MaintenanceRole.provisioningSql("<role>")`
+  as a superuser in the shared database and in every level-3 MFI database (the outbox, idempotency and
+  ordering migrations fail without it); the RLS harness does this in `createServiceSchema` /
+  `createDedicatedDatabase`. A service whose directory places MFIs at level 2 or 3 overrides
+  `TenantDirectory.placements()` so the jobs visit those schemas and databases.
 - Register `new OutboxRetentionJob(dataSource, clock, retention, batchSize)` as a bean and enable
-  scheduling. Keep the retention longer than cdc-relay's delivery and retry window.
+  scheduling. Retention is age-based: keep it longer than cdc-relay's whole delivery and retry window.
 - The publisher uses spring-jdbc from the service's classpath (`compileOnly` in the chassis).
 - Consumers: add `InboxTables.migrationSql("<schema>")` to a Flyway migration and drop any own inbox
   table. Replace `InboxGuard.unimplemented()` with `InboxGuard.jdbc(dataSource, transactionManager,

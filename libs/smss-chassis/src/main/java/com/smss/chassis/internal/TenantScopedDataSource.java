@@ -13,6 +13,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
@@ -36,6 +40,69 @@ public final class TenantScopedDataSource {
         InvocationHandler handler = new DataSourceHandler(shared, directory, dedicated);
         return (DataSource) Proxy.newProxyInstance(TenantScopedDataSource.class.getClassLoader(),
                 new Class<?>[] {DataSource.class}, handler);
+    }
+
+    /**
+     * Tenantless DataSources, one per distinct placement of {@code dataSource}: the shared pool with the
+     * role's default schema, then each level-2 schema and level-3 database (with its schema, if any) its
+     * directory lists in {@link TenantDirectory#placements()}. Connections have an empty tenant setting
+     * (and the placement's search_path) and are reset on close. A DataSource not made by
+     * {@link #create} is returned as is.
+     */
+    public static List<DataSource> placements(DataSource dataSource) {
+        if (!Proxy.isProxyClass(dataSource.getClass())
+                || !(Proxy.getInvocationHandler(dataSource) instanceof DataSourceHandler h)) {
+            return List.of(dataSource);
+        }
+        if (TenantContext.current().isPresent()) {
+            throw new IllegalStateException("Placement-wide maintenance runs without a tenant");
+        }
+        Map<List<String>, DataSource> targets = new LinkedHashMap<>();
+        targets.put(Arrays.asList(null, null), tenantless(h.shared(), null));
+        if (h.directory() != null) {
+            for (TenantPlacement p : h.directory().placements()) {
+                List<String> key = Arrays.asList(p.database(), p.schema());
+                if (targets.containsKey(key)) {
+                    continue;
+                }
+                DataSource target = h.shared();
+                if (p.level() == TenancyLevel.DEDICATED_DATABASE) {
+                    target = h.dedicated().apply(p.database());
+                    if (target == null) {
+                        throw new IllegalStateException("No connection pool for dedicated database " + p.database());
+                    }
+                }
+                targets.put(key, tenantless(target, p.schema()));
+            }
+        }
+        return List.copyOf(targets.values());
+    }
+
+    private static DataSource tenantless(DataSource target, String schema) {
+        return (DataSource) Proxy.newProxyInstance(TenantScopedDataSource.class.getClassLoader(),
+                new Class<?>[] {DataSource.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getConnection": {
+                            Connection connection = target.getConnection();
+                            try {
+                                apply(connection, "", schema);
+                            } catch (SQLException | RuntimeException e) {
+                                closeQuietly(connection, e);
+                                throw e;
+                            }
+                            return Proxy.newProxyInstance(TenantScopedDataSource.class.getClassLoader(),
+                                    new Class<?>[] {Connection.class}, new ConnectionHandler(connection, schema != null));
+                        }
+                        case "toString":
+                            return "TenantlessPlacement[" + schema + ", " + target + "]";
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "equals":
+                            return proxy == args[0];
+                        default:
+                            return call(target, method, args);
+                    }
+                });
     }
 
     private record DataSourceHandler(DataSource shared, TenantDirectory directory, Function<String, DataSource> dedicated)

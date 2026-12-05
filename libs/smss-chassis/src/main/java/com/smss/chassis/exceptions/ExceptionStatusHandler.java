@@ -18,7 +18,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Consumes exceptions.StatusChanged (exceptions-recon, D-04) for the exceptions this service raised:
+ * <b>EXPERIMENTAL / provisional</b> until exceptions-recon#01 publishes the exceptions.StatusChanged
+ * schema (contracts/CHANGE-REQUESTS.md #4): the event type name and the payload field names
+ * {@value #EXCEPTION_ID_FIELD} and {@value #STATUS_FIELD} are guesses and may change in a breaking way
+ * in any 0.x release. Do not build on it beyond a feature flag.
+ *
+ * <p>Consumes exceptions.StatusChanged (exceptions-recon, D-04) for the exceptions this service raised:
  * call {@link #handle} from the {@code POST /events} handler (inside
  * {@link com.smss.chassis.inbox.InboxGuard#handleOnce}, so the tenant and transaction are set). An
  * exception this service did not raise for the event's MFI is ignored. The last status is kept in
@@ -37,13 +42,13 @@ import tools.jackson.databind.JsonNode;
 @Api(stability = Stability.INCUBATING, since = "0.3.0", ticket = "smss-chassis#10")
 public final class ExceptionStatusHandler {
 
-    /** Event type published by exceptions-recon (D-04, §18.4). */
+    /** EXPERIMENTAL (provisional name, CHANGE-REQUESTS #4): event type expected from exceptions-recon (D-04, §18.4). */
     public static final String STATUS_CHANGED = "exceptions.StatusChanged";
 
-    /** Payload field with the exception_id of the matching exception.Raised. */
+    /** EXPERIMENTAL (provisional, CHANGE-REQUESTS #4): payload field with the exception_id of the matching exception.Raised. */
     public static final String EXCEPTION_ID_FIELD = "exception_id";
 
-    /** Payload field with the new status. */
+    /** EXPERIMENTAL (provisional, CHANGE-REQUESTS #4): payload field with the new status. */
     public static final String STATUS_FIELD = "status";
 
     private static final String FIND = "SELECT type, source_record_type, source_record_id FROM "
