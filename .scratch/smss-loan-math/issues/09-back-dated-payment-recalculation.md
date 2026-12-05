@@ -6,7 +6,7 @@
 
 **Blocked by:** #03 Daily accrual with due-date true-up; #04 Days past due (DPD) with unpaid tolerance; #08 Penalty charging and repayment allocation waterfall (pure functions)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Given a payment with value date V earlier than the last processed date, when recalculation runs, then the output is a list of adjustment amounts per component (interest accrued, penalties, principal/interest due) with posting date = today and value date = V, plus the recomputed DPD for each affected day.
 - [x] Given a payment whose value date is on or after the last processed date, then no recalculation occurs and an empty adjustment set is returned.
