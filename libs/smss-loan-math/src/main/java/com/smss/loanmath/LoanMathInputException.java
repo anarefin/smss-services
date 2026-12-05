@@ -26,7 +26,7 @@ public class LoanMathInputException extends IllegalArgumentException {
     /**
      * The calculation has no solution for these inputs, for example an effective annual rate whose
      * cash flows add up to less than the net amount received, or a solver that reached its
-     * iteration cap. Since 0.5.0.
+     * iteration cap. Since 0.6.0.
      */
     public static final String NO_SOLUTION = "LOAN_MATH_NO_SOLUTION";
 

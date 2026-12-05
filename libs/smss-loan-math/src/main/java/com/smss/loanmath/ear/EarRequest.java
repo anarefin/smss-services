@@ -31,7 +31,7 @@ public record EarRequest(
     /**
      * Builds the request from the loan as disbursed: P_net = principal − Σ charges deducted at payout
      * (every mandatory fee and premium taken from the disbursement). Charges paid with instalments
-     * go in {@code cashFlows} in their period. Since 0.5.0.
+     * go in {@code cashFlows} in their period. Since 0.6.0.
      *
      * @throws LoanMathInputException {@link LoanMathInputException#INVALID_TERMS} for a missing
      *         principal or a missing or negative deducted charge

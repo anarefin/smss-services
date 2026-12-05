@@ -15,7 +15,7 @@ import java.util.List;
  * @param bands class bands for the loan type (general BR-LSV-006, housing BR-LSV-008)
  * @param restructuredHeldClass class held by a restructured loan (FR-LSV-042), or null
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#05")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#05")
 public record ClassificationRequest(
         String loanId,
         LocalDate asOf,

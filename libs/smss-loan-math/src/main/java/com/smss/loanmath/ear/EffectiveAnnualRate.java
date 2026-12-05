@@ -44,13 +44,13 @@ import java.util.List;
 @Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#07")
 public final class EffectiveAnnualRate {
 
-    /** Method identifier of the SRS §15.6 internal-rate formula. Since 0.5.0. */
+    /** Method identifier of the SRS §15.6 internal-rate formula. Since 0.6.0. */
     public static final String SRS_15_6_IRR = "SRS-15.6-IRR";
 
-    /** Solver tolerance: the final bracket on the periodic rate is no wider than this. Since 0.5.0. */
+    /** Solver tolerance: the final bracket on the periodic rate is no wider than this. Since 0.6.0. */
     public static final BigDecimal TOLERANCE = new BigDecimal("1E-12");
 
-    /** Solver cap on bracketing plus bisection steps. Since 0.5.0. */
+    /** Solver cap on bracketing plus bisection steps. Since 0.6.0. */
     public static final int MAX_ITERATIONS = 200;
 
     private static final MathContext MC = MathContext.DECIMAL128;
