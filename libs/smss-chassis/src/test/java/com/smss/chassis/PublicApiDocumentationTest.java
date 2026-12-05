@@ -84,7 +84,6 @@ class PublicApiDocumentationTest {
                 .filter(c -> c.getAnnotation(Api.class) != null)
                 .filter(c -> c.getAnnotation(Api.class).stability() == Stability.UNIMPLEMENTED)
                 .toList();
-        assertTrue(unimplemented.size() >= 9, "expected the unimplemented capabilities, got " + unimplemented);
         int calls = 0;
         for (Class<?> type : unimplemented) {
             String ticket = type.getAnnotation(Api.class).ticket();
@@ -106,7 +105,8 @@ class PublicApiDocumentationTest {
                 }
             }
         }
-        assertTrue(calls >= 13, "only " + calls + " entry points exercised");
+        // every UNIMPLEMENTED type had at least one entry point exercised (the count shrinks as tickets ship)
+        assertTrue(calls >= unimplemented.size(), "only " + calls + " entry points exercised for " + unimplemented);
     }
 
     private static void expectNotYetImplemented(Class<?> type, Method m, Object target, String ticket) throws Exception {

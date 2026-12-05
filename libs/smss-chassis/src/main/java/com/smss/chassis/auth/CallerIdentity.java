@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * Identity of a verified inbound caller (user or service), taken from its JWT (D-14, §18.1: the
- * tenant comes from the token only).
+ * tenant comes from the token only). {@link CallerIdentities#current()} gives it to the service layer.
  *
  * @param subject  token subject
  * @param clientId Keycloak client id (azp)
@@ -21,5 +21,10 @@ public record CallerIdentity(String subject, String clientId, Set<String> roles,
         Objects.requireNonNull(subject, "subject");
         Objects.requireNonNull(clientId, "clientId");
         roles = Set.copyOf(roles);
+    }
+
+    /** {@code true} when the token carries realm role {@code role} (for example "accountant"). */
+    public boolean hasRole(String role) {
+        return role != null && roles.contains(role);
     }
 }

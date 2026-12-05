@@ -63,6 +63,19 @@ com.smss.chassis.audit.AuditEntry :: type record
 com.smss.chassis.audit.AuditWriter :: public abstract void com.smss.chassis.audit.AuditWriter.record(com.smss.chassis.audit.AuditEntry)
 com.smss.chassis.audit.AuditWriter :: public static com.smss.chassis.audit.AuditWriter com.smss.chassis.audit.AuditWriter.unimplemented()
 com.smss.chassis.audit.AuditWriter :: type interface
+com.smss.chassis.auth.CallerContextFilter :: extends org.springframework.web.filter.OncePerRequestFilter
+com.smss.chassis.auth.CallerContextFilter :: protected void com.smss.chassis.auth.CallerContextFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,jakarta.servlet.FilterChain) throws jakarta.servlet.ServletException,java.io.IOException
+com.smss.chassis.auth.CallerContextFilter :: public com.smss.chassis.auth.CallerContextFilter()
+com.smss.chassis.auth.CallerContextFilter :: public com.smss.chassis.auth.CallerContextFilter(com.smss.chassis.tenant.TenantResolver)
+com.smss.chassis.auth.CallerContextFilter :: type class
+com.smss.chassis.auth.CallerIdentities :: public static com.smss.chassis.auth.CallerIdentity com.smss.chassis.auth.CallerIdentities.fromJwt(org.springframework.security.oauth2.jwt.Jwt)
+com.smss.chassis.auth.CallerIdentities :: public static com.smss.chassis.auth.CallerIdentity com.smss.chassis.auth.CallerIdentities.require()
+com.smss.chassis.auth.CallerIdentities :: public static final java.lang.String com.smss.chassis.auth.CallerIdentities.CLIENT_CLAIM
+com.smss.chassis.auth.CallerIdentities :: public static final java.lang.String com.smss.chassis.auth.CallerIdentities.MFI_ID_CLAIM
+com.smss.chassis.auth.CallerIdentities :: public static final java.lang.String com.smss.chassis.auth.CallerIdentities.ROLES_CLAIM
+com.smss.chassis.auth.CallerIdentities :: public static java.util.Optional<com.smss.chassis.auth.CallerIdentity> com.smss.chassis.auth.CallerIdentities.current()
+com.smss.chassis.auth.CallerIdentities :: type class
+com.smss.chassis.auth.CallerIdentity :: public boolean com.smss.chassis.auth.CallerIdentity.hasRole(java.lang.String)
 com.smss.chassis.auth.CallerIdentity :: public com.smss.chassis.auth.CallerIdentity(java.lang.String,java.lang.String,java.util.Set<java.lang.String>,java.util.UUID)
 com.smss.chassis.auth.CallerIdentity :: public final boolean com.smss.chassis.auth.CallerIdentity.equals(java.lang.Object)
 com.smss.chassis.auth.CallerIdentity :: public final int com.smss.chassis.auth.CallerIdentity.hashCode()
@@ -72,7 +85,34 @@ com.smss.chassis.auth.CallerIdentity :: public java.lang.String com.smss.chassis
 com.smss.chassis.auth.CallerIdentity :: public java.util.Set<java.lang.String> com.smss.chassis.auth.CallerIdentity.roles()
 com.smss.chassis.auth.CallerIdentity :: public java.util.UUID com.smss.chassis.auth.CallerIdentity.mfiId()
 com.smss.chassis.auth.CallerIdentity :: type record
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: implements com.smss.chassis.auth.ServiceTokenProvider
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public com.smss.chassis.auth.ClientCredentialsTokenProvider(java.net.URI,java.lang.String,java.lang.String)
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public com.smss.chassis.auth.ClientCredentialsTokenProvider(java.net.URI,java.lang.String,java.lang.String,java.time.Duration,com.smss.chassis.clock.SmssClock,org.springframework.web.client.RestClient)
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public java.lang.String com.smss.chassis.auth.ClientCredentialsTokenProvider.accessToken()
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public java.lang.String com.smss.chassis.auth.ClientCredentialsTokenProvider.clientId()
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public java.lang.String com.smss.chassis.auth.ClientCredentialsTokenProvider.toString()
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public static final java.time.Duration com.smss.chassis.auth.ClientCredentialsTokenProvider.DEFAULT_REFRESH_SKEW
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: public void com.smss.chassis.auth.ClientCredentialsTokenProvider.invalidate()
+com.smss.chassis.auth.ClientCredentialsTokenProvider :: type class
+com.smss.chassis.auth.ProblemSecurityHandler :: implements org.springframework.security.web.AuthenticationEntryPoint
+com.smss.chassis.auth.ProblemSecurityHandler :: implements org.springframework.security.web.access.AccessDeniedHandler
+com.smss.chassis.auth.ProblemSecurityHandler :: protected void com.smss.chassis.auth.ProblemSecurityHandler.write(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,int,java.lang.String) throws java.io.IOException
+com.smss.chassis.auth.ProblemSecurityHandler :: public com.smss.chassis.auth.ProblemSecurityHandler()
+com.smss.chassis.auth.ProblemSecurityHandler :: public com.smss.chassis.auth.ProblemSecurityHandler(com.smss.chassis.problem.ProblemMessages)
+com.smss.chassis.auth.ProblemSecurityHandler :: public void com.smss.chassis.auth.ProblemSecurityHandler.commence(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,org.springframework.security.core.AuthenticationException) throws java.io.IOException
+com.smss.chassis.auth.ProblemSecurityHandler :: public void com.smss.chassis.auth.ProblemSecurityHandler.handle(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,org.springframework.security.access.AccessDeniedException) throws java.io.IOException
+com.smss.chassis.auth.ProblemSecurityHandler :: type class
+com.smss.chassis.auth.ServiceRestClients :: public static org.springframework.http.client.ClientHttpRequestInterceptor com.smss.chassis.auth.ServiceRestClients.interceptor(com.smss.chassis.auth.ServiceTokenProvider)
+com.smss.chassis.auth.ServiceRestClients :: public static org.springframework.web.client.RestClient$Builder com.smss.chassis.auth.ServiceRestClients.configure(org.springframework.web.client.RestClient$Builder,com.smss.chassis.auth.ServiceTokenProvider)
+com.smss.chassis.auth.ServiceRestClients :: type class
+com.smss.chassis.auth.ServiceSecurity :: public static final java.lang.String com.smss.chassis.auth.ServiceSecurity.DEFAULT_AUDIENCE
+com.smss.chassis.auth.ServiceSecurity :: public static final java.util.List<java.lang.String> com.smss.chassis.auth.ServiceSecurity.PUBLIC_PATHS
+com.smss.chassis.auth.ServiceSecurity :: public static org.springframework.security.config.annotation.web.builders.HttpSecurity com.smss.chassis.auth.ServiceSecurity.apply(org.springframework.security.config.annotation.web.builders.HttpSecurity,org.springframework.security.oauth2.jwt.JwtDecoder) throws java.lang.Exception
+com.smss.chassis.auth.ServiceSecurity :: public static org.springframework.security.config.annotation.web.builders.HttpSecurity com.smss.chassis.auth.ServiceSecurity.apply(org.springframework.security.config.annotation.web.builders.HttpSecurity,org.springframework.security.oauth2.jwt.JwtDecoder,com.smss.chassis.tenant.TenantResolver) throws java.lang.Exception
+com.smss.chassis.auth.ServiceSecurity :: public static org.springframework.security.oauth2.jwt.JwtDecoder com.smss.chassis.auth.ServiceSecurity.jwtDecoder(java.lang.String,java.lang.String,java.lang.String)
+com.smss.chassis.auth.ServiceSecurity :: type class
 com.smss.chassis.auth.ServiceTokenProvider :: public abstract java.lang.String com.smss.chassis.auth.ServiceTokenProvider.accessToken()
+com.smss.chassis.auth.ServiceTokenProvider :: public static com.smss.chassis.auth.ServiceTokenProvider com.smss.chassis.auth.ServiceTokenProvider.clientCredentials(java.net.URI,java.lang.String,java.lang.String)
 com.smss.chassis.auth.ServiceTokenProvider :: public static com.smss.chassis.auth.ServiceTokenProvider com.smss.chassis.auth.ServiceTokenProvider.unimplemented()
 com.smss.chassis.auth.ServiceTokenProvider :: type interface
 com.smss.chassis.clock.SmssClock :: public abstract java.time.Instant com.smss.chassis.clock.SmssClock.now()
@@ -83,6 +123,22 @@ com.smss.chassis.clock.SmssClock :: public static com.smss.chassis.clock.SmssClo
 com.smss.chassis.clock.SmssClock :: public static com.smss.chassis.clock.SmssClock com.smss.chassis.clock.SmssClock.system()
 com.smss.chassis.clock.SmssClock :: public static final java.time.ZoneId com.smss.chassis.clock.SmssClock.EAT
 com.smss.chassis.clock.SmssClock :: type interface
+com.smss.chassis.correlation.CorrelationId :: public static <T> T com.smss.chassis.correlation.CorrelationId.callWith(java.lang.String,java.util.function.Supplier<T>)
+com.smss.chassis.correlation.CorrelationId :: public static boolean com.smss.chassis.correlation.CorrelationId.isValid(java.lang.String)
+com.smss.chassis.correlation.CorrelationId :: public static final java.lang.String com.smss.chassis.correlation.CorrelationId.HEADER
+com.smss.chassis.correlation.CorrelationId :: public static final java.lang.String com.smss.chassis.correlation.CorrelationId.LOG_PATTERN
+com.smss.chassis.correlation.CorrelationId :: public static final java.lang.String com.smss.chassis.correlation.CorrelationId.MDC_KEY
+com.smss.chassis.correlation.CorrelationId :: public static final java.lang.String com.smss.chassis.correlation.CorrelationId.SPAN_ID_MDC_KEY
+com.smss.chassis.correlation.CorrelationId :: public static final java.lang.String com.smss.chassis.correlation.CorrelationId.TRACE_ID_MDC_KEY
+com.smss.chassis.correlation.CorrelationId :: public static java.lang.String com.smss.chassis.correlation.CorrelationId.newId()
+com.smss.chassis.correlation.CorrelationId :: public static java.util.Optional<java.lang.String> com.smss.chassis.correlation.CorrelationId.current()
+com.smss.chassis.correlation.CorrelationId :: public static void com.smss.chassis.correlation.CorrelationId.runWith(java.lang.String,java.lang.Runnable)
+com.smss.chassis.correlation.CorrelationId :: type class
+com.smss.chassis.correlation.CorrelationIdFilter :: extends org.springframework.web.filter.OncePerRequestFilter
+com.smss.chassis.correlation.CorrelationIdFilter :: protected void com.smss.chassis.correlation.CorrelationIdFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest,jakarta.servlet.http.HttpServletResponse,jakarta.servlet.FilterChain) throws jakarta.servlet.ServletException,java.io.IOException
+com.smss.chassis.correlation.CorrelationIdFilter :: public com.smss.chassis.correlation.CorrelationIdFilter()
+com.smss.chassis.correlation.CorrelationIdFilter :: public static final java.lang.String com.smss.chassis.correlation.CorrelationIdFilter.TRACEPARENT
+com.smss.chassis.correlation.CorrelationIdFilter :: type class
 com.smss.chassis.dataprotection.FieldProtector :: public abstract com.smss.chassis.dataprotection.ProtectedValue com.smss.chassis.dataprotection.FieldProtector.protect(com.smss.chassis.dataprotection.ProtectedField,java.lang.String)
 com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.String com.smss.chassis.dataprotection.FieldProtector.reveal(com.smss.chassis.dataprotection.ProtectedField,com.smss.chassis.dataprotection.ProtectedValue)
 com.smss.chassis.dataprotection.FieldProtector :: public abstract java.lang.String com.smss.chassis.dataprotection.FieldProtector.searchHash(com.smss.chassis.dataprotection.ProtectedField,java.lang.String)

@@ -18,6 +18,28 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 - Every Money factory and operation refuses a value beyond NUMERIC(18,2) (more than 16 integer
   digits) with `ArithmeticException`, so nothing is truncated on the way to the database.
 
+### Added (smss-chassis#08, D-14: service-to-service client-credentials JWT)
+- `ServiceTokenProvider` is implemented (was UNIMPLEMENTED, now INCUBATING):
+  `ServiceTokenProvider.clientCredentials(tokenUri, clientId, clientSecret)`.
+- `ClientCredentialsTokenProvider`: Keycloak client-credentials grant, token cached and refreshed
+  `DEFAULT_REFRESH_SKEW` (30 s [Default], configurable) before `expires_in`, time from `SmssClock`,
+  `invalidate()`; failures name client and HTTP status, never the secret or response body.
+- `ServiceRestClients.configure(RestClient.Builder, tokens)` / `interceptor(tokens)`: outbound calls
+  carry `Authorization: Bearer <token>` and the correlation ID header `X-Request-Id`.
+- `ServiceSecurity.jwtDecoder(issuerUri, jwkSetUri, audience)`: accepts only realm `smss` (exact
+  issuer), audience `smss` (`DEFAULT_AUDIENCE`), unexpired, keys from the JWK set, well-formed
+  `mfi_id`. `ServiceSecurity.apply(http, decoder[, tenantResolver])`: stateless resource server,
+  `/actuator/health/**` and `/actuator/info` open, everything else authenticated, realm roles as
+  `ROLE_<role>`, 401/403 as problem+json.
+- `CallerIdentities.current()` / `require()` / `fromJwt(jwt)` for the service layer;
+  `CallerIdentity.hasRole(role)`; `CallerContextFilter` runs the request with the token's `mfi_id`
+  as `TenantContext` (optionally checked with `TenantResolver`); `ProblemSecurityHandler`
+  (401 UNAUTHENTICATED with `WWW-Authenticate: Bearer`, 403 FORBIDDEN, English/Kiswahili).
+- `com.smss.chassis.correlation`: `CorrelationId` (header `X-Request-Id`, MDC `correlation_id`,
+  `callWith`/`runWith`, `LOG_PATTERN` with trace ID, span ID and correlation ID) and
+  `CorrelationIdFilter` (takes or creates the ID, replaces unsafe values, echoes it; uses the
+  `traceparent` trace ID for log lines when no tracer set `traceId`).
+
 ### Changed
 - `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
   `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.
@@ -34,6 +56,15 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.
   The chassis takes `jakarta.persistence` from the service's classpath (data-jpa).
 - Callers that fed `Money.parse` exponent or "+"-signed text must send a plain decimal instead.
+- Service-to-service auth (#08): add `spring-boot-starter-oauth2-resource-server` (Spring Security 7
+  is `compileOnly` in the chassis). Declare `JwtDecoder` with `ServiceSecurity.jwtDecoder(
+  ${KEYCLOAK_ISSUER_URI}, ${KEYCLOAK_JWK_SET_URI}, ServiceSecurity.DEFAULT_AUDIENCE)` and
+  `SecurityFilterChain` with `ServiceSecurity.apply(http, decoder).build()`; read the caller with
+  `CallerIdentities.require()`. For outbound calls build `ServiceTokenProvider.clientCredentials(
+  oauth2.token-uri, oauth2.client-id, oauth2.client-secret)` from Vault `secret/smss/<service>` and
+  `ServiceRestClients.configure(restClientBuilder.clone(), tokens)`. Set
+  `logging.pattern.correlation=` `CorrelationId.LOG_PATTERN` so log lines carry trace and correlation IDs.
+- Replace any `ServiceTokenProvider.unimplemented()` bean with `clientCredentials(...)`.
 
 ## [0.2.0] - 2026-12-05
 

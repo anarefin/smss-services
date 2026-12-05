@@ -8,8 +8,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Outbound calls carry a valid client-credentials JWT, refreshed before expiry.
-- [ ] Inbound calls without a valid token, or with a token from another realm, are rejected with problem+json.
-- [ ] Caller roles and tenant from the token are available to the service layer.
-- [ ] Correlation ID is propagated on outbound calls and appears in logs with the trace ID.
-- [ ] Test against a Keycloak Testcontainer.
+- [x] Outbound calls carry a valid client-credentials JWT, refreshed before expiry.
+- [x] Inbound calls without a valid token, or with a token from another realm, are rejected with problem+json.
+- [x] Caller roles and tenant from the token are available to the service layer.
+- [x] Correlation ID is propagated on outbound calls and appears in logs with the trace ID.
+- [x] Test against a Keycloak Testcontainer.
