@@ -39,10 +39,11 @@ SQL
   done
 }
 
-# scratch_restore <pgBackRest restore target options...>: prints the backup set used.
+# scratch_restore <pgBackRest restore target options...>: prints the backup set used. Repository 1 (daily)
+# unless SCRATCH_REPO names another (the restore test checks the monthly tier, repo 2).
 scratch_restore() {
   rm -rf "$SCRATCH"; mkdir -p "$SCRATCH"; chmod 0700 "$SCRATCH"
-  out=$(sh "$HERE/pgbackrest.sh" restore --repo=1 --pg1-path="$SCRATCH" --archive-mode=off --log-level-console=info "$@" 2>&1) \
+  out=$(sh "$HERE/pgbackrest.sh" restore --repo="${SCRATCH_REPO:-1}" --pg1-path="$SCRATCH" --archive-mode=off --log-level-console=info "$@" 2>&1) \
     || { printf '%s\n' "$out" >&2; return 1; }
   printf '%s\n' "$out" | sed -n 's/.*restore backup set \([0-9A-Z_-]*\).*/\1/p' | head -1
 }
@@ -70,9 +71,13 @@ scratch_stop() {
   rm -rf "$SCRATCH" "$SCRATCH.log"
 }
 
-# s3_put <local file> <key in the backup bucket>: evidence and extracts next to the backups (SigV4, scoped key).
+# s3_put <local file> <key in the backup bucket>: evidence and extracts next to the backups (SigV4, the
+# sidecar's own key). The credentials reach curl as a config on stdin (printf is a shell builtin), never as
+# an argument, so they do not show in the process list.
 s3_put() {
-  curl -fsS --aws-sigv4 "aws:amz:${PGBACKREST_REPO1_S3_REGION:-us-east-1}:s3" \
-    --user "${PGBACKREST_REPO1_S3_KEY}:$(cat "${SMSS_BACKUP_S3_SECRET_FILE:-/run/smss-backup-creds/pgbackrest}")" \
-    -T "$1" "${PGBACKREST_REPO1_S3_ENDPOINT}:${PGBACKREST_REPO1_STORAGE_PORT:-9000}/${PGBACKREST_REPO1_S3_BUCKET}/$2" >/dev/null
+  s3_secret=$(cat "${SMSS_BACKUP_S3_SECRET_FILE:-/run/smss-backup-creds/secret}") || return 1
+  printf 'user = "%s:%s"\n' "${SMSS_BACKUP_S3_KEY:?SMSS_BACKUP_S3_KEY required}" "$s3_secret" |
+    curl -fsS -K - --aws-sigv4 "aws:amz:${PGBACKREST_REPO1_S3_REGION:-us-east-1}:s3" \
+      -T "$1" "${PGBACKREST_REPO1_S3_ENDPOINT}:${PGBACKREST_REPO1_STORAGE_PORT:-9000}/${PGBACKREST_REPO1_S3_BUCKET}/$2" >/dev/null
+  rc=$?; unset s3_secret; return "$rc"
 }

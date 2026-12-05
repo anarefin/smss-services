@@ -32,3 +32,44 @@ smss_replication_slot:
     - backlog_bytes:
         usage: GAUGE
         description: WAL bytes not yet confirmed by the slot consumer
+
+# WAL archiving / RPO (platform-compose#06, NFR-AVL-003), cluster-wide (pg_stat_archiver, pg_wal/archive_status):
+#   smss_wal_archive_oldest_ready_age_seconds   age of the oldest completed WAL segment not yet archived (0: none)
+#   smss_wal_archive_ready_count                completed WAL segments waiting for archive_command
+#   smss_wal_archive_failed_count               pg_stat_archiver.failed_count (counter)
+#   smss_wal_archive_failing                    1 when the last archive attempt failed after the last success
+#   smss_wal_archive_last_archived_age_seconds  seconds since the last archived segment (-1: never)
+#   smss_wal_archive_wal_dropped_last_timestamp unix time pgBackRest last dropped WAL (archive-push queue full;
+#                                               marker smss_wal_dropped written by backup/pgbackrest.sh), 0: never
+# alerting/rules/backup.yml. Superuser / pg_monitor functions only; no service schema is read.
+smss_wal_archive:
+  query: |
+    SELECT coalesce(extract(epoch FROM now() - r.oldest), 0) AS oldest_ready_age_seconds,
+           r.ready AS ready_count,
+           s.failed_count,
+           CASE WHEN s.last_failed_time IS NOT NULL
+                 AND (s.last_archived_time IS NULL OR s.last_failed_time > s.last_archived_time) THEN 1 ELSE 0 END AS failing,
+           coalesce(extract(epoch FROM now() - s.last_archived_time), -1) AS last_archived_age_seconds,
+           coalesce(extract(epoch FROM (pg_stat_file('smss_wal_dropped', true)).modification), 0) AS wal_dropped_last_timestamp
+      FROM pg_stat_archiver s,
+           (SELECT min(modification) AS oldest, count(*) AS ready
+              FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready') r
+  metrics:
+    - oldest_ready_age_seconds:
+        usage: GAUGE
+        description: Age of the oldest completed WAL segment waiting to be archived
+    - ready_count:
+        usage: GAUGE
+        description: Completed WAL segments waiting to be archived
+    - failed_count:
+        usage: COUNTER
+        description: Failed archive_command attempts
+    - failing:
+        usage: GAUGE
+        description: 1 when the last archive attempt failed after the last success
+    - last_archived_age_seconds:
+        usage: GAUGE
+        description: Seconds since the last archived WAL segment
+    - wal_dropped_last_timestamp:
+        usage: GAUGE
+        description: Unix time pgBackRest last dropped WAL because the archive-push queue was full

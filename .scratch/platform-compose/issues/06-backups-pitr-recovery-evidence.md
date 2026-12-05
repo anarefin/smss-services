@@ -19,8 +19,18 @@
 
 ## Implementation notes
 
-- pgBackRest 2.58 in `smss/postgres:dev` (`deploy/postgres/Dockerfile`). Sidecars `pgbackrest` and `pgbackrest-reporting`; scripts are in `deploy/backup/`. The object-store principal `pgbackrest` is limited to `smss-backups`.
+- pgBackRest 2.58 in `smss/postgres:dev` (`deploy/postgres/Dockerfile`). Sidecars `pgbackrest` and `pgbackrest-reporting`; scripts are in `deploy/backup/`. Object-store principals: one key per cluster and role, limited to the stanza's own prefixes in `smss-backups` (see review fixes).
 - Single-MFI restore extracts the MFI's data from a PITR scratch instance (level 1 CSV by `mfi_id`, level 2 schema dump, level 3 database dump). Loading it into the live cluster is the runbook step, under the owning services' maker-checker.
 - Tests: `deploy/scripts/backup-test.sh` (`BACKUP_LIVE=0` for static only). `deploy/backup/tests/lib-test.sh` holds the unit tests. The live stage runs in an isolated project.
 - Side fixes: `objectstore/users.sh` used the action `s3:PutLifecycleConfiguration`, which RustFS 1.0.7 rejects, so `objectstore-users` failed. It now uses `s3:PutBucketLifecycle`. The no-egress and env-profile tests now leave out `build:` services labelled `com.smss.role: infrastructure` from the workload set.
 - WAL archiving is synchronous: with `archive-async`, PostgreSQL 18 restarted the cluster on the exit of pgBackRest's forked worker.
+
+## Review fixes
+- Security: `restore-mfi.sh` level 1 builds every COPY / `\copy` with `format('%I.%I', …, %L)`, skips (with a warning) tables whose names are not plain identifiers, names extracts `001.csv`… with a manifest `<schema>.<table>|<rows>|<file>`, runs with `pipefail` and fails on a failed table listing; unknown options go through `die`. Backup secrets never appear on a command line (`s3_put` feeds curl a config on stdin; `users.sh` creates a user with a throwaway secret and sets the real one with `passwd --password-file`).
+- Security: four backup principals instead of one: `pgbackrest-<stanza>-archive` (mounted in the cluster; put/get under its own stanza, `DeleteObject` denied) and `pgbackrest-<stanza>` (mounted in the sidecar; may expire its own stanza). The legacy `pgbackrest` user and key are removed. `SMSS_BACKUP_NONCURRENT_DAYS` (lifecycle on `smss-backups`) now defaults to 35 days (the PITR window) instead of 7; `0` disables the rule.
+- `compare_counts`: a table written during the test passes (`ACTIVE`) only if the restored count lies between the before and after counts; otherwise `OUT_OF_RANGE` fails.
+- Retention is time-based in all three repositories: `SMSS_BACKUP_MONTHLY_RETENTION_DAYS` (366) and `SMSS_BACKUP_YEARLY_RETENTION_DAYS` (3653) replace the count parameters `SMSS_BACKUP_MONTHLY_KEEP` / `SMSS_BACKUP_YEARLY_KEEP`.
+- RPO monitoring: postgres-exporter query `smss_wal_archive` and `alerting/rules/backup.yml` (`WalArchiveLag` > `SMSS_ALERT_WAL_ARCHIVE_LAG_SECONDS` = 60 s, `WalArchiveFailing`, `WalArchiveDropped` P1 from the marker `pgbackrest.sh` writes when the archive-push queue limit drops WAL). Only the operational cluster is scraped (the exporter's single target); the reporting store has no archive alert yet.
+- The restore test verifies the newest set of repo 2 and repo 3 (`pgbackrest verify --set`) and, on even months (`SMSS_RESTORE_TEST_TIER_RESTORE=alternate`), restores the newest monthly set into the scratch instance; results go into the evidence record (`tiers`).
+- RUNBOOK §5: a level-1 restore must also be run against `smss_reporting` through `pgbackrest-reporting`.
+- Live stage of `backup-test.sh` not rerun in the fix pass (static only).

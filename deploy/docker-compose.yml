@@ -90,9 +90,9 @@ x-service: &service
     start_period: 60s
 
 # ── PostgreSQL backups (platform-compose#06, NFR-AVL-003..006): pgBackRest to the object store ──
-# Three repositories in s3://smss-backups (one path each, own retention): /daily (daily full + continuous
-# WAL, time retention = PITR window), /monthly (12 kept), /yearly (10 kept). Every [Default] (OI-23) is a
-# variable: set it in profiles/<env>.env or the shell. Defaults here equal backup/lib.sh `param`.
+# Three repositories in s3://smss-backups (one path each, own retention, all time-based): /daily (daily full +
+# continuous WAL, retention = PITR window), /monthly (366 days = 12 months), /yearly (3653 days = 10 years).
+# Every [Default] (OI-23) is a variable: set it in profiles/<env>.env or the shell. Defaults here equal backup/lib.sh `param`.
 # The object-store secret is never in the environment: backup/pgbackrest.sh reads it from the mounted file.
 x-pgbackrest-env: &pgbackrest-env
   PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
@@ -115,7 +115,6 @@ x-pgbackrest-env: &pgbackrest-env
   PGBACKREST_REPO1_STORAGE_PORT: "9000"
   PGBACKREST_REPO1_S3_REGION: us-east-1
   PGBACKREST_REPO1_S3_URI_STYLE: path
-  PGBACKREST_REPO1_S3_KEY: pgbackrest
   PGBACKREST_REPO1_BUNDLE: "y"
   PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
   PGBACKREST_REPO1_RETENTION_FULL: ${SMSS_BACKUP_PITR_DAYS:-35}
@@ -126,9 +125,9 @@ x-pgbackrest-env: &pgbackrest-env
   PGBACKREST_REPO2_STORAGE_PORT: "9000"
   PGBACKREST_REPO2_S3_REGION: us-east-1
   PGBACKREST_REPO2_S3_URI_STYLE: path
-  PGBACKREST_REPO2_S3_KEY: pgbackrest
   PGBACKREST_REPO2_BUNDLE: "y"
-  PGBACKREST_REPO2_RETENTION_FULL: ${SMSS_BACKUP_MONTHLY_KEEP:-12}
+  PGBACKREST_REPO2_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO2_RETENTION_FULL: ${SMSS_BACKUP_MONTHLY_RETENTION_DAYS:-366}
   PGBACKREST_REPO2_RETENTION_ARCHIVE: "1"        # WAL kept only for the newest monthly; older ones stay consistent
   PGBACKREST_REPO3_TYPE: s3
   PGBACKREST_REPO3_PATH: /yearly
@@ -137,9 +136,9 @@ x-pgbackrest-env: &pgbackrest-env
   PGBACKREST_REPO3_STORAGE_PORT: "9000"
   PGBACKREST_REPO3_S3_REGION: us-east-1
   PGBACKREST_REPO3_S3_URI_STYLE: path
-  PGBACKREST_REPO3_S3_KEY: pgbackrest
   PGBACKREST_REPO3_BUNDLE: "y"
-  PGBACKREST_REPO3_RETENTION_FULL: ${SMSS_BACKUP_YEARLY_KEEP:-10}
+  PGBACKREST_REPO3_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO3_RETENTION_FULL: ${SMSS_BACKUP_YEARLY_RETENTION_DAYS:-3653}
   PGBACKREST_REPO3_RETENTION_ARCHIVE: "1"
 
 x-backup-params: &backup-params   # schedule and targets read by backup/lib.sh in the sidecars
@@ -147,22 +146,20 @@ x-backup-params: &backup-params   # schedule and targets read by backup/lib.sh i
   SMSS_BACKUP_RPO_SECONDS: ${SMSS_BACKUP_RPO_SECONDS:-300}
   SMSS_BACKUP_ARCHIVE_TIMEOUT: ${SMSS_BACKUP_ARCHIVE_TIMEOUT:-240}
   SMSS_BACKUP_PITR_DAYS: ${SMSS_BACKUP_PITR_DAYS:-35}
-  SMSS_BACKUP_MONTHLY_KEEP: ${SMSS_BACKUP_MONTHLY_KEEP:-12}
-  SMSS_BACKUP_YEARLY_KEEP: ${SMSS_BACKUP_YEARLY_KEEP:-10}
+  SMSS_BACKUP_MONTHLY_RETENTION_DAYS: ${SMSS_BACKUP_MONTHLY_RETENTION_DAYS:-366}
+  SMSS_BACKUP_YEARLY_RETENTION_DAYS: ${SMSS_BACKUP_YEARLY_RETENTION_DAYS:-3653}
   SMSS_BACKUP_DAILY_CRON: ${SMSS_BACKUP_DAILY_CRON:-0 1 * * *}
   SMSS_BACKUP_MONTHLY_CRON: ${SMSS_BACKUP_MONTHLY_CRON:-30 1 1 * *}
   SMSS_BACKUP_YEARLY_CRON: ${SMSS_BACKUP_YEARLY_CRON:-0 2 1 1 *}
   SMSS_RESTORE_TEST_CRON: ${SMSS_RESTORE_TEST_CRON:-0 3 2 * *}
   SMSS_RTO_TARGET_SECONDS: ${SMSS_RTO_TARGET_SECONDS:-14400}
+  SMSS_RESTORE_TEST_TIER_RESTORE: ${SMSS_RESTORE_TEST_TIER_RESTORE:-alternate}   # monthly-tier scratch restore: alternate|always|never
 
 # WAL archiving inside PostgreSQL: archive_timeout forces a segment switch at least every
 # SMSS_BACKUP_ARCHIVE_TIMEOUT seconds (240 < the 300 s RPO, NFR-AVL-003), pushed by archive_command at once.
-x-backup-creds: &backup-creds      # only pgBackRest's own object-store key (credentials-init: backup/pgbackrest)
-  type: volume
-  source: objectstore-creds
-  target: /run/smss-backup-creds
-  read_only: true
-  volume: { subpath: backup }
+# Each backup container mounts only its own object-store key (credentials-init: backup/<principal>/secret),
+# and names that principal in SMSS_BACKUP_S3_KEY (objectstore/users.sh): the clusters use the put/get-only
+# archive key, the sidecars the key that may expire (delete) backups of their own stanza.
 
 services:
   # ───────────────────────────── Infrastructure ─────────────────────────────
@@ -199,6 +196,7 @@ services:
     environment:
       <<: *pgbackrest-env
       PGBACKREST_STANZA: smss
+      SMSS_BACKUP_S3_KEY: pgbackrest-smss-archive
       PGBACKREST_LOG_LEVEL_CONSOLE: warn
       POSTGRES_DB: smss
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -214,7 +212,8 @@ services:
       - ./bootstrap/services.list:/opt/smss-services.list:ro
       - ./backup:/opt/smss-backup:ro
       - postgres-run:/var/run/postgresql     # socket shared with the backup sidecar
-      - *backup-creds
+      - { type: volume, source: objectstore-creds, target: /run/smss-backup-creds, read_only: true,
+          volume: { subpath: backup/pgbackrest-smss-archive } }
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]
     networks: [smss-internal, smss-edge]
     healthcheck:
@@ -239,6 +238,7 @@ services:
     environment:
       <<: *pgbackrest-env
       PGBACKREST_STANZA: smss-reporting
+      SMSS_BACKUP_S3_KEY: pgbackrest-smss-reporting-archive
       PGBACKREST_LOG_LEVEL_CONSOLE: warn
       POSTGRES_DB: smss_reporting
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -247,7 +247,8 @@ services:
       - reporting-postgres-data:/var/lib/postgresql
       - ./backup:/opt/smss-backup:ro
       - reporting-postgres-run:/var/run/postgresql
-      - *backup-creds
+      - { type: volume, source: objectstore-creds, target: /run/smss-backup-creds, read_only: true,
+          volume: { subpath: backup/pgbackrest-smss-reporting-archive } }
     ports: ["127.0.0.1:${REPORTING_PG_HOST_PORT:-5433}:5432"]
     networks: [smss-internal, smss-edge]
     healthcheck:
@@ -272,11 +273,13 @@ services:
     environment:
       <<: [*pgbackrest-env, *backup-params]
       PGBACKREST_STANZA: smss
+      SMSS_BACKUP_S3_KEY: pgbackrest-smss
     volumes:
       - postgres-data:/var/lib/postgresql:ro
       - postgres-run:/var/run/postgresql
       - ./backup:/opt/smss-backup:ro
-      - *backup-creds
+      - { type: volume, source: objectstore-creds, target: /run/smss-backup-creds, read_only: true,
+          volume: { subpath: backup/pgbackrest-smss } }
       - backup-work:/var/lib/smss-backup
     networks: [smss-internal]
     depends_on:
@@ -301,11 +304,13 @@ services:
     environment:
       <<: [*pgbackrest-env, *backup-params]
       PGBACKREST_STANZA: smss-reporting
+      SMSS_BACKUP_S3_KEY: pgbackrest-smss-reporting
     volumes:
       - reporting-postgres-data:/var/lib/postgresql:ro
       - reporting-postgres-run:/var/run/postgresql
       - ./backup:/opt/smss-backup:ro
-      - *backup-creds
+      - { type: volume, source: objectstore-creds, target: /run/smss-backup-creds, read_only: true,
+          volume: { subpath: backup/pgbackrest-smss-reporting } }
       - backup-work-reporting:/var/lib/smss-backup
     networks: [smss-internal]
     depends_on:
@@ -535,6 +540,8 @@ services:
       # GOVERNANCE | COMPLIANCE; empty = COMPLIANCE except SMSS_ENVIRONMENT=dev (GOVERNANCE)
       AUDIT_ROOTS_LOCK_MODE: ${AUDIT_ROOTS_LOCK_MODE:-}
       AUDIT_ROOTS_RETENTION_DAYS: ${AUDIT_ROOTS_RETENTION_DAYS:-3650}
+      # smss-backups: days an expired (noncurrent) backup object stays recoverable; 0 = keep forever (no rule)
+      SMSS_BACKUP_NONCURRENT_DAYS: ${SMSS_BACKUP_NONCURRENT_DAYS:-35}
       SMSS_ENVIRONMENT: ${SMSS_ENVIRONMENT:-dev}
     volumes: [./objectstore/bootstrap.sh:/smss/bootstrap.sh:ro]
     networks: [smss-internal]
@@ -718,6 +725,7 @@ services:
       - SMSS_ALERT_WAL_RETENTION_BYTES
       - SMSS_ALERT_RELAY_BACKLOG_BYTES
       - SMSS_ALERT_5XX_RATIO
+      - SMSS_ALERT_WAL_ARCHIVE_LAG_SECONDS
       - SMSS_AVAILABILITY_TARGET_IN_HOURS
       - SMSS_AVAILABILITY_TARGET_OUT_OF_HOURS
       - SMSS_AVAILABILITY_HOURS_START_EAT
@@ -825,6 +833,8 @@ services:
       DATA_DIR: /data
       STATUSPAGE_OPERATOR_ROLES: ${STATUSPAGE_OPERATOR_ROLES:-sse-platform-operator,sse-support-engineer}
       STATUSPAGE_RECENT_DAYS: ${STATUSPAGE_RECENT_DAYS:-14}
+      STATUSPAGE_IDEMPOTENCY_TTL_HOURS: ${STATUSPAGE_IDEMPOTENCY_TTL_HOURS:-24}    # stored Idempotency-Key answers
+      STATUSPAGE_IDEMPOTENCY_MAX_KEYS: ${STATUSPAGE_IDEMPOTENCY_MAX_KEYS:-10000}
       # NFR-AVL-002 [Default] notice period: maintenance is announced at least this many days ahead.
       SMSS_MAINTENANCE_NOTICE_DAYS: ${SMSS_MAINTENANCE_NOTICE_DAYS:-5}
       # NFR-AVL-002 permitted maintenance window, HH:MM EAT, start inclusive, end exclusive; may wrap midnight.
@@ -848,7 +858,7 @@ services:
       timeout: 5s
       retries: 10
 
-  postgres-exporter:   # replication-slot WAL retention and relay backlog (catalog views only)
+  postgres-exporter:   # replication-slot WAL retention, relay backlog, WAL archiving / RPO (catalog views only)
     <<: *small
     image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
     profiles: [obs]

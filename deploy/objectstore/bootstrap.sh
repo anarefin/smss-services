@@ -46,9 +46,19 @@ for b in smss-cdc-archive smss-documents smss-reports smss-backups; do
   s3 put-bucket-versioning --bucket "$b" --versioning-configuration Status=Enabled
 done
 # smss-backups (platform-compose#06): pgBackRest enforces retention itself (expire). Versioning keeps an
-# expired object as a noncurrent version for SMSS_BACKUP_NONCURRENT_DAYS (protection against an accidental or
-# malicious expire), after which the lifecycle rule removes it, so retention still bounds storage.
-s3 put-bucket-lifecycle-configuration --bucket smss-backups --lifecycle-configuration \
-  "{\"Rules\":[{\"ID\":\"expire-noncurrent\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"\"},\"NoncurrentVersionExpiration\":{\"NoncurrentDays\":${SMSS_BACKUP_NONCURRENT_DAYS:-7}},\"Expiration\":{\"ExpiredObjectDeleteMarker\":true}}]}" \
-  || echo "WARNING: lifecycle rule on smss-backups not accepted by the object store; noncurrent versions are kept"
+# expired or deleted object as a noncurrent version, so an accidental or malicious expire (the sidecar keys
+# may delete; no key may delete a version) can be undone for SMSS_BACKUP_NONCURRENT_DAYS. [Default] 35 days =
+# the PITR window, so a bad expire is always noticed by a monthly restore test before its data is gone; the
+# lifecycle rule then removes noncurrent versions so retention still bounds storage. 0 = no rule: every
+# version is kept for ever (storage grows without bound).
+NONCURRENT_DAYS="${SMSS_BACKUP_NONCURRENT_DAYS:-35}"
+case "$NONCURRENT_DAYS" in ''|*[!0-9]*) echo "SMSS_BACKUP_NONCURRENT_DAYS must be a whole number of days" >&2; exit 2 ;; esac
+if [ "$NONCURRENT_DAYS" -gt 0 ]; then
+  s3 put-bucket-lifecycle-configuration --bucket smss-backups --lifecycle-configuration \
+    "{\"Rules\":[{\"ID\":\"expire-noncurrent\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"\"},\"NoncurrentVersionExpiration\":{\"NoncurrentDays\":$NONCURRENT_DAYS},\"Expiration\":{\"ExpiredObjectDeleteMarker\":true}}]}" \
+    || echo "WARNING: lifecycle rule on smss-backups not accepted by the object store; noncurrent versions are kept"
+else
+  s3 delete-bucket-lifecycle --bucket smss-backups 2>/dev/null || true
+  echo "smss-backups: no lifecycle rule (SMSS_BACKUP_NONCURRENT_DAYS=0): noncurrent versions are kept"
+fi
 echo "object store bootstrap done (audit roots lock mode $LOCK_MODE)"

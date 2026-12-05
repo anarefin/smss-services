@@ -29,6 +29,7 @@ Errors are RFC 9457 application/problem+json with a stable `code`.
 scope = {"platform": true} | {"mfi_ids": ["<mfi>", ...]}. Times are ISO-8601 with an offset.
 """
 import base64
+import copy
 import datetime as dt
 import hashlib
 import hmac
@@ -173,8 +174,13 @@ STATUS_RANK = {"operational": 0, "maintenance": 1, "unknown": 2, "degraded": 3, 
 
 class StatusPage:
     def __init__(self, policy, health, services, clock=None, data_dir=None, recent_days=14,
-                 operator_roles=("sse-platform-operator", "sse-support-engineer")):
+                 operator_roles=("sse-platform-operator", "sse-support-engineer"),
+                 idempotency_ttl_hours=24, idempotency_max_keys=10000):
         self.policy = policy
+        # Stored Idempotency-Key answers are replayed for this long, then forgotten; at most this many are kept
+        # (oldest dropped first), so state.json cannot grow without bound.
+        self.idempotency_ttl = dt.timedelta(hours=idempotency_ttl_hours)
+        self.idempotency_max = int(idempotency_max_keys)
         self.operator_roles = set(operator_roles)
         self.health = health                 # () -> {component: {"up": 0|1|None, "ready": 0|1|None}} or None
         self.services = list(services)
@@ -187,6 +193,8 @@ class StatusPage:
         if path and os.path.exists(path):
             with open(path) as f:
                 self.state.update(json.load(f))
+        for entry in self.state["idempotency"].values():      # entries stored before expiry existed
+            entry.setdefault("at", self.clock().isoformat())
 
     # ── persistence ──
     def _path(self, name):
@@ -206,18 +214,31 @@ class StatusPage:
         self.state["seq"][kind] += 1
         return "%s-%04d" % (kind, self.state["seq"][kind])
 
+    def _expire_idempotency(self, now):
+        keys = self.state["idempotency"]
+        cutoff = now - self.idempotency_ttl
+        for k in [k for k, v in keys.items() if dt.datetime.fromisoformat(v["at"]) < cutoff]:
+            del keys[k]
+        if len(keys) >= self.idempotency_max:                  # dicts keep insertion order: oldest first
+            for k in list(keys)[:len(keys) - self.idempotency_max + 1]:
+                del keys[k]
+
     def idempotent(self, key, request, run):
-        """Replays the stored (status, body) for a repeated key; a key reused with another request is refused."""
+        """Replays the stored (status, body) for a repeated key; a key reused with another request is refused.
+        Keys are remembered for idempotency_ttl_hours (bounded by idempotency_max_keys)."""
         digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
         with self.lock:
+            now = self.clock()
+            self._expire_idempotency(now)
             seen = self.state["idempotency"].get(key)
             if seen:
                 if seen["request"] != digest:
                     raise Problem(422, "IDEMPOTENCY_KEY_REUSED", "Idempotency-Key was used for another request")
                 return seen["status"], seen["body"]
             status, body = run()
-            self.state["idempotency"][key] = {"request": digest, "status": status, "body": body}
-            self._save({"at": self.clock().isoformat(), "idempotency_key": key})
+            self.state["idempotency"][key] = {"request": digest, "status": status, "body": body,
+                                              "at": now.isoformat()}
+            self._save({"at": now.isoformat(), "idempotency_key": key})
             return status, body
 
     # ── who may do what ──
@@ -245,7 +266,7 @@ class StatusPage:
     @staticmethod
     def _for_viewer(record, mfi):
         """A copy safe for the viewer: an MFI never learns which other MFIs a notice names."""
-        r = json.loads(json.dumps(record))
+        r = copy.deepcopy(record)
         if mfi is not None and not r["scope"].get("platform"):
             r["scope"] = {"platform": False, "mfi_ids": [mfi]}
         return r
@@ -271,7 +292,7 @@ class StatusPage:
                                  "message": message, "evidence_refs": [e["ref"] for e in evidence]}]}
             self.state["incidents"][inc["id"]] = inc
             self._save({"at": now.isoformat(), "by": by.subject, "op": "incident.created", "id": inc["id"]})
-            return json.loads(json.dumps(inc))
+            return copy.deepcopy(inc)
 
     def _open_incident(self, iid):
         inc = self.state["incidents"].get(iid)
@@ -296,7 +317,7 @@ class StatusPage:
             inc["timeline"].append({"at": now.isoformat(), "by": by.subject, "status": body["status"],
                                     "message": message, "evidence_refs": [e["ref"] for e in evidence]})
             self._save({"at": now.isoformat(), "by": by.subject, "op": "incident.updated", "id": iid})
-            return json.loads(json.dumps(inc))
+            return copy.deepcopy(inc)
 
     def close_incident(self, iid, body, by):
         self._require_operator(by)
@@ -315,7 +336,7 @@ class StatusPage:
             inc["timeline"].append({"at": now.isoformat(), "by": by.subject, "status": "resolved",
                                     "message": message, "evidence_refs": [e["ref"] for e in evidence]})
             self._save({"at": now.isoformat(), "by": by.subject, "op": "incident.closed", "id": iid})
-            return json.loads(json.dumps(inc))
+            return copy.deepcopy(inc)
 
     def incident(self, iid, principal):
         mfi = self._viewer_mfi(principal)
@@ -395,7 +416,7 @@ class StatusPage:
                                "message": body.get("description") or title}]}
             self.state["maintenance"][m["id"]] = m
             self._save({"at": now.isoformat(), "by": by.subject, "op": "maintenance.announced", "id": m["id"]})
-            return json.loads(json.dumps(m))
+            return copy.deepcopy(m)
 
     def _maintenance(self, mid):
         m = self.state["maintenance"].get(mid)
@@ -423,7 +444,7 @@ class StatusPage:
                                   "status": "rescheduled" if moved else "updated",
                                   "message": body.get("message") or ("%s to %s" % (m["starts_at"], m["ends_at"]))})
             self._save({"at": now.isoformat(), "by": by.subject, "op": "maintenance.updated", "id": mid})
-            return json.loads(json.dumps(m))
+            return copy.deepcopy(m)
 
     def cancel_maintenance(self, mid, body, by):
         self._require_operator(by)
@@ -436,7 +457,7 @@ class StatusPage:
             m["timeline"].append({"at": now.isoformat(), "by": by.subject, "status": "cancelled",
                                   "message": required_text(body, "message")})
             self._save({"at": now.isoformat(), "by": by.subject, "op": "maintenance.cancelled", "id": mid})
-            return json.loads(json.dumps(m))
+            return copy.deepcopy(m)
 
 
 # ── monitoring stack ──
@@ -490,7 +511,10 @@ def b64decode(text):
 
 class JwtVerifier:
     def __init__(self, fetch_jwks, issuer, audience, clock=None, leeway_seconds=0):
-        self.fetch_jwks, self.issuer, self.audience = fetch_jwks, issuer or None, audience
+        # Fail closed: without an expected issuer and audience any realm's token would pass these checks.
+        if not issuer or not audience:
+            raise ValueError("JWT_ISSUER and JWT_AUDIENCE must be set (got issuer=%r, audience=%r)" % (issuer, audience))
+        self.fetch_jwks, self.issuer, self.audience = fetch_jwks, issuer, audience
         self.clock = clock or (lambda: dt.datetime.now(EAT))
         self.leeway = leeway_seconds
         self.keys = {}
@@ -535,7 +559,7 @@ class JwtVerifier:
         aud = claims.get("aud")
         if self.audience not in (aud if isinstance(aud, list) else [aud]):
             raise Problem(401, "INVALID_TOKEN", "token is not for audience %s" % self.audience)
-        if self.issuer and claims.get("iss") != self.issuer:
+        if claims.get("iss") != self.issuer:
             raise Problem(401, "INVALID_TOKEN", "token from another issuer")
         roles = claims.get("roles") or (claims.get("realm_access") or {}).get("roles") or []
         mfi = claims.get("mfi_id")
@@ -640,6 +664,9 @@ def make_handler(page, verifier, max_body=65536):
                 raise Problem(404, "NOT_FOUND", "no such resource")
             except Problem as p:
                 return self._problem(p)
+            except Exception as e:  # noqa: BLE001 - report, keep serving
+                sys.stderr.write("statuspage: %r\n" % e)
+                return self._problem(Problem(500, "INTERNAL_ERROR", "unexpected error"))
 
         def do_POST(self):
             try:
@@ -690,10 +717,15 @@ def main():
                       health=prometheus_health(prometheus_query(env.get("PROMETHEUS_URL", "http://prometheus:9090"))),
                       services=read_services(env.get("SERVICES_FILE", "/smss/services.list")),
                       data_dir=data_dir, recent_days=float(env.get("STATUSPAGE_RECENT_DAYS", "14")),
+                      idempotency_ttl_hours=float(env.get("STATUSPAGE_IDEMPOTENCY_TTL_HOURS", "24")),
+                      idempotency_max_keys=int(env.get("STATUSPAGE_IDEMPOTENCY_MAX_KEYS", "10000")),
                       operator_roles=[r.strip() for r in env.get("STATUSPAGE_OPERATOR_ROLES",
                                       "sse-platform-operator,sse-support-engineer").split(",") if r.strip()])
-    verifier = JwtVerifier(fetch_jwks, issuer=env.get("JWT_ISSUER", ""), audience=env.get("JWT_AUDIENCE", "smss"),
-                           leeway_seconds=int(env.get("JWT_LEEWAY_SECONDS", "30")))
+    try:   # refuses to start without an issuer / audience (fail closed)
+        verifier = JwtVerifier(fetch_jwks, issuer=env.get("JWT_ISSUER", ""), audience=env.get("JWT_AUDIENCE", ""),
+                               leeway_seconds=int(env.get("JWT_LEEWAY_SECONDS", "30")))
+    except ValueError as e:
+        sys.exit("statuspage: %s" % e)
     server = ThreadingHTTPServer(("0.0.0.0", int(env.get("PORT", "8080"))), make_handler(page, verifier))
     print("statuspage listening on %s; maintenance policy %s" % (server.server_address[1], page.policy.describe()),
           flush=True)

@@ -12,13 +12,14 @@ param() {
     SMSS_BACKUP_RPO_SECONDS)     echo 300 ;;            # NFR-AVL-003: 5 minutes [Default]
     SMSS_BACKUP_ARCHIVE_TIMEOUT) echo 240 ;;            # forced WAL switch; must stay below the RPO
     SMSS_BACKUP_PITR_DAYS)       echo 35 ;;             # NFR-AVL-006: point-in-time window
-    SMSS_BACKUP_MONTHLY_KEEP)    echo 12 ;;             # NFR-AVL-006: monthly backups, 12 months
-    SMSS_BACKUP_YEARLY_KEEP)     echo 10 ;;             # NFR-AVL-006: yearly backups, 10 years
+    SMSS_BACKUP_MONTHLY_RETENTION_DAYS) echo 366 ;;     # NFR-AVL-006: monthly backups kept 12 months (time-based)
+    SMSS_BACKUP_YEARLY_RETENTION_DAYS)  echo 3653 ;;    # NFR-AVL-006: yearly backups kept 10 years (time-based)
     SMSS_BACKUP_DAILY_CRON)      echo "0 1 * * *" ;;    # daily full, 01:00 EAT
     SMSS_BACKUP_MONTHLY_CRON)    echo "30 1 1 * *" ;;   # monthly tier, day 1
     SMSS_BACKUP_YEARLY_CRON)     echo "0 2 1 1 *" ;;    # yearly tier, 1 January
     SMSS_RESTORE_TEST_CRON)      echo "0 3 2 * *" ;;    # monthly restore test, day 2 (after the monthly tier)
     SMSS_RTO_TARGET_SECONDS)     echo 14400 ;;          # NFR-AVL-004: 4 hours [Default]
+    SMSS_RESTORE_TEST_TIER_RESTORE) echo alternate ;;   # monthly-tier restore in the restore test: alternate|always|never
     *) echo "unknown parameter $1" >&2; return 1 ;;
   esac
 }
@@ -35,8 +36,8 @@ is_cron() {
 
 validate_params() {
   rpo=$(param SMSS_BACKUP_RPO_SECONDS); at=$(param SMSS_BACKUP_ARCHIVE_TIMEOUT)
-  for n in SMSS_BACKUP_RPO_SECONDS SMSS_BACKUP_ARCHIVE_TIMEOUT SMSS_BACKUP_PITR_DAYS SMSS_BACKUP_MONTHLY_KEEP \
-           SMSS_BACKUP_YEARLY_KEEP SMSS_RTO_TARGET_SECONDS; do
+  for n in SMSS_BACKUP_RPO_SECONDS SMSS_BACKUP_ARCHIVE_TIMEOUT SMSS_BACKUP_PITR_DAYS \
+           SMSS_BACKUP_MONTHLY_RETENTION_DAYS SMSS_BACKUP_YEARLY_RETENTION_DAYS SMSS_RTO_TARGET_SECONDS; do
     v=$(param "$n")
     if ! is_uint "$v" || [ "$v" -lt 1 ]; then echo "$n must be a positive integer, got '$v'" >&2; return 1; fi
   done
@@ -45,6 +46,8 @@ validate_params() {
   if [ "$at" -ge "$rpo" ]; then
     echo "SMSS_BACKUP_ARCHIVE_TIMEOUT ($at s) must be below SMSS_BACKUP_RPO_SECONDS ($rpo s)" >&2; return 1
   fi
+  case "$(param SMSS_RESTORE_TEST_TIER_RESTORE)" in alternate|always|never) ;;
+    *) echo "SMSS_RESTORE_TEST_TIER_RESTORE must be alternate, always or never" >&2; return 1 ;; esac
   for n in SMSS_BACKUP_DAILY_CRON SMSS_BACKUP_MONTHLY_CRON SMSS_BACKUP_YEARLY_CRON SMSS_RESTORE_TEST_CRON; do
     v=$(param "$n")
     is_cron "$v" || { echo "$n is not a 5-field cron schedule: '$v'" >&2; return 1; }
@@ -53,11 +56,24 @@ validate_params() {
 
 # Backup tier -> pgBackRest repository (one S3 path each, own retention).
 #   1 daily   full every day + continuous WAL, time-based retention = PITR window
-#   2 monthly full once a month, count retention (12)
-#   3 yearly  full once a year, count retention (10)
+#   2 monthly full once a month, time retention SMSS_BACKUP_MONTHLY_RETENTION_DAYS (366 = 12 months)
+#   3 yearly  full once a year, time retention SMSS_BACKUP_YEARLY_RETENTION_DAYS (3653 = 10 years)
+# Time-based (pgBackRest repo-retention-full-type=time): a full backup is expired only once another backup at
+# least that many days old remains, so the period holds however many backups run (manual or extra ones too).
 tier_repo() {
   case "$1" in daily) echo 1 ;; monthly) echo 2 ;; yearly) echo 3 ;;
     *) echo "unknown backup tier '$1' (daily|monthly|yearly)" >&2; return 1 ;; esac
+}
+
+# latest_label < `pgbackrest info --repo=N --output=json`: the newest backup set of that repository (empty if none)
+latest_label() { grep -o '"label":"[^"]*"' | tail -1 | cut -d'"' -f4; }
+
+# tier_restore_due MONTH MODE: does this month's restore test also restore the monthly tier (repo 2)?
+#   alternate  even months (Feb, Apr, ...): a scratch restore from repo 2; odd months: verify only (cheap)
+#   always / never
+tier_restore_due() {
+  case "$2" in always) return 0 ;; never) return 1 ;; esac
+  m="${1#0}"; [ $((m % 2)) -eq 0 ]
 }
 
 # Root crontab of the sidecar (busybox crond). Jobs run as postgres; output goes to the container log.
@@ -73,11 +89,14 @@ render_crontab() {
 # compare_counts SOURCE AFTER RESTORED
 # Each file: "database|schema.table|rows" lines. SOURCE is taken in one snapshot just before the restore
 # point, AFTER just after it, RESTORED from the scratch instance restored to that point.
-#   MATCH     restored = source
-#   ACTIVE    restored differs, but the table was being written during the test window (source != after):
-#             reported, not a failure, since the snapshot and the restore point are not the same instant
-#   MISMATCH  restored differs from source although the table did not change: FAIL
-#   MISSING   table not in the restore: FAIL
+#   MATCH         restored = source
+#   ACTIVE        the table was written during the test window (source != after) and the restored count lies
+#                 between the source and after counts (inclusive): the restore point falls between the two
+#                 snapshots, so any count in that range is consistent. Reported, not a failure.
+#   OUT_OF_RANGE  the table was written during the test window but the restored count lies outside
+#                 [min(source, after), max(source, after)] (e.g. 0 for a table non-empty in both): FAIL
+#   MISMATCH      restored differs from source although the table did not change: FAIL
+#   MISSING       table not in the restore: FAIL
 # Prints one "database|table|status|source|restored" line per table, then "RESULT PASS|FAIL".
 compare_counts() {
   awk -F'|' '
@@ -90,7 +109,11 @@ compare_counts() {
         k = order[i]
         if (!(k in rst))          { st = "MISSING"; r = "-"; fail = 1 }
         else if (rst[k] == src[k]) { st = "MATCH"; r = rst[k] }
-        else if ((k in aft) && aft[k] != src[k]) { st = "ACTIVE"; r = rst[k] }
+        else if ((k in aft) && aft[k] != src[k]) {
+          lo = src[k] + 0; hi = aft[k] + 0; if (lo > hi) { t = lo; lo = hi; hi = t }
+          r = rst[k]
+          if (r + 0 >= lo && r + 0 <= hi) st = "ACTIVE"; else { st = "OUT_OF_RANGE"; fail = 1 }
+        }
         else                       { st = "MISMATCH"; r = rst[k]; fail = 1 }
         print k "|" st "|" src[k] "|" r
       }
@@ -99,21 +122,26 @@ compare_counts() {
     }' "$1" "$2" "$3"
 }
 
-# evidence_json KIND STANZA TARGET STARTED FINISHED ELAPSED_S RTO_S BACKUP_SET COMPARE_FILE
-# One evidence record (JSON, one line) for the restore test / a recovery drill.
+# evidence_json KIND STANZA TARGET STARTED FINISHED ELAPSED_S RTO_S BACKUP_SET COMPARE_FILE [TIERS_FILE]
+# One evidence record (JSON, one line) for the restore test / a recovery drill. TIERS_FILE: "repo|tier|status|set"
+# lines of the monthly / yearly tier checks (VERIFIED, RESTORED, EMPTY = no backup yet, FAIL); a FAIL fails the record.
 evidence_json() {
+  tiers="${10:-/dev/null}"
   awk -F'|' -v kind="$1" -v stanza="$2" -v target="$3" -v started="$4" -v finished="$5" \
       -v elapsed="$6" -v rto="$7" -v bset="$8" '
+    FILENAME == ARGV[2] { tr = tr (tr == "" ? "" : ",") sprintf("{\"repo\":%d,\"tier\":\"%s\",\"status\":\"%s\",\"backup_set\":%s}", \
+          $1, $2, $3, ($4 == "-" ? "null" : "\"" $4 "\"")); if ($3 == "FAIL") tierfail = 1; next }
     /^RESULT / { result = $0; sub(/^RESULT /, "", result); next }
     { t = t (t == "" ? "" : ",") sprintf("{\"database\":\"%s\",\"table\":\"%s\",\"status\":\"%s\",\"source_rows\":%s,\"restored_rows\":%s}", \
           $1, $2, $3, $4, ($5 == "-" ? "null" : $5)) }
     END {
+      if (tierfail) result = "FAIL"
       printf "{\"kind\":\"%s\",\"requirement\":\"NFR-AVL-006\",\"stanza\":\"%s\",\"result\":\"%s\",", kind, stanza, result
       printf "\"restore_target\":\"%s\",\"backup_set\":\"%s\",", target, bset
       printf "\"started_at\":\"%s\",\"finished_at\":\"%s\",\"elapsed_seconds\":%d,", started, finished, elapsed
       printf "\"rto_target_seconds\":%d,\"within_rto\":%s,", rto, (elapsed + 0 <= rto + 0 ? "true" : "false")
-      printf "\"provider_mode\":\"SIMULATED\",\"tables\":[%s]}\n", t
-    }' "$9"
+      printf "\"provider_mode\":\"SIMULATED\",\"tables\":[%s],\"tiers\":[%s]}\n", t, tr
+    }' "$9" "$tiers"
 }
 
 is_uuid() {

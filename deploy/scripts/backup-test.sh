@@ -79,20 +79,23 @@ npaths=$(q "$M" "len(set([$E['PGBACKREST_REPO1_PATH'], $E['PGBACKREST_REPO2_PATH
   && ok "NFR_AVL_006 daily, monthly and yearly tiers have separate repositories" || bad "NFR_AVL_006 daily, monthly and yearly tiers have separate repositories"
 v=$(q "$M" "($E['PGBACKREST_REPO1_RETENTION_FULL_TYPE'], $E['PGBACKREST_REPO1_RETENTION_FULL'])")
 [ "$v" = "('time', '35')" ] && ok "NFR_AVL_006 daily repo keeps 35 days of point-in-time recovery" || bad "NFR_AVL_006 daily repo keeps 35 days of point-in-time recovery" "$v"
-[ "$(q "$M" "$E['PGBACKREST_REPO2_RETENTION_FULL']")" = 12 ] && ok "NFR_AVL_006 monthly backups kept 12 (months)" || bad "NFR_AVL_006 monthly backups kept 12 (months)"
-[ "$(q "$M" "$E['PGBACKREST_REPO3_RETENTION_FULL']")" = 10 ] && ok "NFR_AVL_006 yearly backups kept 10 (years)" || bad "NFR_AVL_006 yearly backups kept 10 (years)"
+v=$(q "$M" "($E['PGBACKREST_REPO2_RETENTION_FULL_TYPE'], int($E['PGBACKREST_REPO2_RETENTION_FULL']) >= 365)")
+[ "$v" = "('time', True)" ] && ok "NFR_AVL_006 monthly backups kept 12 months (time-based, >= 365 days)" || bad "NFR_AVL_006 monthly backups kept 12 months (time-based, >= 365 days)" "$v"
+v=$(q "$M" "($E['PGBACKREST_REPO3_RETENTION_FULL_TYPE'], int($E['PGBACKREST_REPO3_RETENTION_FULL']) >= 3652)")
+[ "$v" = "('time', True)" ] && ok "NFR_AVL_006 yearly backups kept 10 years (time-based, >= 3652 days)" || bad "NFR_AVL_006 yearly backups kept 10 years (time-based, >= 3652 days)" "$v"
 
-model "$WORK/m2.json" SMSS_BACKUP_PITR_DAYS=40 SMSS_BACKUP_MONTHLY_KEEP=24 SMSS_BACKUP_YEARLY_KEEP=7 SMSS_BACKUP_ARCHIVE_TIMEOUT=60 SMSS_RESTORE_TEST_CRON="15 4 3 * *"
+model "$WORK/m2.json" SMSS_BACKUP_PITR_DAYS=40 SMSS_BACKUP_MONTHLY_RETENTION_DAYS=731 SMSS_BACKUP_YEARLY_RETENTION_DAYS=2557 SMSS_BACKUP_ARCHIVE_TIMEOUT=60 SMSS_RESTORE_TEST_CRON="15 4 3 * *"
 v=$(q "$WORK/m2.json" "($E['PGBACKREST_REPO1_RETENTION_FULL'], $E['PGBACKREST_REPO2_RETENTION_FULL'], $E['PGBACKREST_REPO3_RETENTION_FULL'], m['pgbackrest']['environment']['SMSS_RESTORE_TEST_CRON'])")
-[ "$v" = "('40', '24', '7', '15 4 3 * *')" ] && ok "NFR_AVL_006 retention values and restore-test schedule are configurable" \
+[ "$v" = "('40', '731', '2557', '15 4 3 * *')" ] && ok "NFR_AVL_006 retention values and restore-test schedule are configurable" \
   || bad "NFR_AVL_006 retention values and restore-test schedule are configurable" "$v"
 [[ "$(q "$WORK/m2.json" "' '.join(m['postgres']['command'])")" == *"archive_timeout=60"* ]] \
   && ok "NFR_AVL_003 WAL archiving interval is configurable (OI-23)" || bad "NFR_AVL_003 WAL archiving interval is configurable (OI-23)"
 
 # Compose defaults must equal lib.sh's, or the sidecar and the model would disagree
 mism=""
-for n in SMSS_BACKUP_RPO_SECONDS SMSS_BACKUP_ARCHIVE_TIMEOUT SMSS_BACKUP_PITR_DAYS SMSS_BACKUP_MONTHLY_KEEP SMSS_BACKUP_YEARLY_KEEP \
-         SMSS_BACKUP_DAILY_CRON SMSS_BACKUP_MONTHLY_CRON SMSS_BACKUP_YEARLY_CRON SMSS_RESTORE_TEST_CRON SMSS_RTO_TARGET_SECONDS; do
+for n in SMSS_BACKUP_RPO_SECONDS SMSS_BACKUP_ARCHIVE_TIMEOUT SMSS_BACKUP_PITR_DAYS SMSS_BACKUP_MONTHLY_RETENTION_DAYS SMSS_BACKUP_YEARLY_RETENTION_DAYS \
+         SMSS_BACKUP_DAILY_CRON SMSS_BACKUP_MONTHLY_CRON SMSS_BACKUP_YEARLY_CRON SMSS_RESTORE_TEST_CRON SMSS_RTO_TARGET_SECONDS \
+         SMSS_RESTORE_TEST_TIER_RESTORE; do
   want=$(env -u "$n" sh -c ". '$B/lib.sh'; param $n")
   got=$(q "$M" "m['pgbackrest']['environment']['$n']")
   [ "$want" = "$got" ] || mism="$mism $n($got!=$want)"
@@ -110,12 +113,43 @@ for s in pgbackrest:smss:postgres pgbackrest-reporting:smss-reporting:reporting-
 done
 v=$(q "$M" "[s for s, d in m.items() for k in (d.get('environment') or {}) if 'SECRET' in k and k.startswith('PGBACKREST')]")
 [ "$v" = "[]" ] && ok "security: no pgBackRest secret in any container environment" || bad "security: no pgBackRest secret in any container environment" "$v"
-v=$(q "$M" "sorted(s for s, d in m.items() for v in d.get('volumes', []) if v.get('source') == 'objectstore-creds' and (v.get('volume') or {}).get('subpath') == 'backup')")
-[ "$v" = "['pgbackrest', 'pgbackrest-reporting', 'postgres', 'reporting-postgres']" ] && ok "security: only the clusters and their sidecars mount the backup key" \
-  || bad "security: only the clusters and their sidecars mount the backup key" "$v"
-pol=$(BUCKETS_FILE="$HERE/objectstore/service-buckets.list" sh "$HERE/objectstore/users.sh" --print-policy pgbackrest)
-v=$(printf '%s' "$pol" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(sorted({r for s in p["Statement"] if s["Effect"]=="Allow" for r in s["Resource"]}))')
-[ "$v" = "['arn:aws:s3:::smss-backups', 'arn:aws:s3:::smss-backups/*']" ] && ok "security: backup principal may use smss-backups only" || bad "security: backup principal may use smss-backups only" "$v"
+v=$(q "$M" "sorted((s, (v.get('volume') or {}).get('subpath'), d['environment'].get('SMSS_BACKUP_S3_KEY')) for s, d in m.items() for v in d.get('volumes', []) if v.get('source') == 'objectstore-creds' and ((v.get('volume') or {}).get('subpath') or '').startswith('backup'))")
+want="[('pgbackrest', 'backup/pgbackrest-smss', 'pgbackrest-smss'), ('pgbackrest-reporting', 'backup/pgbackrest-smss-reporting', 'pgbackrest-smss-reporting'), ('postgres', 'backup/pgbackrest-smss-archive', 'pgbackrest-smss-archive'), ('reporting-postgres', 'backup/pgbackrest-smss-reporting-archive', 'pgbackrest-smss-reporting-archive')]"
+[ "$v" = "$want" ] && ok "security: each cluster and sidecar mounts only its own backup key, and names it" \
+  || bad "security: each cluster and sidecar mounts only its own backup key, and names it" "$v"
+# policy_check <principal> <stanza> <may delete: True|False>
+policy_check() {
+  BUCKETS_FILE="$HERE/objectstore/service-buckets.list" sh "$HERE/objectstore/users.sh" --print-policy "$1" | python3 -c '
+import json, sys
+p = json.load(sys.stdin); stanza, may_delete = sys.argv[1], sys.argv[2] == "True"
+allow = [s for s in p["Statement"] if s["Effect"] == "Allow"]
+deny = {a for s in p["Statement"] if s["Effect"] == "Deny" for a in s["Action"]}
+res = {r for s in allow for r in s["Resource"]}
+objs = {r for s in allow for r in s["Resource"] if "/" in r}
+errs = []
+if not all(r == "arn:aws:s3:::smss-backups" or r.startswith("arn:aws:s3:::smss-backups/") for r in res): errs.append("outside smss-backups")
+own = lambda r: ("/archive/%s/" % stanza in r or "/backup/%s/" % stanza in r or r.endswith("/restore-test/%s/*" % stanza)
+                 or r.endswith("/mfi-restore/%s/*" % stanza))
+if not all(own(r) for r in objs): errs.append("object resources outside own stanza: %s" % sorted(r for r in objs if not own(r)))
+deletes = any("s3:DeleteObject" in s["Action"] for s in allow)
+if deletes != may_delete or (not may_delete and "s3:DeleteObject" not in deny): errs.append("DeleteObject allowed=%s" % deletes)
+if "s3:DeleteObjectVersion" not in deny: errs.append("DeleteObjectVersion not denied")
+for s in allow:
+    if "s3:PutObject" in s["Action"] and not may_delete and any("/backup/" in r for r in s["Resource"]): errs.append("archive key writes backups")
+print("; ".join(errs) or "OK")' "$2" "$3"
+}
+for spec in pgbackrest-smss:smss:True pgbackrest-smss-reporting:smss-reporting:True \
+            pgbackrest-smss-archive:smss:False pgbackrest-smss-reporting-archive:smss-reporting:False; do
+  IFS=: read -r u st del <<<"$spec"
+  v=$(policy_check "$u" "$st" "$del" 2>&1)
+  [ "$v" = OK ] && ok "security: $u limited to stanza $st in smss-backups, delete=$del" || bad "security: $u limited to stanza $st in smss-backups, delete=$del" "$v"
+done
+if grep -nE '(user add|--user|S3_KEY_SECRET=).*\$\(cat' "$HERE/objectstore/users.sh" "$B"/*.sh >/dev/null; then
+  bad "security: no backup secret on a command line" "$(grep -nE '(user add|--user).*\$\(cat' "$HERE/objectstore/users.sh" "$B"/*.sh)"
+else ok "security: no backup secret on a command line"; fi
+v=$(SMSS_BACKUP_NONCURRENT_DAYS= sh -c 'grep -o "SMSS_BACKUP_NONCURRENT_DAYS:-[0-9]*" "$1" | head -1 | cut -d- -f2' _ "$HERE/objectstore/bootstrap.sh")
+[ "${v:-0}" -ge 35 ] && [ "$(q "$M" "m['objectstore-bootstrap']['environment']['SMSS_BACKUP_NONCURRENT_DAYS']")" = "$v" ] \
+  && ok "NFR_AVL_006 expired backups stay recoverable >= 35 days (configurable)" || bad "NFR_AVL_006 expired backups stay recoverable >= 35 days (configurable)" "$v"
 grep -q 'smss-backups' "$HERE/objectstore/service-buckets.list" && bad "security: no service may read the backups" || ok "security: no service may read the backups"
 
 CRON=$(env $(env | grep -oE '^SMSS_(BACKUP|RESTORE|RTO)[A-Z_]*' | sed 's/^/-u /') sh "$B/sidecar.sh" --print-crontab)
@@ -133,7 +167,7 @@ out=$(sh "$R" --plan --level 2 --schema finance_mfi_b,aml_mfi_b 2>&1)
 out=$(sh "$R" --plan --level 3 --db smss_mfi_acme 2>&1)
 [[ "$out" == *"level 3 database restore of smss_mfi_acme"* ]] && ok "NFR_AVL_006 level 3: database restore" || bad "NFR_AVL_006 level 3: database restore" "$out"
 for bad_args in "--level 1 --mfi x' --plan" "--level 2 --schema a;drop --plan" "--level 3 --plan" "--level 4 --plan" \
-                "--level 3 --db smss_mfi_a --target-time now()' --plan"; do
+                "--level 3 --db smss_mfi_a --target-time now()' --plan" "--level 3 --db smss --bogus --plan" "--plan --level"; do
   # shellcheck disable=SC2086
   if sh "$R" $bad_args >/dev/null 2>&1; then bad "NFR_AVL_006 restore-mfi refuses: $bad_args"; else ok "NFR_AVL_006 restore-mfi refuses: $bad_args"; fi
 done
@@ -141,7 +175,8 @@ done
 echo "== static: runbook and evidence pack"
 RB="$B/RUNBOOK.md"; EP="$B/evidence-pack-template.md"
 has() { grep -qiF -- "$2" "$1"; }
-for s in "full-stack recovery" "RTO" "4 hours" "elapsed" "restore-test.sh" "restore-mfi.sh" "--target-time" "pgbackrest.sh restore"; do
+for s in "full-stack recovery" "RTO" "4 hours" "elapsed" "restore-test.sh" "restore-mfi.sh" "--target-time" "pgbackrest.sh restore" \
+         "pgbackrest-reporting sh /opt/smss-backup/restore-mfi.sh" "--db smss_reporting"; do
   has "$RB" "$s" && ok "NFR_AVL_004 runbook covers '$s'" || bad "NFR_AVL_004 runbook covers '$s'"
 done
 for s in "Bank of Tanzania" "board" "D-14" "RTO" "RPO" "evidence record" "sign-off"; do
@@ -199,6 +234,9 @@ ev=$(sidecar pgbackrest sh -c 'cat $(ls -t /var/lib/smss-backup/evidence/restore
 v=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); t={x["table"]: x for x in d["tables"] if x["database"]=="smss"}; print(d["result"], d["within_rto"], t["finance.backup_probe"]["restored_rows"])' "$ev" 2>&1)
 [ "$v" = "PASS True 30" ] && ok "NFR_AVL_006 evidence record: PASS, within RTO, probe table restored with 30 rows" \
   || bad "NFR_AVL_006 evidence record: PASS, within RTO, probe table restored with 30 rows" "$v"
+v=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(sorted((x["repo"], x["status"] in ("VERIFIED", "RESTORED")) for x in d["tiers"]))' "$ev" 2>&1)
+[ "$v" = "[(2, True), (3, True)]" ] && ok "NFR_AVL_006 restore test verifies the monthly and yearly tiers (repo 2 / 3)" \
+  || bad "NFR_AVL_006 restore test verifies the monthly and yearly tiers (repo 2 / 3)" "$v"
 objs=$(docker run --rm --network "${PROJECT}_smss-internal" -e AWS_ACCESS_KEY_ID=smssadmin -e AWS_SECRET_ACCESS_KEY=smssadmin-secret \
   -e AWS_DEFAULT_REGION=us-east-1 amazon/aws-cli:2.43.3 --endpoint-url http://objectstore:9000 s3 ls s3://smss-backups/evidence/restore-test/ --recursive 2>&1)
 grep -q 'restore-test/smss/' <<<"$objs" && grep -q 'restore-test/smss-reporting/' <<<"$objs" \
@@ -211,7 +249,7 @@ psql_live -d smss -c "DELETE FROM finance.backup_probe WHERE mfi_id = '$M1'" >/d
 sidecar pgbackrest sh /opt/smss-backup/pgbackrest.sh check --log-level-console=warn >/dev/null 2>&1   # archive the delete
 out=$(sidecar pgbackrest sh /opt/smss-backup/restore-mfi.sh --level 1 --mfi "$M1" --target-time "$T" 2>&1)
 man=$(sidecar pgbackrest sh -c 'cat $(ls -td /var/lib/smss-backup/mfi-restore/*-L1 | head -1)/manifest' 2>&1)
-grep -qx 'finance.backup_probe|10' <<<"$man" && ok "NFR_AVL_006 level 1 point-in-time restore by mfi_id brings back the 10 deleted rows" \
+grep -qE '^finance\.backup_probe\|10\|[0-9]{3}\.csv$' <<<"$man" && ok "NFR_AVL_006 level 1 point-in-time restore by mfi_id brings back the 10 deleted rows" \
   || bad "NFR_AVL_006 level 1 point-in-time restore by mfi_id brings back the 10 deleted rows" "" "$out
 $man"
 out=$(sidecar pgbackrest sh /opt/smss-backup/restore-mfi.sh --level 2 --schema finance_mfi_b 2>&1)

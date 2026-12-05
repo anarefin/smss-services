@@ -1,0 +1,40 @@
+# WAL archiving of the operational cluster: RPO monitoring (platform-compose#06, NFR-AVL-003).
+# Source: postgres-exporter custom query smss_wal_archive (postgres-exporter/queries.yaml): pg_stat_archiver,
+# the archive_status/*.ready files (completed WAL segments not yet archived) and the drop marker written by
+# backup/pgbackrest.sh when pgBackRest's archive-push queue limit drops WAL.
+# Every completed segment is archived at once; archive_timeout (SMSS_BACKUP_ARCHIVE_TIMEOUT, 240 s) bounds how
+# long WAL waits to complete. So the data at risk is archive_timeout + the age of the oldest waiting segment,
+# and the RPO (SMSS_BACKUP_RPO_SECONDS, 300 s) holds only while that age stays under
+# SMSS_ALERT_WAL_ARCHIVE_LAG_SECONDS [Default] 60 = 300 - 240. Keep the three values consistent per environment.
+groups:
+  - name: smss-backup
+    interval: 30s
+    rules:
+      - alert: WalArchiveLag
+        expr: smss_wal_archive_oldest_ready_age_seconds > @SMSS_ALERT_WAL_ARCHIVE_LAG_SECONDS@
+        for: 1m
+        labels:
+          severity: P2
+          incident: WalArchiveLag
+        annotations:
+          summary: 'WAL has waited {{ $value | humanizeDuration }} to be archived'
+          description: 'Completed WAL segments ({{ with query "smss_wal_archive_ready_count" }}{{ . | first | value }}{{ end }} waiting) have not reached the backup repository for more than @SMSS_ALERT_WAL_ARCHIVE_LAG_SECONDS@ s: the 5-minute RPO (NFR-AVL-003) is no longer guaranteed. Check the object store and `pgbackrest.sh check`.'
+
+      - alert: WalArchiveFailing
+        expr: smss_wal_archive_failing == 1 and increase(smss_wal_archive_failed_count[5m]) > 0
+        for: 2m
+        labels:
+          severity: P2
+          incident: WalArchiveFailing
+        annotations:
+          summary: 'WAL archiving is failing'
+          description: 'archive_command (pgBackRest archive-push) keeps failing and its last attempt failed after the last success: WAL accumulates in pg_wal and the RPO (NFR-AVL-003) is at risk. See the postgres container log.'
+
+      - alert: WalArchiveDropped
+        expr: smss_wal_archive_wal_dropped_last_timestamp > 0 and time() - smss_wal_archive_wal_dropped_last_timestamp < 86400
+        labels:
+          severity: P1
+          incident: WalArchiveDropped
+        annotations:
+          summary: 'pgBackRest dropped WAL: point-in-time recovery has a gap'
+          description: 'The archive-push queue exceeded SMSS_BACKUP_ARCHIVE_QUEUE_MAX within the last 24 hours, so WAL was discarded without being archived. Recovery to a time inside the gap is impossible until a new full backup: run `backup.sh daily` in the pgbackrest sidecar once archiving works again.'

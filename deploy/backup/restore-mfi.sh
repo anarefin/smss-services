@@ -8,18 +8,25 @@
 #   add --plan to print the steps without running them.
 # The whole cluster is restored to the target (PITR; latest when no --target-time) into a scratch instance;
 # only the MFI's data is extracted from it, never written to the live cluster by this script:
-#   level 1  logical restore by mfi_id: every table with an mfi_id column -> <schema>.<table>.csv of that MFI's
-#            rows + load.sql (\copy) + manifest (rows per table)
+#   level 1  logical restore by mfi_id: every table with an mfi_id column -> NNN.csv (001, 002, ...) of that
+#            MFI's rows + load.sql (\copy) + manifest ("<schema>.<table>|<rows>|<NNN.csv>"). Every statement is
+#            built by PostgreSQL format() (%I identifiers, %L the mfi_id); a schema or table whose name is not a
+#            plain lower-case identifier is skipped with a warning (none exist: services use such names only).
 #   level 2  schema restore: pg_dump -Fc of the MFI's schema(s)        -> schemas.dump
 #   level 3  database restore: pg_dump -Fc of the MFI's own database   -> <db>.dump
 # Output: /var/lib/smss-backup/mfi-restore/<timestamp>-L<level>/ and the same files as a tar.gz in
-# s3://smss-backups/mfi-restore/. Loading into the live cluster is the runbook step (RUNBOOK.md §4), after
+# s3://smss-backups/mfi-restore/<stanza>/. Loading into the live cluster is the runbook step (RUNBOOK.md §4), after
 # the owning services' maker-checker approval. The scratch instance runs as superuser, so RLS does not hide rows.
 set -eu
+set -o pipefail      # a failed step in a pipeline fails the run (busybox ash and bash both support it)
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
+die() { echo "restore-mfi: $*" >&2; exit 2; }
 LEVEL=""; MFI=""; SCHEMAS=""; DB=""; TARGET=""; PLAN=0
 while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --level|--mfi|--schema|--db|--target-time) [ "$#" -ge 2 ] || die "$1 needs a value" ;;
+  esac
   case "$1" in
     --level) LEVEL="$2"; shift 2 ;;
     --mfi) MFI="$2"; shift 2 ;;
@@ -27,10 +34,9 @@ while [ "$#" -gt 0 ]; do
     --db) DB="$2"; shift 2 ;;
     --target-time) TARGET="$2"; shift 2 ;;
     --plan) PLAN=1; shift ;;
-    *) echo "unknown option $1" >&2; exit 2 ;;
+    *) die "unknown option $1" ;;
   esac
 done
-die() { echo "restore-mfi: $*" >&2; exit 2; }
 case "$LEVEL" in
   1) is_uuid "$MFI" || die "level 1 needs --mfi <uuid>"; DB="${DB:-smss}" ;;
   2) [ -n "$SCHEMAS" ] || die "level 2 needs --schema <schema>[,<schema>]"
@@ -50,11 +56,11 @@ TS=$(date -u +%Y%m%dT%H%M%SZ)
 OUT_REL="mfi-restore/$TS-L$LEVEL"
 echo "plan: restore stanza ${PGBACKREST_STANZA:-smss} (repo 1) to $TARGET_DESC into a scratch instance"
 case "$LEVEL" in
-  1) echo "plan: level 1 logical restore by mfi_id $MFI from database $DB: every table with an mfi_id column -> CSV + load.sql + manifest" ;;
+  1) echo "plan: level 1 logical restore by mfi_id $MFI from database $DB: every table with an mfi_id column -> NNN.csv + load.sql + manifest" ;;
   2) echo "plan: level 2 schema restore of $SCHEMAS from database $DB -> pg_dump -Fc schemas.dump" ;;
   3) echo "plan: level 3 database restore of $DB -> pg_dump -Fc $DB.dump" ;;
 esac
-echo "plan: write /var/lib/smss-backup/$OUT_REL and s3://\${bucket}/$OUT_REL.tar.gz; the live cluster is not changed"
+echo "plan: write /var/lib/smss-backup/$OUT_REL and s3://\${bucket}/mfi-restore/${PGBACKREST_STANZA:-smss}/$TS-L$LEVEL.tar.gz; the live cluster is not changed"
 [ "$PLAN" = 1 ] && exit 0
 
 . "$HERE/scratch.sh"
@@ -71,16 +77,34 @@ scratch_start
 case "$LEVEL" in
   1)
     : > "$OUT/manifest"; : > "$OUT/load.sql"
-    scratch_psql -d "$DB" -F' ' -c "SELECT c.table_schema, c.table_name FROM information_schema.columns c
-        JOIN information_schema.tables t USING (table_schema, table_name)
+    # Tables with an mfi_id column; the name check is done here in SQL and again in the shell (is_ident).
+    TABLES_SQL="FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
        WHERE c.column_name = 'mfi_id' AND t.table_type = 'BASE TABLE'
-         AND c.table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2" |
-    while read -r s t; do
-      f="$s.$t.csv"
-      scratch_psql -d "$DB" -c "COPY (SELECT * FROM \"$s\".\"$t\" WHERE mfi_id = '$MFI') TO STDOUT WITH (FORMAT csv, HEADER)" > "$OUT/$f"
-      echo "$s.$t|$(( $(wc -l < "$OUT/$f") - 1 ))" >> "$OUT/manifest"
-      echo "\\copy \"$s\".\"$t\" FROM '$f' WITH (FORMAT csv, HEADER)" >> "$OUT/load.sql"
-    done ;;
+         AND c.table_schema NOT IN ('pg_catalog', 'information_schema')"
+    IDENT="'^[a-z_][a-z0-9_]{0,62}\$'"
+    scratch_psql -d "$DB" -c "SELECT format('%L.%L', table_schema, table_name) $TABLES_SQL
+         AND NOT (table_schema ~ $IDENT AND table_name ~ $IDENT) ORDER BY 1" > "$OUT/skipped" \
+      || die "listing tables of $DB failed"
+    while IFS= read -r x; do echo "restore-mfi: WARNING skipped table $x: name is not a plain identifier" >&2; done < "$OUT/skipped"
+    scratch_psql -d "$DB" -c "SELECT table_schema || ' ' || table_name $TABLES_SQL
+         AND table_schema ~ $IDENT AND table_name ~ $IDENT ORDER BY 1" > "$OUT/tables" \
+      || die "listing tables of $DB failed"
+    [ -s "$OUT/tables" ] || die "no table with an mfi_id column in $DB"
+    n=0
+    while IFS=' ' read -r s t; do
+      if ! is_ident "$s" || ! is_ident "$t"; then echo "restore-mfi: WARNING skipped table '$s' '$t'" >&2; continue; fi
+      n=$((n+1)); f=$(printf '%03d.csv' "$n")
+      copy=$(scratch_psql -d "$DB" -v s="$s" -v t="$t" -v m="$MFI" <<'SQL'
+SELECT format('COPY (SELECT * FROM %I.%I WHERE mfi_id = %L) TO STDOUT WITH (FORMAT csv, HEADER)', :'s', :'t', :'m');
+SQL
+      ) || die "building the extract of $s.$t failed"
+      scratch_psql -d "$DB" -c "$copy" > "$OUT/$f" < /dev/null || die "extracting $s.$t failed"
+      scratch_psql -d "$DB" -v s="$s" -v t="$t" -v f="$f" >> "$OUT/load.sql" <<'SQL' || die "building load.sql failed"
+SELECT format('\copy %I.%I FROM %L WITH (FORMAT csv, HEADER)', :'s', :'t', :'f');
+SQL
+      echo "$s.$t|$(( $(wc -l < "$OUT/$f") - 1 ))|$f" >> "$OUT/manifest"
+    done < "$OUT/tables"
+    rm -f "$OUT/tables" "$OUT/skipped" ;;
   2)
     set --; for s in $(echo "$SCHEMAS" | tr ',' ' '); do
       [ "$(scratch_psql -d "$DB" -c "SELECT 1 FROM pg_namespace WHERE nspname = '$s'")" = 1 ] || die "schema $s not in $DB"
@@ -93,5 +117,5 @@ scratch_stop
 printf 'level=%s\nmfi_id=%s\ndatabase=%s\nschemas=%s\ntarget=%s\nbackup_set=%s\nrestored_at=%s\nprovider_mode=SIMULATED\n' \
   "$LEVEL" "$MFI" "$DB" "$SCHEMAS" "$TARGET_DESC" "${SET:-unknown}" "$TS" > "$OUT/restore.info"
 tar -czf "$OUT.tar.gz" -C "$STATE/mfi-restore" "$TS-L$LEVEL"
-s3_put "$OUT.tar.gz" "$OUT_REL.tar.gz" || echo "restore-mfi: WARNING upload failed; output stays in $OUT" >&2
+s3_put "$OUT.tar.gz" "mfi-restore/$PGBACKREST_STANZA/$TS-L$LEVEL.tar.gz" || echo "restore-mfi: WARNING upload failed; output stays in $OUT" >&2
 echo "restore-mfi: level $LEVEL extract in $OUT"

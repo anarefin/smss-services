@@ -32,13 +32,18 @@ if [ -d "$S3_OUT" ]; then
       echo "generated object-store credential: $svc"
     fi
   done
-  # Backup principal (platform-compose#06): pgBackRest's object-store key, alone in backup/ so the PostgreSQL
-  # clusters and their backup sidecars mount only this one file (volume subpath), never a service's key.
-  mkdir -p "$S3_OUT/backup"
-  if [ ! -s "$S3_OUT/backup/pgbackrest" ]; then
-    openssl rand -hex 24 > "$S3_OUT/backup/pgbackrest"
-    echo "generated object-store credential: pgbackrest"
-  fi
+  # Backup principals (platform-compose#06, objectstore/users.sh): one pgBackRest key per cluster and role, each
+  # alone in backup/<user>/secret so a container mounts only its own (volume subpath), never a service's key:
+  #   pgbackrest-<stanza>-archive -> the PostgreSQL cluster (archive_command; no delete)
+  #   pgbackrest-<stanza>         -> its backup sidecar (backup, expire, restore)
+  for u in pgbackrest-smss pgbackrest-smss-archive pgbackrest-smss-reporting pgbackrest-smss-reporting-archive; do
+    mkdir -p "$S3_OUT/backup/$u"
+    if [ ! -s "$S3_OUT/backup/$u/secret" ]; then
+      openssl rand -hex 24 > "$S3_OUT/backup/$u/secret"
+      echo "generated object-store credential: $u"
+    fi
+  done
+  rm -f "$S3_OUT/backup/pgbackrest"     # the single shared key of the first #06 cut (user removed by users.sh)
   chmod -R a+rX "$S3_OUT"
 fi
 

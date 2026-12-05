@@ -218,6 +218,22 @@ class PersistenceTest(unittest.TestCase):
             self.assertEqual("INC-0002", incident(q, "next", {"platform": True})["id"])
 
 
+class IdempotencyTest(unittest.TestCase):
+    def test_NFR_OPS_003_stored_idempotency_keys_expire_and_are_bounded(self):
+        clock = FixedClock(NOW)
+        p = sp.StatusPage(policy=sp.MaintenancePolicy("22:00", "05:00", 5), health=lambda: {}, services=[],
+                          clock=clock, data_dir=None, idempotency_ttl_hours=24, idempotency_max_keys=3)
+        p.idempotent("k", {"a": 1}, lambda: (201, {"n": 1}))
+        with self.assertRaises(sp.Problem):                       # reused within the TTL: refused
+            p.idempotent("k", {"a": 2}, lambda: (201, {"n": 2}))
+        clock.now = NOW + dt.timedelta(hours=25)
+        self.assertEqual((201, {"n": 2}), p.idempotent("k", {"a": 2}, lambda: (201, {"n": 2})))   # expired: new request
+        for i in range(10):
+            p.idempotent("x%d" % i, {}, lambda: (200, {}))
+        self.assertLessEqual(len(p.state["idempotency"]), 3)
+        self.assertIn("x9", p.state["idempotency"])                # the newest are kept
+
+
 class MonitoringTest(unittest.TestCase):
     def test_NFR_OPS_003_component_health_is_read_from_prometheus(self):
         answers = {
@@ -331,6 +347,19 @@ class ApiTest(unittest.TestCase):
         unsigned = b64(b'{"alg":"none"}') + "." + b64(json.dumps({"mfi_id": "mfi-a", "aud": "smss"}).encode()) + "."
         self.assertEqual(401, self.call("GET", "/api/status/v1/status", unsigned)[0])
         self.assertEqual(200, self.call("GET", "/healthz")[0])
+
+    def test_NFR_OPS_003_jwt_verifier_fails_closed_without_issuer_or_audience(self):
+        for issuer, audience in (("", "smss"), (None, "smss"), (ISSUER, ""), (ISSUER, None)):
+            with self.assertRaises(ValueError):
+                sp.JwtVerifier(jwks, issuer=issuer, audience=audience, clock=FixedClock(NOW))
+
+    def test_NFR_OPS_003_unexpected_error_on_read_is_a_problem_500(self):
+        def broken():
+            raise RuntimeError("boom")
+        self.page.health = broken
+        status, ctype, text = self.call("GET", "/api/status/v1/status", self.mfi_a)
+        self.assertEqual((500, "application/problem+json", "INTERNAL_ERROR"), (status, ctype, json.loads(text)["code"]))
+        self.assertNotIn("boom", text)
 
     def test_NFR_OPS_003_sse_operations_write_through_the_api_and_mfi_reads_its_page(self):
         body = {"title": "Collections slow", "severity": "P2", "scope": {"mfi_ids": ["mfi-a"]}, "message": "looking",

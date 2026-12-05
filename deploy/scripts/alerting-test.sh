@@ -46,7 +46,7 @@ echo "== static: render, syntax and rule unit tests"
 run_check "PC05 render rules with params.env" sh "$A/render.sh" "$WORK/rules"
 cp "$A"/tests/*.test.yml "$WORK/rules/"
 run_check "PC05 promtool check rules" docker run --rm -v "$WORK/rules:/r:ro" --entrypoint promtool "$PROM_IMAGE" \
-  check rules /r/service-health.yml /r/errors.yml /r/relay.yml /r/availability.yml /r/oncall.yml
+  check rules /r/service-health.yml /r/errors.yml /r/relay.yml /r/availability.yml /r/oncall.yml /r/backup.yml
 for t in "$A"/tests/*.test.yml; do
   n=$(basename "$t" .test.yml)
   run_check "PC05 promtool test rules $n" docker run --rm -v "$WORK/rules:/r:ro" -w /r --entrypoint promtool "$PROM_IMAGE" \

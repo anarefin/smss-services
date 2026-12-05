@@ -17,5 +17,11 @@
 
 ## Implementation notes
 - `deploy/statuspage/statuspage.py` (stdlib Python, 48 MB, `smss-internal` only, profile `obs`); APISIX route `/api/status/*` in `deploy/apisix/routes.sh`; volume `statuspage-data`.
-- Tests: `python3 -m unittest discover -s deploy/statuspage -p 'test_*.py'` (17 tests, named NFR_OPS_003_* / NFR_AVL_002_*); `deploy/scripts/statuspage-test.sh` (static: unit tests + Compose model for every profile + route + no-egress coverage); `STATUSPAGE_LIVE=1 STATUSPAGE_PROJECT=<running project>` adds the live egress/gateway checks. `deploy/scripts/no-egress-test.sh` now includes `statuspage` as a workload.
+- Tests: `python3 -m unittest discover -s deploy/statuspage -p 'test_*.py'` (20 tests, named NFR_OPS_003_* / NFR_AVL_002_*); `deploy/scripts/statuspage-test.sh` (static: unit tests + Compose model for every profile + route + no-egress coverage); `STATUSPAGE_LIVE=1 STATUSPAGE_PROJECT=<running project>` adds the live egress/gateway checks. `deploy/scripts/no-egress-test.sh` now includes `statuspage` as a workload.
 - The live stage has not been run yet; the orchestrator runs it on a running `obs` stack.
+
+## Review fixes
+- `do_GET` answers any unexpected error with a problem+json 500 `INTERNAL_ERROR`.
+- The JWT verifier fails closed: an empty `JWT_ISSUER` or `JWT_AUDIENCE` stops the status page from starting.
+- Stored Idempotency-Key answers expire after `STATUSPAGE_IDEMPOTENCY_TTL_HOURS` (24) and are capped at `STATUSPAGE_IDEMPOTENCY_MAX_KEYS` (10000).
+- README: with the `obs` profile off, APISIX still routes `/api/status/*` and answers 502/503; accepted and documented.

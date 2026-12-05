@@ -1,0 +1,77 @@
+# promtool rule unit tests: WAL archiving / RPO monitoring (platform-compose#06, NFR-AVL-003).
+# Threshold is the params.env default: SMSS_ALERT_WAL_ARCHIVE_LAG_SECONDS=60.
+rule_files: [backup.yml]
+evaluation_interval: 15s
+tests:
+  - name: NFR_AVL_003_wal_waiting_longer_than_the_rpo_margin_alerts
+    interval: 30s
+    input_series:
+      # a segment waits 0, 30, 60, 90 ... s: over 60 s from 1m30s, firing after the 1m hold
+      - series: 'smss_wal_archive_oldest_ready_age_seconds{job="postgres-exporter"}'
+        values: '0+30x10'
+      - series: 'smss_wal_archive_ready_count{job="postgres-exporter"}'
+        values: '3x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WalArchiveLag
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WalArchiveLag
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: WalArchiveLag, job: postgres-exporter}
+            exp_annotations:
+              summary: 'WAL has waited 3m 0s to be archived'
+              description: 'Completed WAL segments (3 waiting) have not reached the backup repository for more than 60 s: the 5-minute RPO (NFR-AVL-003) is no longer guaranteed. Check the object store and `pgbackrest.sh check`.'
+
+  - name: NFR_AVL_003_quiet_cluster_with_everything_archived_does_not_alert
+    interval: 30s
+    input_series:
+      - series: 'smss_wal_archive_oldest_ready_age_seconds{job="postgres-exporter"}'
+        values: '0x20'
+      - series: 'smss_wal_archive_failing{job="postgres-exporter"}'
+        values: '0x20'
+      - series: 'smss_wal_archive_failed_count{job="postgres-exporter"}'
+        values: '2x20'
+      - series: 'smss_wal_archive_wal_dropped_last_timestamp{job="postgres-exporter"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WalArchiveLag
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: WalArchiveFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: WalArchiveDropped
+        exp_alerts: []
+
+  - name: NFR_AVL_003_repeated_archive_failures_alert
+    interval: 1m
+    input_series:
+      - series: 'smss_wal_archive_failing{job="postgres-exporter"}'
+        values: '0 1x10'
+      - series: 'smss_wal_archive_failed_count{job="postgres-exporter"}'
+        values: '0 1+1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WalArchiveFailing
+        exp_alerts:
+          - exp_labels: {severity: P2, incident: WalArchiveFailing, job: postgres-exporter}
+            exp_annotations:
+              summary: 'WAL archiving is failing'
+              description: 'archive_command (pgBackRest archive-push) keeps failing and its last attempt failed after the last success: WAL accumulates in pg_wal and the RPO (NFR-AVL-003) is at risk. See the postgres container log.'
+
+  - name: NFR_AVL_003_dropped_wal_pages_P1_for_a_day
+    interval: 1m
+    input_series:
+      # the drop marker was written at t=60 s (unix time 60); evaluated at 5 m it is recent
+      - series: 'smss_wal_archive_wal_dropped_last_timestamp{job="postgres-exporter"}'
+        values: '0 60x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WalArchiveDropped
+        exp_alerts:
+          - exp_labels: {severity: P1, incident: WalArchiveDropped, job: postgres-exporter}
+            exp_annotations:
+              summary: 'pgBackRest dropped WAL: point-in-time recovery has a gap'
+              description: 'The archive-push queue exceeded SMSS_BACKUP_ARCHIVE_QUEUE_MAX within the last 24 hours, so WAL was discarded without being archived. Recovery to a time inside the gap is impossible until a new full backup: run `backup.sh daily` in the pgbackrest sidecar once archiving works again.'

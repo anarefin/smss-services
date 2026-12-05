@@ -29,7 +29,7 @@ Copy this file for each drill. Fill one **BoT pack** (sections 1–6 and 8) and 
 | RPO (NFR-AVL-003) | 5 minutes [Default] | `SMSS_BACKUP_RPO_SECONDS` = ; `SMSS_BACKUP_ARCHIVE_TIMEOUT` = |
 | RTO (NFR-AVL-004) | 4 hours [Default] | `SMSS_RTO_TARGET_SECONDS` = |
 | Point-in-time window (NFR-AVL-006) | 35 days | `SMSS_BACKUP_PITR_DAYS` = |
-| Monthly / yearly retention | 12 months / 10 years | `SMSS_BACKUP_MONTHLY_KEEP` = ; `SMSS_BACKUP_YEARLY_KEEP` = |
+| Monthly / yearly retention | 12 months / 10 years | `SMSS_BACKUP_MONTHLY_RETENTION_DAYS` = ; `SMSS_BACKUP_YEARLY_RETENTION_DAYS` = |
 | Zero loss of confirmed money events (NFR-AVL-007) | synchronous commit to a standby | production target, not built (D-14) |
 
 ## 3. Results
