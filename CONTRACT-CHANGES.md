@@ -28,6 +28,7 @@ The single record of every **published** contract change and of which consuming 
 | CC | Date | Owner | Contract (API / event + file) | Kind | Version | Source (CR #, D-xx, req ID) | Status |
 |---|---|---|---|---|---|---|---|
 | CC-000 | 2026-12-05 | loan-servicing | `loan.RepaymentAllocated` — `contracts/loan-servicing/events/RepaymentAllocated.json` | ADDITIVE | 1.0 → 1.1 | EXAMPLE | EXAMPLE |
+| CC-001 | 2026-12-05 | smss-chassis | smss-chassis public API 0.1.0 (`contracts/smss-chassis/public-api.md`, `public-api.txt`) + §18.3 envelope, `exception.Raised`, `exception.Resolved`, `platform.UsageReported` — `contracts/smss-chassis/events/*.json` | ADDITIVE | — → 0.1.0 / schemas v1 | smss-chassis#01, D-16, D-30, D-04, D-23 | PROPOSED |
 
 ## Changes
 
@@ -53,3 +54,36 @@ The single record of every **published** contract change and of which consuming 
 - [ ] <consumer-service-b>: IN-PROGRESS — finance/FR-FIN-020-penalty-gl — —
 - [x] <consumer-service-c>: DONE — a1b2c3d — —
 - [x] <consumer-service-d>: N/A — — does not use the split
+
+### CC-001 — Publish smss-chassis 0.1.0 public API and the envelope, exception and usage event schemas
+
+- **Owner:** smss-chassis
+- **Contract file(s):** `contracts/smss-chassis/public-api.md`, `contracts/smss-chassis/public-api.txt`, `contracts/smss-chassis/events/EventEnvelope.json`, `events/ExceptionRaised.json`, `events/ExceptionResolved.json`, `events/UsageReported.json`
+- **Kind / version:** ADDITIVE (first publication), artifact `com.smss:smss-chassis:0.1.0`, event schemas version 1
+- **Source:** smss-chassis#01 / D-16, D-30, D-04, D-23
+- **Contract MR:** `contracts/smss-chassis/CC-001-publish-smss-chassis` (!—)
+- **What changed:** first chassis artifact with the full public API surface (tenant context, outbox, inbox, idempotency, problem+json, Money, clock, field encryption, masking, event envelope, audit outbox, exception events, usage reporting, service-to-service auth), each type marked STABLE, INCUBATING or UNIMPLEMENTED (UNIMPLEMENTED entry points throw `NotYetImplementedException` naming the delivering ticket). JSON Schemas for the §18.3 envelope with the SRS field names unchanged, `exception.Raised` / `exception.Resolved` (severity critical/financial/operational, SLA as ISO-8601 duration) and `platform.UsageReported` (meter, quantity, date, tariff_profile). Registry layout and lint described in `contracts/CONTRACTS-INDEX.md`.
+- **What consumers must do:** pin `smss-chassis = "0.1.0"` in `services/<name>/gradle/smss.versions.toml` (by coordinates, never `project(...)`) and code against the listed entry points; use `X.unimplemented()` placeholders until the delivering version ships. Event producers/consumers validate envelopes against `EventEnvelope.json`; exceptions-recon consumes the exception schemas, institution-iam the usage schema. Mark `N/A` if the service does not use the chassis.
+- **Old version removal (BREAKING only):** n/a
+
+**Consumer adoption**
+
+- [ ] aml: PENDING — — —
+- [ ] audit: PENDING — — —
+- [ ] cdc-relay: PENDING — — —
+- [ ] collections: PENDING — — —
+- [ ] compliance-reporting: PENDING — — —
+- [ ] customer-origination: PENDING — — —
+- [ ] documents: PENDING — — —
+- [ ] exceptions-recon: PENDING — — —
+- [ ] finance: PENDING — — —
+- [ ] institution-iam: PENDING — — —
+- [ ] integration-hub: PENDING — — —
+- [ ] loan-servicing: PENDING — — —
+- [ ] migration-service: PENDING — — —
+- [ ] notifications: PENDING — — —
+- [ ] payment-tracker: PENDING — — —
+- [ ] provider-sim: PENDING — — —
+- [ ] rule-engine: PENDING — — —
+- [ ] sector-reports: PENDING — — —
+- [ ] web-workspace: PENDING — — —

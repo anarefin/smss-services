@@ -6,11 +6,11 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Errors are problem+json with a stable code (catalogue includes SOD_VIOLATION, RULE_BLOCKED, INVALID_TRANSITION, PERIOD_CLOSED, IDEMPOTENCY_CONFLICT, VERSION_CONFLICT) and the message in English or Kiswahili per caller.
-- [ ] When a rule blocks a request, the problem carries the rule key and version.
-- [ ] Error bodies never contain stack traces, SQL or schema names.
-- [ ] Cursor pagination rejects limit above 500 and has no unbounded mode.
-- [ ] An update with a stale If-Match version is rejected with a stable code.
-- [ ] Money serialises as strings with two decimals and dates as ISO-8601.
+- [x] Errors are problem+json with a stable code (catalogue includes SOD_VIOLATION, RULE_BLOCKED, INVALID_TRANSITION, PERIOD_CLOSED, IDEMPOTENCY_CONFLICT, VERSION_CONFLICT) and the message in English or Kiswahili per caller.
+- [x] When a rule blocks a request, the problem carries the rule key and version.
+- [x] Error bodies never contain stack traces, SQL or schema names.
+- [x] Cursor pagination rejects limit above 500 and has no unbounded mode.
+- [x] An update with a stale If-Match version is rejected with a stable code.
+- [x] Money serialises as strings with two decimals and dates as ISO-8601.

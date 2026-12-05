@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/smss-chassis/events/ExceptionRaised.json",
+  "title": "exception.Raised (version 1)",
+  "description": "Raised by any service through its outbox with the smss-chassis exception publisher (D-04); consumed by exceptions-recon. Severity values from FR-SHR-080. The tenant is the envelope mfi_id.",
+  "allOf": [
+    { "$ref": "EventEnvelope.json" },
+    {
+      "properties": {
+        "event_type": { "const": "exception.Raised" },
+        "event_version": { "const": 1 },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["exception_id", "type", "severity", "source_service", "source_record", "owner_role", "sla"],
+      "properties": {
+        "exception_id": {
+          "description": "Id the raising service gives the exception; exception.Resolved and exceptions.StatusChanged refer to it.",
+          "$ref": "EventEnvelope.json#/$defs/uuid"
+        },
+        "type": {
+          "description": "Stable exception type code chosen by the raising service, for example PAYMENT_UNMATCHED.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "severity": {
+          "description": "FR-SHR-080 severity.",
+          "type": "string",
+          "enum": ["critical", "financial", "operational"]
+        },
+        "source_service": {
+          "description": "Raising package name (equals the envelope source unless raised on behalf of another record owner).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "source_record": { "$ref": "ExceptionRaised.json#/$defs/sourceRecord" },
+        "branch_id": {
+          "description": "Branch of the source record, or null.",
+          "oneOf": [{ "$ref": "EventEnvelope.json#/$defs/uuid" }, { "type": "null" }]
+        },
+        "owner_role": {
+          "description": "Role that owns resolving the exception.",
+          "type": "string",
+          "minLength": 1
+        },
+        "sla": {
+          "description": "Time allowed to resolve, ISO-8601 duration (for example PT24H). The value comes from the raising service's configuration or the rule engine, never hard-coded.",
+          "type": "string",
+          "pattern": "^P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$"
+        },
+        "detail": {
+          "description": "Free-text description for the exception queue.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "sourceRecord": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

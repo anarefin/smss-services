@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/smss-chassis/events/EventEnvelope.json",
+  "title": "SMSS event envelope",
+  "description": "SRS §18.3 envelope around every outbox event, field names unchanged (D-30). Written by the smss-chassis outbox publisher, delivered by cdc-relay to consumers' POST /events. Consumers process in aggregate_seq order per aggregate, record event_id in their inbox before acting and ignore unknown payload fields. A concrete event schema refines event_type and payload with allOf.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "mfi_id",
+    "source",
+    "aggregate_id",
+    "aggregate_seq",
+    "occurred_at",
+    "value_date",
+    "correlation_id",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "description": "Unique id of this event (UUID v7); the inbox de-duplication key.",
+      "$ref": "#/$defs/uuid"
+    },
+    "event_type": {
+      "description": "<domain>.<EventName>, for example loan.RepaymentAllocated.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z]*\\.[A-Z][A-Za-z]*$"
+    },
+    "event_version": {
+      "description": "Schema version of the payload; a breaking payload change increments it (CONTRACT-CHANGES.md rule 4).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "mfi_id": {
+      "description": "Tenant the event belongs to; consumers set their tenant context from it.",
+      "$ref": "#/$defs/uuid"
+    },
+    "source": {
+      "description": "Producing package name from the root CLAUDE.md table, for example loan-servicing.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "aggregate_id": {
+      "description": "Id of the changed record (D-30).",
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregate_seq": {
+      "description": "Sequence of the change within the aggregate; consumers order by it (D-30).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "occurred_at": {
+      "description": "When the change happened, UTC with offset, read from the chassis clock (SIM-007).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "value_date": {
+      "description": "Business value date of the change, or null when the event has none.",
+      "type": ["string", "null"],
+      "format": "date"
+    },
+    "correlation_id": {
+      "description": "Payment-tracker ptx id or request id that caused the change, or null.",
+      "type": ["string", "null"]
+    },
+    "payload": {
+      "description": "Event-specific body, defined by the event's own schema.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    }
+  }
+}

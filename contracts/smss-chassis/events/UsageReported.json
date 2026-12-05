@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/smss-chassis/events/UsageReported.json",
+  "title": "platform.UsageReported (version 1)",
+  "description": "Published once a day per MFI and meter by every service through the smss-chassis usage reporter (D-23); consumed by institution-iam for the monthly usage statement. The MFI is the envelope mfi_id; the envelope value_date equals payload date.",
+  "allOf": [
+    { "$ref": "EventEnvelope.json" },
+    {
+      "properties": {
+        "event_type": { "const": "platform.UsageReported" },
+        "event_version": { "const": 1 },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "required": ["meter", "quantity", "date", "tariff_profile"],
+      "properties": {
+        "meter": {
+          "description": "Meter name declared by the publishing service, <area>.<unit> in lower case, for example sms.sent.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "quantity": {
+          "description": "Count for the day.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "date": {
+          "description": "Usage day on the chassis clock (SIM-007).",
+          "type": "string",
+          "format": "date"
+        },
+        "tariff_profile": {
+          "description": "Tariff profile of a provider call meter; null for meters that are not provider calls (D-23).",
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

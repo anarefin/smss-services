@@ -6,10 +6,11 @@
 
 **Blocked by:** platform-compose#01 Gradle root, build-logic convention plugins, version catalog template and local Maven repository
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Artifacts are published under the chassis coordinates with a semantic version; a sample service resolves 0.1.0 by coordinates, never as a project dependency (D-16).
-- [ ] Public API documentation lists each capability, its entry points and its stability level; unimplemented parts fail loudly rather than silently doing nothing.
-- [ ] The contracts registry layout and its OpenAPI / JSON Schema lint are in place.
-- [ ] JSON Schemas are published for the §18.3 event envelope (field names unchanged, D-30), exception.Raised / exception.Resolved (D-04) and platform.UsageReported (D-23).
-- [ ] A changelog and upgrade notes exist; breaking API changes require a major version.
+- [x] Artifacts are published under the chassis coordinates with a semantic version; a sample service resolves 0.1.0 by coordinates, never as a project dependency (D-16).
+  Published 0.1.0 to Reposilite (releases/com/smss/smss-chassis/0.1.0) from wave-0; SampleConsumerTest resolves by coordinates.
+- [x] Public API documentation lists each capability, its entry points and its stability level; unimplemented parts fail loudly rather than silently doing nothing.
+- [x] The contracts registry layout and its OpenAPI / JSON Schema lint are in place.
+- [x] JSON Schemas are published for the §18.3 event envelope (field names unchanged, D-30), exception.Raised / exception.Resolved (D-04) and platform.UsageReported (D-23).
+- [x] A changelog and upgrade notes exist; breaking API changes require a major version.
