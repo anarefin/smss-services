@@ -1,15 +1,20 @@
 # SMSS – whole backend system in one Docker Compose project (D-14). Owner: platform-compose.
 #
 # Dev-machine sizing: Docker with 16 GB RAM / 8 cores, functional exploration only (no load tests).
-# Every container has a hard memory cap; total ≈ 9 GB default, ≈ 11 GB with all profiles.
+# Every container has a hard memory cap; total ≈ 9 GB default, ≈ 11.5 GB with all profiles.
 #
 #   ./gradlew bootJar                                   # build all service jars on the host
 #   docker compose -f deploy/docker-compose.yml up -d --build
 #   COMPOSE_PROFILES=obs,av docker compose -f deploy/docker-compose.yml up -d   # + observability + ClamAV
 #   ./gradlew :services:finance:bootJar && docker compose -f deploy/docker-compose.yml up -d --build finance
+#   docker compose --env-file deploy/profiles/uat.env -f deploy/docker-compose.yml up -d   # environment profile (§21.5)
 #
 # Networks (INT-005, no egress): every workload sits only on `smss-internal` (internal: true, no route out).
 # `smss-edge` exists only so dev tools can publish host ports; nothing on it calls outside hosts.
+#
+# Runtime credentials (Keycloak client secrets, gateway TLS key) are generated on first start into the
+# `bootstrap-creds` volume by `credentials-init`; Vault and the object store are loaded by one-shot
+# bootstrap jobs. Nothing secret is committed (dev defaults below are placeholders for local use only).
 name: smss
 
 x-limits-small: &small
@@ -18,6 +23,15 @@ x-limits-small: &small
     driver: json-file
     options: { max-size: "10m", max-file: "2" }
 
+x-oneshot: &oneshot
+  restart: "no"
+  logging:
+    driver: json-file
+    options: { max-size: "1m", max-file: "1" }
+
+# ── Compose entry template for a backend service (deploy/templates/service.compose.yml) ──
+# Own build, health check on the readiness endpoint, internal network only, and dependencies on
+# infrastructure containers only, so each service can be built, started and redeployed alone.
 x-service: &service
   <<: *small
   mem_limit: 320m
@@ -25,10 +39,20 @@ x-service: &service
   networks: [smss-internal]
   depends_on:
     postgres: { condition: service_healthy }
+    keycloak: { condition: service_healthy }
+    vault-bootstrap: { condition: service_completed_successfully }
   environment: &service-env
     DB_URL: jdbc:postgresql://postgres:5432/smss
     DB_PASSWORD: ${SERVICE_DB_PASSWORD:-smss_dev}
     SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+    SMSS_ENVIRONMENT: ${SMSS_ENVIRONMENT:-dev}
+    SMSS_DATA_SEED: ${SMSS_DATA_SEED:-synthetic}
+    KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/smss
+    KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/certs
+    KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/token
+    VAULT_ADDR: http://vault:8200
+    VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-smss-dev-root}
+    S3_ENDPOINT: http://objectstore:9000
     JAVA_TOOL_OPTIONS: >-
       -XX:+UseSerialGC -XX:MaxRAMPercentage=70 -XX:TieredStopAtLevel=1
       -Xss256k -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=128m
@@ -41,6 +65,20 @@ x-service: &service
 
 services:
   # ───────────────────────────── Infrastructure ─────────────────────────────
+  credentials-init:   # one-shot: generates client credentials + gateway TLS cert (openssl ships in the APISIX image)
+    <<: *oneshot
+    image: apache/apisix:3.21.0-debian
+    user: "0:0"          # writes the volume, then makes it world-readable for the non-root consumers
+    mem_limit: 64m
+    entrypoint: ["sh", "/smss/credentials-init.sh"]
+    environment:
+      GATEWAY_TLS_HOST: ${GATEWAY_TLS_HOST:-localhost}
+    volumes:
+      - ./bootstrap/credentials-init.sh:/smss/credentials-init.sh:ro
+      - ./bootstrap/services.list:/smss/services.list:ro
+      - bootstrap-creds:/creds
+    network_mode: none
+
   postgres:
     <<: *small
     image: postgres:18-alpine
@@ -56,9 +94,12 @@ services:
       SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:-smss_dev}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
       TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:-temporal}
+      SERVICES_FILE: /opt/smss-services.list
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/scripts:/opt/smss:ro
+      - ./bootstrap/services.list:/opt/smss-services.list:ro
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]
     networks: [smss-internal, smss-edge]
     healthcheck:
@@ -86,12 +127,12 @@ services:
       timeout: 5s
       retries: 20
 
-  keycloak:
+  keycloak:   # realm `smss` imported from keycloak/import (role templates, one client-credentials client per service)
     <<: *small
     image: quay.io/keycloak/keycloak:26.8
     mem_limit: 768m
     cpus: 1.0
-    command: ["start-dev", "--import-realm"]
+    entrypoint: ["/bin/bash", "/opt/smss/start.sh"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
@@ -101,12 +142,25 @@ services:
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
       KC_DB_POOL_MAX_SIZE: 5
       KC_HEALTH_ENABLED: "true"
+      # One issuer for every caller: tokens say iss=<public URL>; services and APISIX fetch keys on keycloak:8080.
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=60
-    volumes: [./keycloak/import:/opt/keycloak/data/import:ro]
+    volumes:
+      - ./keycloak/import:/opt/keycloak/data/import:ro
+      - ./keycloak/start.sh:/opt/smss/start.sh:ro
+      - bootstrap-creds:/run/smss-creds:ro
     ports: ["${KEYCLOAK_HOST_PORT:-8180}:8080"]
     networks: [smss-internal, smss-edge]
     depends_on:
       postgres: { condition: service_healthy }
+      credentials-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
 
   temporal:
     <<: *small
@@ -124,6 +178,12 @@ services:
     networks: [smss-internal]
     depends_on:
       postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "tctl --address temporal:7233 cluster health | grep -q SERVING"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
 
   temporal-ui:
     <<: *small
@@ -135,7 +195,13 @@ services:
       TEMPORAL_DEFAULT_NAMESPACE: smss
     ports: ["${TEMPORAL_UI_HOST_PORT:-8233}:8080"]
     networks: [smss-internal, smss-edge]
-    depends_on: [temporal]
+    depends_on:
+      temporal: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || wget -q -O /dev/null http://$$(hostname -i):8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   etcd:
     <<: *small
@@ -151,33 +217,57 @@ services:
       - --quota-backend-bytes=134217728
     volumes: [etcd-data:/etcd-data]
     networks: [smss-internal]
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
-  apisix:   # gateway: TLS termination, JWT validation, rate limits, routing (§21.2)
+  apisix:   # gateway: TLS termination, JWT validation, rate limits per user and per MFI, routing (§21.2, 18.1)
     <<: *small
     image: apache/apisix:3.21.0-debian
     mem_limit: 256m
     cpus: 0.5
     environment:
       APISIX_ADMIN_KEY: ${APISIX_ADMIN_KEY:-smss-dev-admin-key}
-    volumes: [./apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro]
+    volumes:
+      - ./apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./apisix/plugins:/usr/local/apisix/smss:ro
     ports:
       - "${APISIX_HOST_PORT:-9080}:9080"
+      - "${APISIX_TLS_HOST_PORT:-9443}:9443"
       - "127.0.0.1:${APISIX_ADMIN_HOST_PORT:-9180}:9180"
     networks: [smss-internal, smss-edge]
-    depends_on: [etcd]
+    depends_on:
+      etcd: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7085 && printf 'GET /status/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
 
-  apisix-routes:   # one-shot: (re)loads deploy/apisix/routes.sh into APISIX via the Admin API
+  apisix-routes:   # one-shot: loads the gateway certificate and /api/<service>/* routes (apisix/routes.sh)
+    <<: *oneshot
     image: curlimages/curl:8.17.0
     mem_limit: 32m
-    restart: "no"
-    entrypoint: ["sh", "/routes.sh"]
+    entrypoint: ["sh", "/smss/routes.sh"]
     environment:
       APISIX_ADMIN_KEY: ${APISIX_ADMIN_KEY:-smss-dev-admin-key}
-    volumes: [./apisix/routes.sh:/routes.sh:ro]
+      GATEWAY_TLS_HOST: ${GATEWAY_TLS_HOST:-localhost}
+      RATE_LIMIT_USER_PER_WINDOW: ${RATE_LIMIT_USER_PER_WINDOW:-300}
+      RATE_LIMIT_MFI_PER_WINDOW: ${RATE_LIMIT_MFI_PER_WINDOW:-3000}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+    volumes:
+      - ./apisix/routes.sh:/smss/routes.sh:ro
+      - ./bootstrap/services.list:/smss/services.list:ro
+      - bootstrap-creds:/creds:ro
     networks: [smss-internal]
-    depends_on: [apisix]
+    depends_on:
+      apisix: { condition: service_healthy }
+      credentials-init: { condition: service_completed_successfully }
 
-  vault:   # dev mode: in-memory, unsealed, root token from .env. Not for anything beyond dev.
+  vault:   # dev mode: in-memory, unsealed; loaded by vault-bootstrap on every `up`. Not for anything beyond dev.
     <<: *small
     image: hashicorp/vault:2.2
     mem_limit: 128m
@@ -188,6 +278,33 @@ services:
       SKIP_SETCAP: "true"
     ports: ["127.0.0.1:${VAULT_HOST_PORT:-8200}:8200"]
     networks: [smss-internal, smss-edge]
+    healthcheck:
+      test: ["CMD", "vault", "status", "-address=http://127.0.0.1:8200"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  vault-bootstrap:   # one-shot: per-service secrets, field-encryption transit keys, policies (vault/bootstrap.sh)
+    <<: *oneshot
+    image: hashicorp/vault:2.2
+    mem_limit: 64m
+    entrypoint: ["sh", "/smss/bootstrap.sh"]
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-smss-dev-root}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:-smss_dev}
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smss/protocol/openid-connect/token
+      S3_ENDPOINT: http://objectstore:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-smssadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-smssadmin-secret}
+    volumes:
+      - ./vault/bootstrap.sh:/smss/bootstrap.sh:ro
+      - ./bootstrap/services.list:/smss/services.list:ro
+      - bootstrap-creds:/creds:ro
+    networks: [smss-internal]
+    depends_on:
+      vault: { condition: service_healthy }
+      credentials-init: { condition: service_completed_successfully }
 
   objectstore:   # S3-compatible store (§21.2 "MinIO or equivalent"); MinIO no longer ships public images
     <<: *small
@@ -206,6 +323,27 @@ services:
       - "127.0.0.1:${S3_HOST_PORT:-9000}:9000"
       - "127.0.0.1:${S3_CONSOLE_HOST_PORT:-9001}:9001"
     networks: [smss-internal, smss-edge]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  objectstore-bootstrap:   # one-shot: buckets incl. WORM audit-roots bucket (objectstore/bootstrap.sh)
+    <<: *oneshot
+    image: amazon/aws-cli:2.43.3
+    mem_limit: 256m
+    entrypoint: ["sh", "/smss/bootstrap.sh"]
+    environment:
+      S3_ENDPOINT: http://objectstore:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-smssadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-smssadmin-secret}
+      AUDIT_ROOTS_LOCK_MODE: ${AUDIT_ROOTS_LOCK_MODE:-GOVERNANCE}
+      AUDIT_ROOTS_RETENTION_DAYS: ${AUDIT_ROOTS_RETENTION_DAYS:-3650}
+    volumes: [./objectstore/bootstrap.sh:/smss/bootstrap.sh:ro]
+    networks: [smss-internal]
+    depends_on:
+      objectstore: { condition: service_healthy }
 
   reposilite:   # Maven repo for smss-chassis / smss-loan-math (D-16, D-17); used from the host at build time
     <<: *small
@@ -218,10 +356,16 @@ services:
     volumes: [reposilite-data:/app/data]
     ports: ["${REPOSILITE_HOST_PORT:-8084}:8080"]
     networks: [smss-edge]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
   clamav:   # profile "av"; signatures are baked into the image (no freshclam: INT-005)
     <<: *small
-    image: clamav/clamav:1.5
+    image: clamav/clamav-debian:1.5   # multi-arch; the alpine clamav/clamav tag is amd64 only
     profiles: [av]
     mem_limit: 1536m
     cpus: 0.5
@@ -229,6 +373,12 @@ services:
       CLAMAV_NO_FRESHCLAMD: "true"
       CLAMAV_NO_MILTERD: "true"
     networks: [smss-internal]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
 
   # ───────────── Observability (profile "obs") ─────────────
   otel-collector:
@@ -292,13 +442,17 @@ services:
     networks: [smss-internal, smss-edge]
 
   # ───────────────────── Backend services (one per package) ─────────────────────
+  # Each entry is deploy/templates/service.compose.yml filled in (deploy/scripts/new-service-entry.sh).
   aml:
     <<: *service
     build: ../services/aml
     image: smss/aml:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: aml
       DB_USER: aml
+      OAUTH2_CLIENT_ID: aml
+      VAULT_SECRET_PATH: secret/smss/aml
 
   audit:
     <<: *service
@@ -306,7 +460,10 @@ services:
     image: smss/audit:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: audit
       DB_USER: audit
+      OAUTH2_CLIENT_ID: audit
+      VAULT_SECRET_PATH: secret/smss/audit
 
   cdc-relay:
     <<: *service
@@ -314,7 +471,10 @@ services:
     image: smss/cdc-relay:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: cdc-relay
       DB_USER: cdc_relay
+      OAUTH2_CLIENT_ID: cdc-relay
+      VAULT_SECRET_PATH: secret/smss/cdc-relay
 
   collections:
     <<: *service
@@ -322,7 +482,10 @@ services:
     image: smss/collections:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: collections
       DB_USER: collections
+      OAUTH2_CLIENT_ID: collections
+      VAULT_SECRET_PATH: secret/smss/collections
 
   compliance-reporting:
     <<: *service
@@ -330,7 +493,10 @@ services:
     image: smss/compliance-reporting:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: compliance-reporting
       DB_USER: compliance_reporting
+      OAUTH2_CLIENT_ID: compliance-reporting
+      VAULT_SECRET_PATH: secret/smss/compliance-reporting
 
   customer-origination:
     <<: *service
@@ -338,7 +504,10 @@ services:
     image: smss/customer-origination:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: customer-origination
       DB_USER: customer_origination
+      OAUTH2_CLIENT_ID: customer-origination
+      VAULT_SECRET_PATH: secret/smss/customer-origination
 
   documents:
     <<: *service
@@ -346,7 +515,10 @@ services:
     image: smss/documents:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: documents
       DB_USER: documents
+      OAUTH2_CLIENT_ID: documents
+      VAULT_SECRET_PATH: secret/smss/documents
 
   exceptions-recon:
     <<: *service
@@ -354,7 +526,10 @@ services:
     image: smss/exceptions-recon:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: exceptions-recon
       DB_USER: exceptions_recon
+      OAUTH2_CLIENT_ID: exceptions-recon
+      VAULT_SECRET_PATH: secret/smss/exceptions-recon
 
   finance:
     <<: *service
@@ -362,7 +537,10 @@ services:
     image: smss/finance:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: finance
       DB_USER: finance
+      OAUTH2_CLIENT_ID: finance
+      VAULT_SECRET_PATH: secret/smss/finance
 
   institution-iam:
     <<: *service
@@ -370,7 +548,10 @@ services:
     image: smss/institution-iam:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: institution-iam
       DB_USER: institution_iam
+      OAUTH2_CLIENT_ID: institution-iam
+      VAULT_SECRET_PATH: secret/smss/institution-iam
 
   integration-hub:
     <<: *service
@@ -378,7 +559,10 @@ services:
     image: smss/integration-hub:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: integration-hub
       DB_USER: integration_hub
+      OAUTH2_CLIENT_ID: integration-hub
+      VAULT_SECRET_PATH: secret/smss/integration-hub
 
   loan-servicing:
     <<: *service
@@ -386,7 +570,10 @@ services:
     image: smss/loan-servicing:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: loan-servicing
       DB_USER: loan_servicing
+      OAUTH2_CLIENT_ID: loan-servicing
+      VAULT_SECRET_PATH: secret/smss/loan-servicing
 
   migration-service:
     <<: *service
@@ -394,7 +581,10 @@ services:
     image: smss/migration-service:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: migration-service
       DB_USER: migration_service
+      OAUTH2_CLIENT_ID: migration-service
+      VAULT_SECRET_PATH: secret/smss/migration-service
 
   notifications:
     <<: *service
@@ -402,7 +592,10 @@ services:
     image: smss/notifications:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: notifications
       DB_USER: notifications
+      OAUTH2_CLIENT_ID: notifications
+      VAULT_SECRET_PATH: secret/smss/notifications
 
   payment-tracker:
     <<: *service
@@ -410,7 +603,10 @@ services:
     image: smss/payment-tracker:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: payment-tracker
       DB_USER: payment_tracker
+      OAUTH2_CLIENT_ID: payment-tracker
+      VAULT_SECRET_PATH: secret/smss/payment-tracker
 
   provider-sim:
     <<: *service
@@ -418,7 +614,10 @@ services:
     image: smss/provider-sim:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: provider-sim
       DB_USER: provider_sim
+      OAUTH2_CLIENT_ID: provider-sim
+      VAULT_SECRET_PATH: secret/smss/provider-sim
 
   rule-engine:
     <<: *service
@@ -426,7 +625,10 @@ services:
     image: smss/rule-engine:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: rule-engine
       DB_USER: rule_engine
+      OAUTH2_CLIENT_ID: rule-engine
+      VAULT_SECRET_PATH: secret/smss/rule-engine
 
   sector-reports:
     <<: *service
@@ -434,7 +636,10 @@ services:
     image: smss/sector-reports:dev
     environment:
       <<: *service-env
+      SMSS_SERVICE_NAME: sector-reports
       DB_USER: sector_reports
+      OAUTH2_CLIENT_ID: sector-reports
+      VAULT_SECRET_PATH: secret/smss/sector-reports
 
 networks:
   smss-internal:
@@ -447,3 +652,4 @@ volumes:
   etcd-data:
   objectstore-data:
   reposilite-data:
+  bootstrap-creds:      # generated client credentials + gateway TLS key (credentials-init); never committed

@@ -21,8 +21,8 @@ Start only what you need, e.g. `docker compose -f deploy/docker-compose.yml up -
 ## Endpoints on the host
 | What | URL |
 |---|---|
-| Any service via APISIX | `http://localhost:9080/<service>/...`, e.g. `/finance/actuator/health` |
-| Keycloak admin | http://localhost:8180 (admin/admin) |
+| Any service via APISIX (TLS, bearer JWT) | `https://localhost:9443/api/<service>/v1/...` (self-signed cert; plain `http://localhost:9080/api/...` redirects) |
+| Keycloak admin | http://localhost:8180 (admin/admin), realm `smss` |
 | Temporal UI | http://localhost:8233 (namespace `smss`) |
 | Vault (dev mode) | http://127.0.0.1:8200 (token `smss-dev-root`) |
 | S3 object store (RustFS) | http://127.0.0.1:9000, console :9001 |
@@ -52,5 +52,23 @@ After that, a service uncomments the pinned `com.smss:smss-chassis:<version>` de
 ## Known dev-edition shortcuts (owner: platform-compose)
 - **Object store:** RustFS stands in for MinIO, because MinIO stopped publishing public images. Any S3 client works against it.
 - **Temporal:** uses `temporalio/auto-setup:1.29.7`, the last auto-setup tag. Moving to `temporalio/server` plus an admin-tools schema job is a later task.
-- **Vault:** runs in dev mode (in-memory). Keycloak has no realm yet (`keycloak/import/` is empty). APISIX routes have no JWT plugin yet.
+- **Vault:** runs in dev mode (in-memory); `vault-bootstrap` reloads it on every `up`. Services use the dev root token in this edition.
+- **ClamAV:** `clamav/clamav-debian` because the alpine `clamav/clamav` tag is amd64 only.
 - **Not built yet:** pgBackRest backups, Grafana dashboards, alerts and the CI pipeline. HA and DR are out of scope for this edition (D-14).
+
+## Bootstrap (platform-compose#02)
+| Piece | Where | What it creates |
+|---|---|---|
+| `credentials-init` (one-shot) | `bootstrap/credentials-init.sh` | Keycloak client secret per service + gateway TLS cert, in the `bootstrap-creds` volume (never in git) |
+| Keycloak realm | `keycloak/import/smss-realm.json` | realm `smss`, role templates (§3.2), `smss-tenant` scope (`mfi_id`, `roles`, aud `smss`), one client-credentials client per service, `apisix-gateway` |
+| PostgreSQL | `postgres/init/01-init.sh`, `postgres/scripts/` | per service: role (NOSUPERUSER, NOBYPASSRLS) + schema in `smss`. Level 3 MFI: `docker compose -f deploy/docker-compose.yml exec postgres sh /opt/smss/create-mfi-database.sh smss_mfi_<code>` |
+| `vault-bootstrap` (one-shot) | `vault/bootstrap.sh` | `secret/smss/<service>` (DB, client, S3), `secret/smss/shared/field-encryption`, transit keys `smss-field-encryption` and `smss-field-search`, policy `smss-<service>` |
+| `objectstore-bootstrap` (one-shot) | `objectstore/bootstrap.sh` | buckets `smss-audit-roots` (object lock), `smss-cdc-archive`, `smss-documents`, `smss-reports`, `smss-backups` |
+| `apisix-routes` (one-shot) | `apisix/routes.sh`, `apisix/plugins/` | TLS cert, `/api/<service>/*` routes with JWT check and `smss-rate-limit` (per user and per MFI, 429 + Retry-After) |
+
+Service list for all of the above: `bootstrap/services.list`. New service: add it there, then add its entry from `templates/service.compose.yml` (`scripts/new-service-entry.sh <service>`).
+
+Environment profiles (§21.5): `docker compose --env-file deploy/profiles/<dev|test|uat|preprod|demo>.env -f deploy/docker-compose.yml up -d`.
+
+Live acceptance test of the whole infrastructure (isolated project, shifted ports, removed afterwards):
+`deploy/scripts/stack-smoke-test.sh` (`SMOKE_AV=1` adds ClamAV, `SMOKE_SERVICE=<service>` starts one service).
