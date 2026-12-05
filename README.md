@@ -6,7 +6,7 @@ Split of the **SMSS SRS v1.0-mock (Simulated Integrations Edition)** (26 section
 1. This folder is the skeleton of the GitLab monorepo (D-33). Developers start Claude Code in a package directory; see `CLAUDE-CODE-TEAM-GUIDE.md`.
 2. Each session loads the root `CLAUDE.md` and the package `CLAUDE.md` (which imports `AGENTS.md`), then reads `SHARED-CORE.md`, `DECISIONS.md`, `CONTRACTS.md` and `SPEC.md` as needed.
 3. **First task for every agent:** publish its own contracts (OpenAPI + event JSON Schemas + reporting view) under `contracts/<package>/`, including the additions in `DECISIONS.md`.
-4. After that, all packages can be built in parallel against contracts and stubs. The waves below show when real integration becomes possible, not when work may start.
+4. Contracts are the gate. A service can't start its skeleton (ticket `#02`) until its own `#01` contract and the contracts its tickets depend on have merged to `main`. After that, packages build in parallel against contracts and stubs. The waves below show when real integration becomes possible; the current next steps are under [Status and next steps](#status-and-next-steps-as-of-2026-12-05).
 
 ## Folder layout
 ```
@@ -73,6 +73,82 @@ Wave 2  customer-origination ─> payment-tracker ─> loan-servicing ─> finan
         collections (incl. dfa-sync) <─> dfa-mobile;  compliance-reporting;  aml;  web-workspace
 Wave 3  sector-reports, migration-service, qa-e2e (suites A–D, month-end, onboarding, isolation)
 ```
+
+### Status and next steps (as of 2026-12-05)
+
+From here the work goes **one service at a time**. Each service is built through its own `/implement-spec` runs and is finished before the next one starts. [docs/agents/implement-spec.md](docs/agents/implement-spec.md) covers how the skill runs; `scripts/service-status.sh <service>` shows which tickets are READY or BLOCKED; `.scratch/INDEX.md` is the blocker graph.
+
+**Where we are.**
+- smss-loan-math is done.
+- platform-compose and smss-chassis are done except for 8 tickets:
+  - platform-compose #06 and #07 are ready now;
+  - platform-compose #09 waits for qa-e2e;
+  - smss-chassis #09, #11, #12, #15 and #17 wait for the audit, provider-sim and institution-iam contracts.
+- No other service has started.
+
+**Why contracts come first.** Almost every cross-service blocker in the ticket graph points at another service's `#01 Publish the … contract` ticket. With all contracts published, each service in the order below can go from skeleton to done in one pass, using stubs behind the `client` layer for anything not built yet. Without them, any service stalls after a ticket or two.
+
+#### Phase A – publish every contract (short runs, one service at a time)
+For each row, run `/implement-spec <service>`. While `#01` is open the skill is in contract mode: it writes only `contracts/<service>/`, its `CONTRACTS.md`, `CONTRACTS-INDEX.md` and a `CC-NNN` ledger entry, with no service code. Merge each contract MR before starting the next row.
+
+| # | Service | Run | Why here |
+|---|---|---|---|
+| A1 | platform-compose | #06 backups/PITR, #07 status page | Already unblocked; qa-e2e #13 needs #06 |
+| A2 | institution-iam | contract | Blocks 52 tickets and chassis #17 |
+| A3 | audit | contract | Unblocks chassis #09 (audit outbox) |
+| A4 | provider-sim | contract | Unblocks chassis #11 (simulated clock) |
+| A5 | documents | contract | Blocks 30 tickets |
+| A6 | rule-engine | contract | Blocks 26 tickets |
+| A7 | integration-hub | contract | Blocks 23 tickets |
+| A8 | customer-origination | contract | Blocks 22 tickets |
+| A9 | loan-servicing | contract | Blocks 21 tickets |
+| A10 | collections | contract | Blocks 17 tickets |
+| A11 | finance | contract | Blocks 14 tickets |
+| A12 | payment-tracker | contract | Blocks 13 tickets |
+| A13 | compliance-reporting | contract | Blocks 13 tickets |
+| A14 | exceptions-recon | contract | Blocks 12 tickets |
+| A15 | notifications | contract | |
+| A16 | aml | contract | |
+| A17 | cdc-relay | contract | |
+| A18 | migration-service | contract | |
+| A19 | sector-reports | contract | |
+| A20 | web-workspace | contract (BFF) | |
+| A21 | dfa-mobile | contract (DFA consumer contracts) | Needs collections and institution-iam contracts |
+
+Contract runs are small, so two or three can run side by side in separate worktrees if the team wants to go faster. The order above is the merge order.
+
+#### Phase B – build each service to completion, in this order
+For each row, run `/implement-spec <service>`. The skill takes every READY ticket of that service, which in this order is all of them, builds them, reviews once, runs `scripts/finish-service.sh` and prints the MR. Merge the MR, then move to the next service. For a large service, give the skill a narrower ticket list when it asks "Build these?", then run `/implement-spec` again after that MR merges. This repeats until the service has no open tickets.
+
+| # | Service | Tickets | Must come after |
+|---|---|---|---|
+| B1 | smss-chassis (remaining) | 5: #09, #11, #12, #15, #17, then a new chassis release | A2–A4 |
+| B2 | cdc-relay | 8 | B1 (event delivery that every consumer relies on) |
+| B3 | institution-iam | 21 | B1 |
+| B4 | rule-engine | 5 | B3 |
+| B5 | audit | 4 | B1, B2 |
+| B6 | exceptions-recon | 4 | B1 |
+| B7 | documents | 5 | B1 |
+| B8 | notifications | 6 | B1 |
+| B9 | provider-sim | 15 | B1 (simulated clock) |
+| B10 | integration-hub | 13 | B9 |
+| B11 | payment-tracker | 7 | B10 |
+| B12 | customer-origination | 29 | B4, B10, B11. Start of the critical path |
+| B13 | loan-servicing | 23 | B2 (cdc-relay #03), B12 |
+| B14 | collections (incl. dfa-sync) | 19 | B13 |
+| B15 | finance | 20 | B13, B14 |
+| B16 | compliance-reporting | 25 | B2 (cdc-relay #09), B12–B15 |
+| B17 | aml | 6 | B12–B14 |
+| B18 | sector-reports | 6 | B16 |
+| B19 | migration-service | 9 | B12, B13, B15 |
+| B20 | web-workspace | 24 | Every backend it fronts |
+| B21 | dfa-mobile | 19 | B14 |
+| B22 | qa-e2e | 14 | Everything above; A1 for #13 |
+| B23 | platform-compose | #09 CI pipeline | B22 (qa-e2e #02) |
+
+The "Must come after" column follows the ticket blockers in `.scratch/INDEX.md` where they exist. The rest is integration order: build a service after the services it calls or consumes, so the real service can replace its stub. Checked against the ticket graph, every service in this order closes all its tickets in its own phase, except qa-e2e, which needs A1 first.
+
+**Capacity.** Within one `/implement-spec` run the skill fans out at most 2 implementers for Testcontainers services and 3 for libraries, platform-compose, web-workspace and dfa-mobile. Implementer workers skip live-stack tests, and the full build runs once at the end on the 16 GB Docker budget.
 
 ## Coverage check
 All 426 requirement, rule and report IDs in the SRS appear in exactly one place: either one package's SPEC.md or the shared core. Every SRS section heading is included, with §18.2 in `contracts/CONTRACTS-INDEX.md`. The only intentional overlaps are:
