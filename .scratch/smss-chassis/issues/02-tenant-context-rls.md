@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Test FR-PLT-010: the tenant is read from the token only; a mfi_id in path or body that differs from the token is rejected.
 - [x] Every connection handed to JPA or JdbcTemplate has the tenant setting applied before the first statement and cleared when returned to the pool (D-28).
