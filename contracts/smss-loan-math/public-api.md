@@ -1,0 +1,138 @@
+# smss-loan-math public API (0.1.0)
+
+smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
+the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
+its JSON Schema `golden-vectors.schema.json` (D-17). Services pin a version in their own catalog
+(`services/<name>/gradle/smss.versions.toml`, template `gradle/templates/service.versions.toml`)
+and declare it by coordinates, never as `project(":libs:smss-loan-math")` (D-16, D-17).
+
+- Signature baseline: `public-api.txt` (generated, checked by `ApiCompatibilityTest`).
+- Changes, upgrade notes and compatibility rules: `libs/smss-loan-math/CHANGELOG.md`.
+- Pure Java (JDK only): no runtime dependencies, no I/O, no clock, no logging. Every entry point is a
+  static pure function of its request.
+
+## Artifacts (all versioned together)
+
+| Coordinates | Content | For |
+|---|---|---|
+| `com.smss:smss-loan-math:<version>` | Library jar; also carries `META-INF/smss-loan-math/golden-vectors.json` and `golden-vectors.schema.json` (paths in `LoanMathInfo`) | loan-servicing, customer-origination, migration-service, finance, compliance-reporting, collections |
+| `com.smss:smss-loan-math:<version>:golden-vectors@json` | The golden-vector bundle as its own file (`smss-loan-math-<version>-golden-vectors.json`) | dfa-mobile (Kotlin port), any non-JVM reader |
+| `com.smss:smss-loan-math:<version>:golden-vectors-schema@json` | JSON Schema 2020-12 of the bundle (`smss-loan-math-<version>-golden-vectors-schema.json`) | same |
+
+The bundle's `library.version` always equals the artifact version. Its source of truth is
+`contracts/smss-loan-math/golden-vectors.json`.
+
+## Conventions (§15 preamble)
+
+| Topic | Rule | Type |
+|---|---|---|
+| Money | TZS as an exact decimal at NUMERIC(18,2): scale 2, at most 16 integer digits. Construction never rounds: more decimals or more digits is rejected with `LOAN_MATH_INVALID_AMOUNT`. No binary floating point anywhere in the library (build guard `LibraryGuardsTest`). | `Amount` |
+| Posting | Every posted amount is whole shillings, rounded half-up (`Amount.postedFrom(exact)`, `roundedToShilling()`). Intermediate values (for example accruals at 6 decimals) are `BigDecimal`. | `Amount` |
+| Product rounding | Rounding to a product unit (instalment amount, [Default] TZS 100) is half-up to a multiple of a caller-supplied unit: `roundedHalfUpTo(unit)`. | `Amount` |
+| Rates | Nominal annual rates as decimal fractions at NUMERIC(9,6): 36 % is `0.360000`. More than 6 decimals, more than 3 integer digits or negative is rejected with `LOAN_MATH_INVALID_RATE`. | `AnnualRate` |
+| Parameters | Every regulatory or **[Default]** value (rounding unit, unpaid tolerance τ, classification bands, provision rates, materiality, minimum capital, EAR method, allocation order) is a `RuleValue<T>` input carrying the rule-engine key and version. The library holds no such constant (build guard `LibraryGuardsTest`). | `RuleValue` |
+| Echo | Every result record has `parametersUsed()`: the `RuleValue`s it was calculated with, so the caller records rule key and version on the decision. Callers also record `LoanMathInfo.version()`. | all results |
+| Errors | Invalid inputs throw `LoanMathInputException` with a stable `code()`; an entry point whose calculation has not landed throws `NotYetImplementedException` naming the delivering ticket. Nothing returns a placeholder value. | |
+| JSON form | Money and rates in the golden vectors (and any caller JSON) are plain decimal strings: `"184600.00"`, `"0.360000"`. | |
+
+## Stability levels
+
+| Level | Meaning |
+|---|---|
+| STABLE | Implemented. Signatures change only in a new MAJOR version. |
+| UNIMPLEMENTED | Entry point and request/result shapes published so callers can code against them now. Every call throws `NotYetImplementedException` naming the delivering ticket and the library version. The shapes may still change in the MINOR release that implements them (no caller can rely on a result that was never returned); from then on they are STABLE. |
+
+## Capabilities and entry points (§15)
+
+| § | Capability | Entry point | Stability | Delivering ticket | Consumers |
+|---|---|---|---|---|---|
+| 15.1 | Schedule generation (reducing balance) | `ScheduleGenerator.generate(ScheduleRequest) -> Schedule` | UNIMPLEMENTED | smss-loan-math#02 | customer-origination, loan-servicing, migration-service, DFA |
+| 15.2 | Daily accrual with due-date true-up | `DailyAccrual.accrue(AccrualRequest) -> AccrualResult` | UNIMPLEMENTED | smss-loan-math#03 | loan-servicing |
+| 15.3 | Back-dated payment recalculation | `BackDatedRecalculation.recalculate(RecalculationRequest) -> RecalculationResult` | UNIMPLEMENTED | smss-loan-math#09 | loan-servicing |
+| 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | UNIMPLEMENTED | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
+| 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | UNIMPLEMENTED | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
+| 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | UNIMPLEMENTED | smss-loan-math#07 | customer-origination |
+| 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | UNIMPLEMENTED | smss-loan-math#06 | loan-servicing, DFA |
+| 15.8 | Capital and liquidity | `CapitalAndLiquidity.liquidAssetsRatio / coreCapital` | UNIMPLEMENTED | smss-loan-math#10 | finance, compliance-reporting |
+
+## Types
+
+| Type | Kind | Stability | Ticket | Notes |
+|---|---|---|---|---|
+| `com.smss.loanmath.Api` | annotation | STABLE | smss-loan-math#01 | Stability marker on every public type. |
+| `com.smss.loanmath.Stability` | enum | STABLE | smss-loan-math#01 | STABLE, UNIMPLEMENTED. |
+| `com.smss.loanmath.LoanMathInfo` | class | STABLE | smss-loan-math#01 | `version()`; classpath paths of the bundle and its schema. |
+| `com.smss.loanmath.NotYetImplementedException` | exception | STABLE | smss-loan-math#01 | `capability()`, `ticket()`. |
+| `com.smss.loanmath.LoanMathInputException` | exception | STABLE | smss-loan-math#01 | Stable `code()`: `LOAN_MATH_INVALID_AMOUNT`, `LOAN_MATH_INVALID_RATE`, `LOAN_MATH_INVALID_PARAMETER` (more added additively). |
+| `com.smss.loanmath.money.Amount` | record | STABLE | smss-loan-math#01 | Money, NUMERIC(18,2); posting and unit rounding half-up. |
+| `com.smss.loanmath.money.AnnualRate` | record | STABLE | smss-loan-math#01 | Annual rate, NUMERIC(9,6). |
+| `com.smss.loanmath.param.RuleValue` | record | STABLE | smss-loan-math#01 | Rule-engine value with `ruleKey`, `ruleVersion`, `value`. |
+| `com.smss.loanmath.schedule.ScheduleGenerator` | entry point | UNIMPLEMENTED | smss-loan-math#02 | 15.1. |
+| `com.smss.loanmath.schedule.ScheduleRequest` | record | UNIMPLEMENTED | smss-loan-math#02 | Principal, rate, method, period basis, n, dates, financed fee, rounding unit (RuleValue). |
+| `com.smss.loanmath.schedule.ScheduleMethod` | enum | UNIMPLEMENTED | smss-loan-math#02 | ANNUITY, EQUAL_PRINCIPAL (no flat rate, BR-MEM-002). |
+| `com.smss.loanmath.schedule.PeriodBasis` | enum | UNIMPLEMENTED | smss-loan-math#02 | MONTHLY (r = R/12), FIXED_DAYS (r = R·d/365), ACTUAL_365. |
+| `com.smss.loanmath.schedule.Schedule` | record | UNIMPLEMENTED | smss-loan-math#02 | Instalment amount, lines, totals, parametersUsed. |
+| `com.smss.loanmath.schedule.ScheduleLine` | record | UNIMPLEMENTED | smss-loan-math#02 | Interest, principal, fee, instalment, balance after. |
+| `com.smss.loanmath.accrual.DailyAccrual` | entry point | UNIMPLEMENTED | smss-loan-math#03 | 15.2. |
+| `com.smss.loanmath.accrual.AccrualRequest` | record | UNIMPLEMENTED | smss-loan-math#03 | One loan-day; accrued-so-far at 6 decimals; scheduled interest on the due date. |
+| `com.smss.loanmath.accrual.AccrualResult` | record | UNIMPLEMENTED | smss-loan-math#03 | Daily accrual, posted amount, true-up. |
+| `com.smss.loanmath.accrual.AccrualStop` | enum | UNIMPLEMENTED | smss-loan-math#03 | NONE, LOSS, WRITTEN_OFF (FR-LSV-010). |
+| `com.smss.loanmath.recalculation.BackDatedRecalculation` | entry point | UNIMPLEMENTED | smss-loan-math#09 | 15.3. |
+| `com.smss.loanmath.recalculation.RecalculationRequest` | record | UNIMPLEMENTED | smss-loan-math#09 | Payment with value date V, history, posted days, τ and allocation order (RuleValues). |
+| `com.smss.loanmath.recalculation.BackDatedPayment` | record | UNIMPLEMENTED | smss-loan-math#09 | |
+| `com.smss.loanmath.recalculation.LoanEvent` | record | UNIMPLEMENTED | smss-loan-math#09 | |
+| `com.smss.loanmath.recalculation.LoanEventType` | enum | UNIMPLEMENTED | smss-loan-math#09 | |
+| `com.smss.loanmath.recalculation.PostedDay` | record | UNIMPLEMENTED | smss-loan-math#09 | Inputs only, never restated. |
+| `com.smss.loanmath.recalculation.RecalculationResult` | record | UNIMPLEMENTED | smss-loan-math#09 | Differences only. |
+| `com.smss.loanmath.recalculation.Adjustment` | record | UNIMPLEMENTED | smss-loan-math#09 | Value date, posting date and accounting period kept separate. |
+| `com.smss.loanmath.recalculation.AdjustmentComponent` | enum | UNIMPLEMENTED | smss-loan-math#09 | |
+| `com.smss.loanmath.recalculation.DayDpd` | record | UNIMPLEMENTED | smss-loan-math#09 | |
+| `com.smss.loanmath.dpd.DaysPastDue` | entry point | UNIMPLEMENTED | smss-loan-math#04 | 15.4. End-of-day semantics; BR-LSV-004 (group loans) applied by loan-servicing on top. |
+| `com.smss.loanmath.dpd.DpdRequest` | record | UNIMPLEMENTED | smss-loan-math#04 | As-of date, instalments, τ (RuleValue). |
+| `com.smss.loanmath.dpd.InstalmentDue` | record | UNIMPLEMENTED | smss-loan-math#04 | |
+| `com.smss.loanmath.dpd.DpdResult` | record | UNIMPLEMENTED | smss-loan-math#04 | |
+| `com.smss.loanmath.portfolio.PortfolioQuality` | entry point | UNIMPLEMENTED | smss-loan-math#05 | 15.5. Month-end freeze is loan-servicing's. |
+| `com.smss.loanmath.portfolio.LoanClass` | enum | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ClassBand` | record | UNIMPLEMENTED | smss-loan-math#05 | Bands come from the rule engine. |
+| `com.smss.loanmath.portfolio.ClassificationRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ClassificationResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.LoanExposure` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ProvisionRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | Provision rates per class (RuleValue). |
+| `com.smss.loanmath.portfolio.LoanProvision` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ProvisionResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.LoanAtRisk` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ParRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ParPoint` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.portfolio.ParResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
+| `com.smss.loanmath.ear.EffectiveAnnualRate` | entry point | UNIMPLEMENTED | smss-loan-math#07 | 15.6. Method selectable via RuleValue (OI-16). |
+| `com.smss.loanmath.ear.EarRequest` | record | UNIMPLEMENTED | smss-loan-math#07 | |
+| `com.smss.loanmath.ear.CashFlow` | record | UNIMPLEMENTED | smss-loan-math#07 | |
+| `com.smss.loanmath.ear.EarResult` | record | UNIMPLEMENTED | smss-loan-math#07 | Rates as decimal fractions. |
+| `com.smss.loanmath.payoff.PayoffQuote` | entry point | UNIMPLEMENTED | smss-loan-math#06 | 15.7. No future interest, no early-settlement fee (BR-LSV-003, LC-02). |
+| `com.smss.loanmath.payoff.PayoffRequest` | record | UNIMPLEMENTED | smss-loan-math#06 | |
+| `com.smss.loanmath.payoff.Payoff` | record | UNIMPLEMENTED | smss-loan-math#06 | |
+| `com.smss.loanmath.capital.CapitalAndLiquidity` | entry point | UNIMPLEMENTED | smss-loan-math#10 | 15.8. |
+| `com.smss.loanmath.capital.LiquidityRequest` | record | UNIMPLEMENTED | smss-loan-math#10 | Segregated collateral account is a separate input, never counted. |
+| `com.smss.loanmath.capital.LiquidityResult` | record | UNIMPLEMENTED | smss-loan-math#10 | |
+| `com.smss.loanmath.capital.CoreCapitalRequest` | record | UNIMPLEMENTED | smss-loan-math#10 | Minimum capital (BR-FIN-002) as RuleValue. |
+| `com.smss.loanmath.capital.CoreCapitalResult` | record | UNIMPLEMENTED | smss-loan-math#10 | |
+
+## Golden vectors
+
+- Format: `golden-vectors.schema.json` (JSON Schema 2020-12). Each vector has `id` (`TV-<AREA>-NN`,
+  never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
+  SCHEDULE and EAR vectors have typed input/expected shapes; other capabilities get theirs
+  additively with the tickets that add vectors. Readers ignore unknown properties.
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS.
+- `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
+  `NotYetImplementedException`; an implemented one must match every stated output to the shilling
+  (percent values after half-up rounding to the stated decimals). A vector without an adapter
+  fails the build.
+- New vectors must be computed independently of the library (SRS worked example or a reviewed
+  spreadsheet) and are added in the release that implements the capability.
+
+## Quality gates (D-32 (c), §24.1)
+
+`./gradlew :libs:smss-loan-math:build` runs on every commit: all tests including every golden vector,
+the 100 % branch-coverage gate on the whole library (`smssLibrary { requireFullBranchCoverage }`,
+JaCoCo), the API baseline check and the contracts lint.
