@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Collector, Prometheus, Grafana, Loki and Tempo start healthy from the Compose project.
 - [x] Every service added from the Compose template is scraped for health, readiness and metrics with no extra configuration (NFR-OPS-001).
