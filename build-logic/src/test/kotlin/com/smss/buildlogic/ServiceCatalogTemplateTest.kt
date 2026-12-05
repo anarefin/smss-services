@@ -29,7 +29,8 @@ class ServiceCatalogTemplateTest {
                 tasks.register("probe") {
                     val chassis = smssLoanDesk.smss.chassis.get().toString()
                     val loanMath = smssLoanDesk.smss.loan.math.get().toString()
-                    doLast { println("CHASSIS=" + chassis); println("LOANMATH=" + loanMath) }
+                    val temporal = smssLoanDesk.temporal.sdk.get().toString()
+                    doLast { println("CHASSIS=" + chassis); println("LOANMATH=" + loanMath); println("TEMPORAL=" + temporal) }
                 }
                 """,
             )
@@ -42,5 +43,7 @@ class ServiceCatalogTemplateTest {
         val out = fx.build(":services:loan-desk:probe").output
         assertTrue(out.contains("CHASSIS=com.smss:smss-chassis:0.3.1"), out)
         assertTrue(out.contains("LOANMATH=com.smss:smss-loan-math:0.2.0"), out)
+        // CHANGE-REQUESTS #5: the Temporal SDK version smss-chassis compiles against (D-24)
+        assertTrue(out.contains("TEMPORAL=io.temporal:temporal-sdk:1.41.1"), out)
     }
 }

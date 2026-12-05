@@ -25,7 +25,7 @@ class ComposeStackTest {
         "postgres", "reporting-postgres", "keycloak", "temporal", "temporal-ui", "etcd", "apisix",
         "vault", "objectstore", "clamav", "reposilite",
     )
-    private val oneShots = listOf("credentials-init", "vault-bootstrap", "objectstore-bootstrap", "apisix-routes")
+    private val oneShots = listOf("credentials-init", "vault-bootstrap", "objectstore-bootstrap", "objectstore-users", "apisix-routes")
 
     private fun composeConfig(vararg extra: String): JsonNode? {
         val compose = File(deploy, "docker-compose.yml")
@@ -130,6 +130,117 @@ class ComposeStackTest {
         for (b in listOf("smss-cdc-archive", "smss-documents", "smss-reports", "smss-backups")) assertTrue(b in script, b)
         assertEquals("service_healthy",
             config().path("services").path("objectstore-bootstrap").path("depends_on").path("objectstore").path("condition").asString())
+    }
+
+    @Test
+    fun SEC_rootVaultTokenStaysOnVaultAndBootstrapAndEachServiceMountsOnlyItsOwnScopedToken() {
+        val c = config().path("services")
+        val rootHolders = c.properties().filter { (_, s) ->
+            val env = s.path("environment")
+            env.path("VAULT_TOKEN").isString || env.path("VAULT_DEV_ROOT_TOKEN_ID").isString
+        }.map { it.key }.toSet()
+        assertEquals(setOf("vault", "vault-bootstrap"), rootHolders, "only vault and vault-bootstrap hold the root token")
+        for (s in services) {
+            val e = c.path(s)
+            assertEquals("/run/smss-vault/token", e.path("environment").path("VAULT_TOKEN_FILE").asString(), "$s: VAULT_TOKEN_FILE")
+            val mounts = e.path("volumes").filter { it.path("source").asString() == "vault-tokens" }
+            assertEquals(1, mounts.size, "$s mounts vault-tokens once")
+            assertEquals(s, mounts[0].path("volume").path("subpath").asString(), "$s mounts only its own token subpath")
+            assertTrue(mounts[0].path("read_only").asBoolean(), "$s: token mount read-only")
+            assertTrue(e.path("volumes").none { it.path("source").asString() in setOf("bootstrap-creds", "objectstore-creds") },
+                "$s sees no other credentials")
+        }
+        val script = File(deploy, "vault/bootstrap.sh").readText()
+        assertTrue(Regex("""vault token create -orphan -policy="smss-\${'$'}svc"""").containsMatchIn(script), "token bound to smss-<svc>")
+        assertTrue("> \"\$dir/token.new\"" in script && "dir=\"\$TOKENS/\$svc\"" in script, "token written to the service's own dir")
+        val template = File(deploy, "templates/service.compose.yml").readText()
+        assertTrue("VAULT_TOKEN:" !in template && "subpath: __SERVICE__" in template, "template mounts its own token subpath")
+    }
+
+    @Test
+    fun SEC_vaultStoresOnlyEachServicesScopedObjectStoreKeyNeverTheAdminKey() {
+        val c = config().path("services")
+        val vb = c.path("vault-bootstrap").path("environment")
+        assertTrue(vb.path("S3_ACCESS_KEY").isMissingNode && vb.path("S3_SECRET_KEY").isMissingNode, "no admin key in vault-bootstrap")
+        val script = File(deploy, "vault/bootstrap.sh").readText()
+        assertTrue("s3.access-key=\"\$svc\"" in script && "s3.secret-key=\"\$(cat \"\$S3_CREDS/\$svc\")\"" in script)
+        assertFalse("S3_ACCESS_KEY" in script || "S3_SECRET_KEY" in script, "admin key never written to Vault")
+        // the admin key only on the object store and its two bootstrap jobs
+        val adminHolders = c.properties().filter { (_, s) ->
+            s.path("environment").path("S3_SECRET_KEY").isString || s.path("environment").path("RUSTFS_SECRET_KEY").isString
+        }.map { it.key }.toSet()
+        assertEquals(setOf("objectstore", "objectstore-bootstrap", "objectstore-users"), adminHolders)
+        val users = c.path("objectstore-users")
+        assertEquals("service_completed_successfully", users.path("depends_on").path("objectstore-bootstrap").path("condition").asString())
+        assertTrue(users.path("volumes").any { it.path("source").asString() == "objectstore-creds" && it.path("read_only").asBoolean() })
+    }
+
+    private fun printPolicy(svc: String): JsonNode {
+        val proc = ProcessBuilder("sh", File(deploy, "objectstore/users.sh").path, "--print-policy", svc).apply {
+            environment()["BUCKETS_FILE"] = File(deploy, "objectstore/service-buckets.list").path
+        }.redirectErrorStream(true).start()
+        val out = proc.inputStream.bufferedReader().readText()
+        assertTrue(proc.waitFor(30, TimeUnit.SECONDS) && proc.exitValue() == 0, out)
+        return ObjectMapper().readTree(out)
+    }
+
+    /** Resources the policy grants [action] on with Allow, and whether an explicit Deny covers it. */
+    private fun allowed(policy: JsonNode, action: String): List<String> =
+        policy.path("Statement").filter { it.path("Effect").asString() == "Allow" && it.path("Action").any { a -> a.asString() == action } }
+            .flatMap { it.path("Resource").values().map { r -> r.asString() } }
+
+    private fun denied(policy: JsonNode, action: String, resource: String): Boolean =
+        policy.path("Statement").any { st ->
+            st.path("Effect").asString() == "Deny" && st.path("Action").any { it.asString() == action } &&
+                st.path("Resource").any { r -> Regex("^" + Regex.escape(r.asString()).replace("*", "\\E.*\\Q") + "$").matches(resource) }
+        }
+
+    @Test
+    fun SEC_eachServiceObjectStoreUserIsLimitedToItsBucketsOnlyAuditWritesAuditRootsAndNobodyDeletesOrBypassesRetention() {
+        val buckets = File(deploy, "objectstore/service-buckets.list").readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.trim().split(Regex("\\s+")) }
+        for (s in services) {
+            val p = printPolicy(s)
+            val own = buckets.filter { it[0] == s }.map { it[1] }.toSet()
+            val writable = allowed(p, "s3:PutObject").map { it.removePrefix("arn:aws:s3:::").removeSuffix("/*") }.toSet()
+            assertEquals(own, writable, "$s writes only its own buckets")
+            assertTrue(allowed(p, "s3:GetObject").all { r -> own.any { r == "arn:aws:s3:::$it/*" } }, "$s reads only its own buckets")
+            for (a in listOf("s3:DeleteObject", "s3:DeleteObjectVersion", "s3:DeleteBucket", "s3:BypassGovernanceRetention",
+                "s3:PutObjectRetention", "s3:PutObjectLegalHold", "s3:PutBucketObjectLockConfiguration")) {
+                assertTrue(denied(p, a, "arn:aws:s3:::smss-audit-roots/x"), "$s: $a explicitly denied")
+                assertTrue(allowed(p, a).isEmpty(), "$s: $a never allowed")
+            }
+            if (s == "audit") {
+                assertEquals(setOf("smss-audit-roots"), writable)
+                assertFalse(denied(p, "s3:PutObject", "arn:aws:s3:::smss-audit-roots/root"), "audit writes audit roots")
+            } else {
+                assertTrue(denied(p, "s3:PutObject", "arn:aws:s3:::smss-audit-roots/root"), "$s may not write audit roots")
+            }
+        }
+    }
+
+    private fun lockMode(env: Map<String, String>): Pair<Int, String> {
+        val proc = ProcessBuilder("sh", File(deploy, "objectstore/bootstrap.sh").path, "--print-lock-mode").apply {
+            environment().remove("AUDIT_ROOTS_LOCK_MODE"); environment().remove("SMSS_ENVIRONMENT")
+            environment().putAll(env)
+        }.redirectErrorStream(true).start()
+        val out = proc.inputStream.bufferedReader().readText().trim()
+        proc.waitFor(30, TimeUnit.SECONDS)
+        return proc.exitValue() to out
+    }
+
+    @Test
+    fun SEC_auditRootsLockModeIsConfigurableAndDefaultsToComplianceOutsideDev() {
+        assertEquals(0 to "GOVERNANCE", lockMode(mapOf("SMSS_ENVIRONMENT" to "dev")))
+        assertEquals(0 to "GOVERNANCE", lockMode(emptyMap()))
+        for (e in listOf("test", "uat", "preprod", "demo")) assertEquals(0 to "COMPLIANCE", lockMode(mapOf("SMSS_ENVIRONMENT" to e)), e)
+        assertEquals(0 to "COMPLIANCE", lockMode(mapOf("SMSS_ENVIRONMENT" to "dev", "AUDIT_ROOTS_LOCK_MODE" to "COMPLIANCE")))
+        assertEquals(0 to "GOVERNANCE", lockMode(mapOf("SMSS_ENVIRONMENT" to "uat", "AUDIT_ROOTS_LOCK_MODE" to "GOVERNANCE")))
+        assertTrue(lockMode(mapOf("AUDIT_ROOTS_LOCK_MODE" to "OFF")).first != 0, "unknown mode refused")
+        // the Compose job gets the environment name and no hard-coded mode
+        val env = config().path("services").path("objectstore-bootstrap").path("environment")
+        assertEquals("", env.path("AUDIT_ROOTS_LOCK_MODE").asString())
+        assertEquals("dev", env.path("SMSS_ENVIRONMENT").asString())
     }
 
     @Test

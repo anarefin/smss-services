@@ -76,12 +76,14 @@ publishing {
     }
 }
 
+// A module may add its own publications (e.g. smss-loan-math's golden-vector bundle as a separate
+// artifact, CHANGE-REQUESTS #2); they follow the same rule. maven-publish sets `repository` only after
+// this action has run, so it is read when the task is about to execute, never while it is configured.
 tasks.withType<PublishToMavenRepository>().configureEach {
     dependsOn(verifySemanticVersion)
     val snapshot = project.version.toString().endsWith("-SNAPSHOT")
-    val target = repository.name
-    onlyIf("release goes to smss, snapshot to smssSnapshots") {
-        (target == "smssSnapshots") == snapshot
+    onlyIf("release goes to smss, snapshot to smssSnapshots") { task ->
+        ((task as PublishToMavenRepository).repository.name == "smssSnapshots") == snapshot
     }
 }
 

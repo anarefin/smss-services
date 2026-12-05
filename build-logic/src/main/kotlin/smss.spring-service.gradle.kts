@@ -22,6 +22,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // D-14 (CHANGE-REQUESTS #3): every service checks the caller's Keycloak client-credentials JWT with the
+    // Spring Security resource server (+ jose); smss-chassis ServiceSecurity / ServiceRestClients build on it.
+    implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("io.micrometer:micrometer-registry-prometheus")
     // NFR-OPS-001 (platform-compose#04): Micrometer Tracing over OpenTelemetry, OTLP export to the collector;

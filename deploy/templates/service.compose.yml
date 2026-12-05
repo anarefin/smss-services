@@ -9,6 +9,11 @@
 #   - health check on /actuator/health/readiness
 #   - internal network only (INT-005), no host port (reach it through APISIX /api/__SERVICE__/v1/...)
 #   - depends only on infrastructure: postgres, keycloak, vault-bootstrap
+#   - Vault: VAULT_TOKEN_FILE=/run/smss-vault/token, a token scoped to policy smss-__SERVICE__ that
+#     vault-bootstrap writes to the vault-tokens volume; the entry mounts only its own subpath (below).
+#     Never give a service VAULT_TOKEN or the root token.
+#   - object store: its own user and key (objectstore/users.sh), read from secret/smss/__SERVICE__;
+#     to grant buckets, add "__SERVICE__ <bucket>" lines to deploy/objectstore/service-buckets.list
 # Build, start or redeploy it alone:
 #   ./gradlew :services:__SERVICE__:bootJar && docker compose -f deploy/docker-compose.yml up -d --build __SERVICE__
   __SERVICE__:
@@ -21,3 +26,9 @@
       DB_USER: __SCHEMA__
       OAUTH2_CLIENT_ID: __SERVICE__
       VAULT_SECRET_PATH: secret/smss/__SERVICE__
+    volumes:
+      - type: volume                  # only its own scoped Vault token (vault-bootstrap)
+        source: vault-tokens
+        target: /run/smss-vault
+        read_only: true
+        volume: { subpath: __SERVICE__ }

@@ -6,8 +6,21 @@
 #   smss-documents     documents service objects
 #   smss-reports       generated regulatory / sector report files
 #   smss-backups       PostgreSQL backups (platform-compose#06)
-# Retention mode/period are [Default] values, configurable per environment.
+# Retention mode/period are [Default] values, configurable per environment: AUDIT_ROOTS_LOCK_MODE
+# (GOVERNANCE | COMPLIANCE) defaults to COMPLIANCE everywhere except SMSS_ENVIRONMENT=dev, where
+# GOVERNANCE lets a developer reset a local volume. Service access is per-service users (users.sh).
+#   bootstrap.sh --print-lock-mode   prints the resolved mode and exits (static tests)
 set -eu
+ENVIRONMENT="${SMSS_ENVIRONMENT:-dev}"
+if [ -n "${AUDIT_ROOTS_LOCK_MODE:-}" ]; then LOCK_MODE="$AUDIT_ROOTS_LOCK_MODE"
+elif [ "$ENVIRONMENT" = dev ]; then LOCK_MODE=GOVERNANCE
+else LOCK_MODE=COMPLIANCE
+fi
+case "$LOCK_MODE" in
+  GOVERNANCE|COMPLIANCE) ;;
+  *) echo "AUDIT_ROOTS_LOCK_MODE must be GOVERNANCE or COMPLIANCE, got '$LOCK_MODE'" >&2; exit 2 ;;
+esac
+if [ "${1:-}" = --print-lock-mode ]; then echo "$LOCK_MODE"; exit 0; fi
 EP="${S3_ENDPOINT:-http://objectstore:9000}"
 export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$S3_SECRET_KEY"
 export AWS_DEFAULT_REGION="${S3_REGION:-us-east-1}" AWS_EC2_METADATA_DISABLED=true AWS_PAGER=""
@@ -26,10 +39,10 @@ if ! exists "$WORM"; then
   echo "created $WORM (object lock)"
 fi
 s3 put-object-lock-configuration --bucket "$WORM" --object-lock-configuration \
-  "{\"ObjectLockEnabled\":\"Enabled\",\"Rule\":{\"DefaultRetention\":{\"Mode\":\"${AUDIT_ROOTS_LOCK_MODE:-GOVERNANCE}\",\"Days\":${AUDIT_ROOTS_RETENTION_DAYS:-3650}}}}"
+  "{\"ObjectLockEnabled\":\"Enabled\",\"Rule\":{\"DefaultRetention\":{\"Mode\":\"$LOCK_MODE\",\"Days\":${AUDIT_ROOTS_RETENTION_DAYS:-3650}}}}"
 
 for b in smss-cdc-archive smss-documents smss-reports smss-backups; do
   if ! exists "$b"; then s3 create-bucket --bucket "$b" >/dev/null; echo "created $b"; fi
   s3 put-bucket-versioning --bucket "$b" --versioning-configuration Status=Enabled
 done
-echo "object store bootstrap done"
+echo "object store bootstrap done (audit roots lock mode $LOCK_MODE)"

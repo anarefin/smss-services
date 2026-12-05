@@ -50,6 +50,34 @@ class LibraryPublishingTest {
     }
 
     @Test
+    fun CR2_libraryModuleAddsItsOwnPublicationAndBothGoToTheRepository() {
+        // e.g. smss-loan-math's golden-vector bundle published as its own module (D-17)
+        val fx = Fixture().module(
+            "libs/demo-lib",
+            """
+            plugins { id("smss.library") }
+            version = "1.2.3"
+            publishing {
+                publications {
+                    create<MavenPublication>("goldenVectors") {
+                        artifactId = "demo-lib-golden-vectors"
+                        artifact(layout.projectDirectory.file("vectors/bundle.json")) { extension = "json" }
+                    }
+                }
+            }
+            """,
+        )
+        fx.file("libs/demo-lib/vectors/bundle.json", """{"vectors":[]}""")
+        val repoUrl = repo.toURI().toString()
+        fx.build(":libs:demo-lib:publish", "-PsmssRepoUrl=$repoUrl")
+        assertTrue(File(repo, "com/smss/demo-lib/1.2.3/demo-lib-1.2.3.jar").isFile, "main artifact")
+        assertTrue(
+            File(repo, "com/smss/demo-lib-golden-vectors/1.2.3/demo-lib-golden-vectors-1.2.3.json").isFile,
+            "extra publication as a separate artifact",
+        )
+    }
+
+    @Test
     fun PC01_libraryRefusesToPublishNonSemanticVersion() {
         val result = library("1.2").fail(":libs:demo-lib:publish", "-PsmssRepoUrl=${repo.toURI()}")
         assertTrue(result.output.contains("semantic version"), result.output.takeLast(1500))

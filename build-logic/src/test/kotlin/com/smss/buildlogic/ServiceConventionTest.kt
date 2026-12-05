@@ -34,6 +34,9 @@ class ServiceConventionTest {
             "org.springframework.boot:spring-boot-starter-data-jpa",
             "org.springframework.boot:spring-boot-starter-flyway",
             "org.mapstruct:mapstruct",
+            // CHANGE-REQUESTS #3: Spring Security resource server + jose for service-to-service JWTs (D-14)
+            "org.springframework.boot:spring-boot-starter-oauth2-resource-server",
+            "org.springframework.security:spring-security-oauth2-jose",
         ).forEach { assertTrue(compile.contains(it), "compileClasspath has $it") }
         assertTrue(Regex("""org\.springframework\.boot:spring-boot:4\.""").containsMatchIn(compile), "Spring Boot 4")
 
