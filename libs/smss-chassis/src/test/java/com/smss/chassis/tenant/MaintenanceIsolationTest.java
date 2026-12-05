@@ -25,6 +25,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +52,8 @@ class MaintenanceIsolationTest {
     private static final UUID MFI_B = UUID.fromString("0192ab00-0000-7000-8000-00000000a1bb");
     private static final UUID MFI_C = UUID.fromString("0192ab00-0000-7000-8000-00000000a1cc"); // level 2
     private static final UUID MFI_D = UUID.fromString("0192ab00-0000-7000-8000-00000000a1dd"); // level 3
-    private static final Instant NOW = Instant.parse("2026-12-05T10:00:00Z");
+    /** In the past of the database clock: the functions bound every cutoff by the database's now(). */
+    private static final Instant NOW = Instant.now().minus(Duration.ofDays(3)).truncatedTo(ChronoUnit.SECONDS);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<String> OLD_SETTINGS =
             List.of("app.outbox_purge_before", "app.idempotency_purge_before", "app.inbox_gap_before");
@@ -245,6 +247,162 @@ class MaintenanceIsolationTest {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> pg.execute("mnt_unprov", OutboxTables.migrationSql("mnt_unprov")));
         assertTrue(e.getMessage().contains("mnt_unprov_maintenance"), e.getMessage());
+    }
+
+    // ---- 1b: the functions bound their own work (min retention, schema allowlist, row ceiling) ----
+
+    private static String bounded(String schema) {
+        String r = pg.createServiceSchema(schema);
+        pg.execute(r, migrations(schema));
+        return r;
+    }
+
+    private static long scalar(Connection c, String sql) throws SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getLong(1);
+        }
+    }
+
+    private static long adminScalar(String sql) throws SQLException {
+        try (Connection c = pg.adminDataSource().getConnection()) {
+            return scalar(c, sql);
+        }
+    }
+
+    @Test
+    void FR_PLT_011_anOutboxCutoffInsideTheMinimumRetentionIsRejected() throws SQLException {
+        String r = bounded("mnt_cut");
+        DataSource ds = TenantDataSource.wrap(pg.serviceDataSource(r));
+        insertOld(ds, MFI_A, Instant.now().minus(Duration.ofHours(1)));
+        insertOld(ds, MFI_B, Instant.now().minus(Duration.ofHours(1)));
+        String m = MaintenanceRole.roleName(r);
+        try (Connection c = ds.getConnection()) {
+            for (String cutoff : List.of("'infinity'", "now()", "now() - interval '47 hours'")) {
+                SQLException e = assertThrows(SQLException.class, () -> scalar(c, "SELECT " + m
+                        + ".outbox_purge(current_schema()::name, " + cutoff + ", 1000)"), cutoff);
+                assertTrue(e.getMessage().contains("minimum outbox retention"), e.getMessage());
+            }
+            assertEquals(0, scalar(c, "SELECT " + m + ".outbox_purge(current_schema()::name, now() - interval '49 hours', 1000)"));
+        }
+        for (UUID mfi : List.of(MFI_A, MFI_B)) {
+            assertEquals(1L, (long) TenantContext.callAs(mfi, () -> count(ds, "outbox")), "undelivered rows survive");
+        }
+        assertEquals(Duration.ofHours(48), MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION);
+        assertTrue(MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION.compareTo(MaintenanceRole.RELAY_RETRY_WINDOW) >= 0);
+        assertThrows(IllegalArgumentException.class, () -> MaintenanceRole.provisioningSql("mnt_cut",
+                MaintenanceRole.RELAY_RETRY_WINDOW.minusSeconds(1), MaintenanceRole.DEFAULT_GAP_TIMEOUT_FLOOR));
+        assertThrows(IllegalArgumentException.class, () -> MaintenanceRole.provisioningSql("mnt_cut",
+                MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION, Duration.ZERO));
+    }
+
+    @Test
+    void FR_PLT_011_theMinimumRetentionIsFixedAtProvisioning() throws SQLException {
+        String r = bounded("mnt_minret");
+        pg.execute(pg.adminRole(), MaintenanceRole.provisioningSql(r, Duration.ofDays(10), Duration.ofMinutes(2)));
+        DataSource ds = TenantDataSource.wrap(pg.serviceDataSource(r));
+        String m = MaintenanceRole.roleName(r);
+        try (Connection c = ds.getConnection()) {
+            assertThrows(SQLException.class, () -> scalar(c, "SELECT " + m
+                    + ".outbox_purge(current_schema()::name, now() - interval '9 days', 10)"));
+            assertEquals(0, scalar(c, "SELECT " + m + ".outbox_purge(current_schema()::name, now() - interval '11 days', 10)"));
+        }
+        assertEquals(1, adminScalar("SELECT count(*) FROM " + m + "." + MaintenanceRole.TARGET_SCHEMAS
+                + " WHERE schema_name = '" + r + "'"), "re-provisioning keeps the registered schemas");
+    }
+
+    @Test
+    void FR_PLT_011_anUnlistedTargetSchemaIsRejected() throws SQLException {
+        String r = bounded("mnt_list");
+        pg.createTenantSchema(r, "mnt_list_unmigrated");
+        String other = bounded("mnt_list_other");
+        DataSource ds = TenantDataSource.wrap(pg.serviceDataSource(r));
+        String m = MaintenanceRole.roleName(r);
+        try (Connection c = ds.getConnection()) {
+            for (String schema : List.of("mnt_list_unmigrated", other, "public", "pg_catalog", "pg_temp")) {
+                SQLException e = assertThrows(SQLException.class, () -> scalar(c, "SELECT " + m
+                        + ".outbox_purge('" + schema + "', now() - interval '30 days', 10)"), schema);
+                assertTrue(e.getMessage().contains("not a maintenance target"), e.getMessage());
+                assertThrows(SQLException.class, () -> scalar(c, "SELECT " + m
+                        + ".idempotency_purge('" + schema + "', now(), 10)"), schema);
+                assertThrows(SQLException.class, () -> scalar(c, "SELECT count(*) FROM " + m
+                        + ".inbox_expired_gaps('" + schema + "', now())"), schema);
+            }
+            // The service role may register only a schema it owns; never another service's.
+            for (String schema : List.of(other, "public")) {
+                assertThrows(SQLException.class, () -> scalar(c, "SELECT count(*) FROM (SELECT " + m + "."
+                        + MaintenanceRole.REGISTER_TARGET_SCHEMA + "('" + schema + "')) x"), schema);
+            }
+            assertThrows(SQLException.class, () -> scalar(c, "INSERT INTO " + m + "." + MaintenanceRole.TARGET_SCHEMAS
+                    + " VALUES ('public') RETURNING 1"), "the allowlist is not writable directly");
+            // The migrated schema is listed by the migration helpers.
+            assertEquals(0, scalar(c, "SELECT " + m + ".outbox_purge('" + r + "', now() - interval '30 days', 10)"));
+        }
+        // provisioningSql may list schemas too (superuser).
+        pg.execute(pg.adminRole(), MaintenanceRole.provisioningSql(r, MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION,
+                MaintenanceRole.DEFAULT_GAP_TIMEOUT_FLOOR, "mnt_list_unmigrated"));
+        assertEquals(1, adminScalar("SELECT count(*) FROM " + m + "." + MaintenanceRole.TARGET_SCHEMAS
+                + " WHERE schema_name = 'mnt_list_unmigrated'"));
+    }
+
+    @Test
+    void FR_PLT_011_idempotencyKeysNotYetExpiredSurviveAnyCutoff() throws SQLException {
+        String r = bounded("mnt_idem");
+        DataSource ds = TenantDataSource.wrap(pg.serviceDataSource(r));
+        insertOld(ds, MFI_A, Instant.now().minus(Duration.ofDays(30)));
+        TenantContext.runAs(MFI_B, () -> {
+            try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+                st.execute("INSERT INTO idempotency_key (mfi_id, idempotency_key, request_hash, created_at, expires_at)"
+                        + " VALUES ('" + MFI_B + "', gen_random_uuid(), 'h', now(), now() + interval '1 day')");
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        String m = MaintenanceRole.roleName(r);
+        try (Connection c = ds.getConnection()) {
+            assertEquals(1, scalar(c, "SELECT " + m + ".idempotency_purge(current_schema()::name, 'infinity', 1000)"),
+                    "only the expired key");
+        }
+        assertEquals(1L, (long) TenantContext.callAs(MFI_B, () -> count(ds, "idempotency_key")), "the live key survives");
+    }
+
+    @Test
+    void FR_PLT_011_theGapSweepReturnsOnlyEventsOlderThanTheGapTimeoutFloor() throws SQLException {
+        String r = bounded("mnt_gap");
+        DataSource ds = TenantDataSource.wrap(pg.serviceDataSource(r));
+        for (String parkedAt : List.of("now()", "now() - interval '1 hour'")) {
+            TenantContext.runAs(MFI_A, () -> {
+                try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+                    st.execute("INSERT INTO inbox_parked (mfi_id, consumer, event_id, aggregate_id, aggregate_seq, envelope,"
+                            + " parked_at) VALUES ('" + MFI_A + "', 'c', gen_random_uuid(), 'agg', 2, '{}'::jsonb, " + parkedAt + ")");
+                } catch (SQLException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        }
+        String m = MaintenanceRole.roleName(r);
+        try (Connection c = ds.getConnection()) {
+            assertEquals(1, scalar(c, "SELECT count(*) FROM " + m + ".inbox_expired_gaps(current_schema()::name, 'infinity')"),
+                    "the event held just now is not returned");
+        }
+    }
+
+    @Test
+    void FR_PLT_011_maxRowsHasAHardCeiling() throws SQLException {
+        String r = bounded("mnt_ceil");
+        DataSource ds = TenantDataSource.wrap(pg.serviceDataSource(r));
+        String m = MaintenanceRole.roleName(r);
+        int over = MaintenanceRole.MAX_ROWS_CEILING + 1;
+        try (Connection c = ds.getConnection()) {
+            assertThrows(SQLException.class, () -> scalar(c, "SELECT " + m
+                    + ".outbox_purge(current_schema()::name, now() - interval '30 days', " + over + ")"));
+            assertThrows(SQLException.class, () -> scalar(c, "SELECT " + m
+                    + ".idempotency_purge(current_schema()::name, now(), " + over + ")"));
+            assertEquals(0, scalar(c, "SELECT " + m + ".outbox_purge(current_schema()::name, now() - interval '30 days', "
+                    + MaintenanceRole.MAX_ROWS_CEILING + ")"));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new OutboxRetentionJob(ds, CLOCK, Duration.ofDays(7), over));
+        assertThrows(IllegalArgumentException.class, () -> new IdempotencyRetentionJob(ds, CLOCK, over));
     }
 
     // ---- 2: every placement the tenant directory lists ----

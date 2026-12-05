@@ -56,8 +56,8 @@ public final class OutboxRetentionJob {
         if (retention.isNegative() || retention.isZero()) {
             throw new IllegalArgumentException("retention must be positive: " + retention);
         }
-        if (batchSize < 1) {
-            throw new IllegalArgumentException("batchSize must be >= 1: " + batchSize);
+        if (batchSize < 1 || batchSize > MaintenanceRole.MAX_ROWS_CEILING) {
+            throw new IllegalArgumentException("batchSize must be between 1 and " + MaintenanceRole.MAX_ROWS_CEILING + ": " + batchSize);
         }
         this.batchSize = batchSize;
     }

@@ -12,6 +12,23 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 ## [Unreleased] (next MINOR, 0.3.0)
 
 ### Security (review fixes: purge/sweep via SECURITY DEFINER, all placements, RLS isolation tests)
+- **Maintenance functions bounded (min retention, schema allowlist).** The service role could call the
+  SECURITY DEFINER functions with any arguments: `outbox_purge(cutoff => 'infinity')` deleted every
+  MFI's outbox rows, undelivered ones included; `target_schema` was caller-chosen; the idempotency
+  purge and the gap function were unbounded. Now: `outbox_purge` raises for a cutoff later than the
+  database `now()` minus the minimum outbox retention fixed at provisioning
+  (`MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION` 48 hours [Default], never below
+  `RELAY_RETRY_WINDOW` 24 hours); `idempotency_purge` deletes only keys with `expires_at <= now()`;
+  `inbox_expired_gaps` returns only events held before `now()` minus the gap timeout floor
+  (`DEFAULT_GAP_TIMEOUT_FLOOR` 1 minute [Default]) and at most `MAX_ROWS_CEILING` rows; `max_rows`
+  above `MAX_ROWS_CEILING` (10000) raises and the retention jobs refuse such a batch size. Every
+  function raises for a `target_schema` not in the allowlist `<role>_maintenance.target_schemas`
+  (owned by the maintenance role), filled by the table migrations through `register_target_schema`
+  (schemas owned by the service role only) or by the new
+  `MaintenanceRole.provisioningSql(serviceRole, minOutboxRetention, gapTimeoutFloor, targetSchemas...)`.
+  Upgrade: re-run `provisioningSql`, then the table migrations (or list the schemas in
+  `provisioningSql`), or the jobs fail with `not a maintenance target`. The bounds use the database
+  clock: with simulated time ahead of real time, the outbox job fails until real time catches up.
 - **Tenancy hole closed.** The setting-keyed RLS policies of the 0.3.0 snapshots
   (`outbox_retention_read/delete` on `app.outbox_purge_before`, `idempotency_retention_read/delete`
   on `app.idempotency_purge_before`, `inbox_parked_gap_sweep_read` on `app.inbox_gap_before`) let any

@@ -89,7 +89,8 @@ class IdempotencyTest {
     private static final String SCHEMA = "idem_svc";
     private static final UUID MFI_A = UUID.fromString("0192ab00-0000-7000-8000-0000000006aa");
     private static final UUID MFI_B = UUID.fromString("0192ab00-0000-7000-8000-0000000006bb");
-    private static final Instant T0 = Instant.parse("2026-12-05T08:00:00Z");
+    // In the past of the database clock: the purge deletes only keys expired by the database's now().
+    private static final Instant T0 = Instant.parse("2026-11-01T08:00:00Z");
     private static final JsonMapper JSON = JsonMapper.builder().addModule(new SmssJsonModule()).build();
 
     private static RlsTestHarness pg;

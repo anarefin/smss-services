@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -50,8 +51,8 @@ public final class MaintenanceSql {
      */
     static String function(String maint, String serviceRole, String name, String args, String types, String returns,
             String declare, String body) {
-        String signature = maint + "." + name + "(target_schema name, " + args + ")";
-        String argTypes = maint + "." + name + "(name, " + types + ")";
+        String signature = maint + "." + name + "(target_schema name" + (args.isEmpty() ? "" : ", " + args) + ")";
+        String argTypes = maint + "." + name + "(name" + (types.isEmpty() ? "" : ", " + types) + ")";
         return String.join("\n",
                 "CREATE OR REPLACE FUNCTION " + signature + " RETURNS " + returns,
                 "LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $smss_fn$",
@@ -64,10 +65,48 @@ public final class MaintenanceSql {
                 "GRANT EXECUTE ON FUNCTION " + argTypes + " TO " + serviceRole + ";");
     }
 
-    /** Superuser SQL behind {@link MaintenanceRole#provisioningSql}. */
+    /** Body guard: {@code target_schema} must be on the maintenance role's allowlist. */
+    private static String schemaGuard(String maint) {
+        return "  IF NOT EXISTS (SELECT FROM " + maint + "." + MaintenanceRole.TARGET_SCHEMAS
+                + " t WHERE t.schema_name = target_schema) THEN\n"
+                + "    RAISE EXCEPTION 'schema % is not a maintenance target of " + maint + "', target_schema"
+                + " USING ERRCODE = '42501';\n  END IF;\n";
+    }
+
+    /** Body guard: {@code max_rows} between 1 and the hard ceiling. */
+    private static final String MAX_ROWS_GUARD = "  IF max_rows IS NULL OR max_rows < 1 OR max_rows > "
+            + MaintenanceRole.MAX_ROWS_CEILING + " THEN\n"
+            + "    RAISE EXCEPTION 'max_rows must be between 1 and " + MaintenanceRole.MAX_ROWS_CEILING
+            + "' USING ERRCODE = '22023';\n  END IF;\n";
+
+    private static final String CUTOFF_GUARD = "  IF cutoff IS NULL THEN\n"
+            + "    RAISE EXCEPTION 'cutoff is required' USING ERRCODE = '22023';\n  END IF;\n";
+
+    private static String interval(Duration d) {
+        return "make_interval(secs => " + d.toSeconds() + ")";
+    }
+
+    /** Superuser SQL behind {@link MaintenanceRole#provisioningSql(String)}, with the [Default] bounds. */
     public static String provisioning(String serviceRole) {
+        return provisioning(serviceRole, MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION,
+                MaintenanceRole.DEFAULT_GAP_TIMEOUT_FLOOR, List.of());
+    }
+
+    /**
+     * Superuser SQL behind {@link MaintenanceRole#provisioningSql(String, Duration, Duration, String...)};
+     * the caller validated the durations.
+     */
+    public static String provisioning(String serviceRole, Duration minOutboxRetention, Duration gapTimeoutFloor,
+            List<String> targetSchemas) {
         String svc = SqlIdentifiers.require("serviceRole", serviceRole);
         String m = roleOf(svc);
+        String allowlist = m + "." + MaintenanceRole.TARGET_SCHEMAS;
+        StringBuilder listed = new StringBuilder();
+        for (String schema : targetSchemas) {
+            listed.append("INSERT INTO ").append(allowlist).append(" (schema_name) VALUES ('")
+                    .append(SqlIdentifiers.require("targetSchema", schema)).append("') ON CONFLICT DO NOTHING;\n");
+        }
+        String minRetention = interval(minOutboxRetention);
         return String.join("\n",
                 "DO $smss$ BEGIN",
                 "  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '" + m + "') THEN",
@@ -78,28 +117,41 @@ public final class MaintenanceSql {
                 "CREATE SCHEMA IF NOT EXISTS " + m + " AUTHORIZATION " + m + ";",
                 "REVOKE ALL ON SCHEMA " + m + " FROM PUBLIC;",
                 "GRANT USAGE ON SCHEMA " + m + " TO " + svc + ";",
+                "CREATE TABLE IF NOT EXISTS " + allowlist + " (schema_name name PRIMARY KEY);",
+                "ALTER TABLE " + allowlist + " OWNER TO " + m + ";",
+                "REVOKE ALL ON TABLE " + allowlist + " FROM PUBLIC;",
+                listed.toString(),
+                function(m, svc, MaintenanceRole.REGISTER_TARGET_SCHEMA, "", "", "void", "",
+                        "  IF NOT EXISTS (SELECT FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner"
+                                + " WHERE n.nspname = target_schema AND r.rolname = '" + svc + "') THEN\n"
+                                + "    RAISE EXCEPTION 'schema % is not owned by " + svc + "', target_schema"
+                                + " USING ERRCODE = '42501';\n  END IF;\n"
+                                + "  INSERT INTO " + allowlist + " (schema_name) VALUES (target_schema) ON CONFLICT DO NOTHING;\n"),
                 function(m, svc, MaintenanceRole.OUTBOX_PURGE, "cutoff timestamptz, max_rows integer", "timestamptz, integer", "integer",
                         "n integer;",
-                        "  IF cutoff IS NULL OR max_rows IS NULL OR max_rows < 1 THEN\n"
-                                + "    RAISE EXCEPTION 'cutoff and max_rows >= 1 are required';\n  END IF;\n"
+                        schemaGuard(m) + CUTOFF_GUARD + MAX_ROWS_GUARD
+                                + "  IF cutoff > now() - " + minRetention + " THEN\n"
+                                + "    RAISE EXCEPTION 'cutoff % is inside the minimum outbox retention %', cutoff, "
+                                + minRetention + " USING ERRCODE = '22023';\n  END IF;\n"
                                 + "  EXECUTE format('DELETE FROM %I.outbox WHERE id IN (SELECT id FROM %I.outbox"
                                 + " WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2)', target_schema, target_schema)"
                                 + " USING cutoff, max_rows;\n"
                                 + "  GET DIAGNOSTICS n = ROW_COUNT;\n  RETURN n;\n"),
                 function(m, svc, MaintenanceRole.IDEMPOTENCY_PURGE, "cutoff timestamptz, max_rows integer", "timestamptz, integer", "integer",
                         "n integer;",
-                        "  IF cutoff IS NULL OR max_rows IS NULL OR max_rows < 1 THEN\n"
-                                + "    RAISE EXCEPTION 'cutoff and max_rows >= 1 are required';\n  END IF;\n"
+                        schemaGuard(m) + CUTOFF_GUARD + MAX_ROWS_GUARD
                                 + "  EXECUTE format('DELETE FROM %I.idempotency_key WHERE (mfi_id, idempotency_key) IN"
                                 + " (SELECT mfi_id, idempotency_key FROM %I.idempotency_key WHERE expires_at <= $1"
-                                + " ORDER BY expires_at LIMIT $2)', target_schema, target_schema) USING cutoff, max_rows;\n"
+                                + " ORDER BY expires_at LIMIT $2)', target_schema, target_schema)"
+                                + " USING least(cutoff, now()), max_rows;\n"
                                 + "  GET DIAGNOSTICS n = ROW_COUNT;\n  RETURN n;\n"),
                 function(m, svc, MaintenanceRole.INBOX_EXPIRED_GAPS, "cutoff timestamptz", "timestamptz",
                         "TABLE (mfi_id uuid, consumer text, event_id uuid)", "",
-                        "  IF cutoff IS NULL THEN\n    RAISE EXCEPTION 'cutoff is required';\n  END IF;\n"
+                        schemaGuard(m) + CUTOFF_GUARD
                                 + "  RETURN QUERY EXECUTE format('SELECT p.mfi_id, p.consumer, p.event_id FROM %I.inbox_parked p"
-                                + " WHERE p.exception_id IS NULL AND p.parked_at < $1 ORDER BY p.parked_at', target_schema)"
-                                + " USING cutoff;\n"));
+                                + " WHERE p.exception_id IS NULL AND p.parked_at < $1 ORDER BY p.parked_at LIMIT $2', target_schema)"
+                                + " USING least(cutoff, now() - " + interval(gapTimeoutFloor) + "), "
+                                + MaintenanceRole.MAX_ROWS_CEILING + ";\n"));
     }
 
     /**
@@ -121,6 +173,8 @@ public final class MaintenanceSql {
                 .append("    RAISE EXCEPTION 'maintenance role % does not exist: run MaintenanceRole.provisioningSql(%) as")
                 .append(" a superuser first', m, current_user;\n  END IF;\n")
                 .append("  EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', '").append(s).append("', m);\n")
+                .append("  EXECUTE format('SELECT %I.").append(MaintenanceRole.REGISTER_TARGET_SCHEMA).append("(%L)', m, '")
+                .append(s).append("');\n")
                 .append("  EXECUTE format('GRANT ").append(String.join(", ", commands)).append(" ON %I.%I TO %I', '")
                 .append(s).append("', '").append(t).append("', m);\n");
         for (String command : commands) {

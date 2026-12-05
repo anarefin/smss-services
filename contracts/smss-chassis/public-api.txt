@@ -529,12 +529,19 @@ com.smss.chassis.tenant.GlobalTableRegistry :: public static com.smss.chassis.te
 com.smss.chassis.tenant.GlobalTableRegistry :: public static com.smss.chassis.tenant.GlobalTableRegistry com.smss.chassis.tenant.GlobalTableRegistry.of(java.lang.String...)
 com.smss.chassis.tenant.GlobalTableRegistry :: public static final java.lang.String com.smss.chassis.tenant.GlobalTableRegistry.RESOURCE
 com.smss.chassis.tenant.GlobalTableRegistry :: type class
+com.smss.chassis.tenant.MaintenanceRole :: public static final int com.smss.chassis.tenant.MaintenanceRole.MAX_ROWS_CEILING
 com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.IDEMPOTENCY_PURGE
 com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.INBOX_EXPIRED_GAPS
 com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.OUTBOX_PURGE
 com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.POLICY_PREFIX
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.REGISTER_TARGET_SCHEMA
 com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.ROLE_SUFFIX
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.lang.String com.smss.chassis.tenant.MaintenanceRole.TARGET_SCHEMAS
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.time.Duration com.smss.chassis.tenant.MaintenanceRole.DEFAULT_GAP_TIMEOUT_FLOOR
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.time.Duration com.smss.chassis.tenant.MaintenanceRole.DEFAULT_MIN_OUTBOX_RETENTION
+com.smss.chassis.tenant.MaintenanceRole :: public static final java.time.Duration com.smss.chassis.tenant.MaintenanceRole.RELAY_RETRY_WINDOW
 com.smss.chassis.tenant.MaintenanceRole :: public static java.lang.String com.smss.chassis.tenant.MaintenanceRole.provisioningSql(java.lang.String)
+com.smss.chassis.tenant.MaintenanceRole :: public static java.lang.String com.smss.chassis.tenant.MaintenanceRole.provisioningSql(java.lang.String,java.time.Duration,java.time.Duration,java.lang.String...)
 com.smss.chassis.tenant.MaintenanceRole :: public static java.lang.String com.smss.chassis.tenant.MaintenanceRole.roleName(java.lang.String)
 com.smss.chassis.tenant.MaintenanceRole :: type class
 com.smss.chassis.tenant.MissingTenantException :: extends java.lang.IllegalStateException

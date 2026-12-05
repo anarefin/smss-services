@@ -43,8 +43,8 @@ public final class IdempotencyRetentionJob {
     public IdempotencyRetentionJob(DataSource dataSource, SmssClock clock, int batchSize) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
         this.clock = Objects.requireNonNull(clock, "clock");
-        if (batchSize < 1) {
-            throw new IllegalArgumentException("batchSize must be >= 1: " + batchSize);
+        if (batchSize < 1 || batchSize > MaintenanceRole.MAX_ROWS_CEILING) {
+            throw new IllegalArgumentException("batchSize must be between 1 and " + MaintenanceRole.MAX_ROWS_CEILING + ": " + batchSize);
         }
         this.batchSize = batchSize;
     }
