@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant); platform-compose#02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Protected fields are stored encrypted; a direct database read shows no plaintext.
 - [x] Exact-match search on a protected field works through the keyed hash and returns only the caller's MFI rows.
