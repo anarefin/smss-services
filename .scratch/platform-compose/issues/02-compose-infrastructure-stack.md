@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 Gradle root, build-logic convention plugins, version catalog template and local Maven repository
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Every D-14 infrastructure container starts from the one Compose project and reports healthy; the stack fits the documented developer machine budget.
 - [x] Keycloak realm import creates the SMSS realm, the role templates and a client-credentials client per service, so services can obtain service-to-service JWTs (D-14).
