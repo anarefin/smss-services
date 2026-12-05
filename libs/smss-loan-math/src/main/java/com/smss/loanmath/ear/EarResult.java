@@ -15,7 +15,7 @@ import java.util.List;
  * @param iterations solver iterations used
  * @param parametersUsed the rule values the result was calculated with, for the caller to record rule key and version
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#07")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#07")
 public record EarResult(
         BigDecimal periodicRate,
         BigDecimal nominalAnnualRate,

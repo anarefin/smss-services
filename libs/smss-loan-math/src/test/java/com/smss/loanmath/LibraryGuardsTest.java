@@ -45,7 +45,11 @@ class LibraryGuardsTest {
      */
     private static final Set<String> ALLOWED_CONSTANTS = Set.of(
             "com.smss.loanmath.money.Amount.SCALE", "com.smss.loanmath.money.Amount.PRECISION",
-            "com.smss.loanmath.money.AnnualRate.SCALE", "com.smss.loanmath.money.AnnualRate.PRECISION");
+            "com.smss.loanmath.money.AnnualRate.SCALE", "com.smss.loanmath.money.AnnualRate.PRECISION",
+            // smss-loan-math#07: numerical solver settings of the EAR root finder (convergence
+            // tolerance and iteration cap), documented in the API; not regulatory values.
+            "com.smss.loanmath.ear.EffectiveAnnualRate.TOLERANCE",
+            "com.smss.loanmath.ear.EffectiveAnnualRate.MAX_ITERATIONS");
 
     @Test
     void LM01_noBinaryFloatingPointInAnySignatureFieldOrLocalSource() throws IOException {

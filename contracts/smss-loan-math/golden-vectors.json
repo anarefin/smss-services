@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",

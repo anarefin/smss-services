@@ -18,6 +18,41 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.5.0] - 2026-12-05
+
+### Added (smss-loan-math#07, §15.6, TV-EAR-01)
+- `EffectiveAnnualRate.compute` is implemented: solves P_net = Σ CF_k ÷ (1 + i)^t_k for the
+  periodic internal rate i; EAR = (1 + i)^m − 1; nominal annual equivalent = i × m. The periodic
+  rate is returned half-up to 12 decimals; nominal and EAR are derived from that returned rate so
+  the three disclosed figures agree.
+- Solver: exact decimal arithmetic (`MathContext.DECIMAL128`, no binary floating point), bracket
+  from [0, 1] with a doubling upper bound, then bisection to `EffectiveAnnualRate.TOLERANCE`
+  (1E-12 per period); bracketing plus bisection capped at `EffectiveAnnualRate.MAX_ITERATIONS`
+  (200). Deterministic: same inputs, same result and iteration count.
+- Method selection (OI-16): `EarRequest.method()` is a rule-engine `RuleValue<String>`;
+  `EffectiveAnnualRate.SRS_15_6_IRR` (`"SRS-15.6-IRR"`) is the SRS formula. A BoT-prescribed formula
+  arrives as a new identifier in a later MINOR; callers keep passing the rule value. An unknown or
+  missing method is rejected with `LOAN_MATH_INVALID_PARAMETER`. `parametersUsed()` echoes it.
+- `EarRequest.forLoan(principal, chargesDeductedAtPayout, cashFlows, m, method)`: P_net = principal
+  minus every mandatory fee and premium deducted at payout. Fees and premiums paid with instalments
+  are cash flows of their period; several cash flows may share a period and add up.
+- `LoanMathInputException.NO_SOLUTION` (`LOAN_MATH_NO_SOLUTION`): cash flows add up to less than
+  P_net (no non-negative rate) or the iteration cap is reached. Cash flows exactly equal to P_net
+  give i = 0.
+- TV-EAR-01 now runs through the entry point and matches (i = 3.6129 %, nominal 43.35 %,
+  EAR 53.10 %). The EAR types (`EffectiveAnnualRate`, `EarRequest`, `CashFlow`, `EarResult`) are
+  now STABLE; their existing shapes did not change.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.5.0"` for the KFS and agreement EAR (reg. 39(2)(d)). Take the method
+  from the rule engine (`POST /evaluate`) and store `parametersUsed()` and `LoanMathInfo.version()`
+  with the disclosure.
+- Include every mandatory fee and premium: deducted at payout via `forLoan` (or subtract them from
+  `netAmountReceived` yourself), paid with instalments as extra `CashFlow`s in their period.
+- Map `LOAN_MATH_NO_SOLUTION`, `LOAN_MATH_INVALID_TERMS` (non-positive P_net, m < 1, no cash flows,
+  cash flow with period < 1 or missing/negative amount) and `LOAN_MATH_INVALID_PARAMETER` to your
+  own problem+json codes.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added (smss-loan-math#04, §15.4)

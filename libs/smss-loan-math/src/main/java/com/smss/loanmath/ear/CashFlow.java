@@ -10,7 +10,7 @@ import com.smss.loanmath.money.Amount;
  * @param period t_k, in periods after payout
  * @param amount CF_k
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#07")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#07")
 public record CashFlow(
         int period,
         Amount amount) {

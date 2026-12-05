@@ -1,4 +1,4 @@
-# smss-loan-math public API (0.4.0)
+# smss-loan-math public API (0.5.0)
 
 smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
 the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
@@ -51,7 +51,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | 15.3 | Back-dated payment recalculation | `BackDatedRecalculation.recalculate(RecalculationRequest) -> RecalculationResult` | UNIMPLEMENTED | smss-loan-math#09 | loan-servicing |
 | 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | STABLE (0.4.0) | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
 | 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | UNIMPLEMENTED | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
-| 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | UNIMPLEMENTED | smss-loan-math#07 | customer-origination |
+| 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | STABLE (0.5.0) | smss-loan-math#07 | customer-origination |
 | 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | UNIMPLEMENTED | smss-loan-math#06 | loan-servicing, DFA |
 | 15.8 | Capital and liquidity | `CapitalAndLiquidity.liquidAssetsRatio / coreCapital` | UNIMPLEMENTED | smss-loan-math#10 | finance, compliance-reporting |
 
@@ -63,7 +63,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.Stability` | enum | STABLE | smss-loan-math#01 | STABLE, UNIMPLEMENTED. |
 | `com.smss.loanmath.LoanMathInfo` | class | STABLE | smss-loan-math#01 | `version()`; classpath paths of the bundle and its schema. |
 | `com.smss.loanmath.NotYetImplementedException` | exception | STABLE | smss-loan-math#01 | `capability()`, `ticket()`. |
-| `com.smss.loanmath.LoanMathInputException` | exception | STABLE | smss-loan-math#01 | Stable `code()`: `LOAN_MATH_INVALID_AMOUNT`, `LOAN_MATH_INVALID_RATE`, `LOAN_MATH_INVALID_PARAMETER`, `LOAN_MATH_INVALID_TERMS` (0.2.0) (more added additively). |
+| `com.smss.loanmath.LoanMathInputException` | exception | STABLE | smss-loan-math#01 | Stable `code()`: `LOAN_MATH_INVALID_AMOUNT`, `LOAN_MATH_INVALID_RATE`, `LOAN_MATH_INVALID_PARAMETER`, `LOAN_MATH_INVALID_TERMS` (0.2.0), `LOAN_MATH_NO_SOLUTION` (0.5.0) (more added additively). |
 | `com.smss.loanmath.money.Amount` | record | STABLE | smss-loan-math#01 | Money, NUMERIC(18,2); posting and unit rounding half-up (`postedFrom(BigDecimal, Amount)` rounds once to a unit, 0.2.0); oversized input rejected before rescaling. |
 | `com.smss.loanmath.money.AnnualRate` | record | STABLE | smss-loan-math#01 | Annual rate, NUMERIC(9,6). |
 | `com.smss.loanmath.param.RuleValue` | record | STABLE | smss-loan-math#01 | Rule-engine value with `ruleKey`, `ruleVersion`, `value`. |
@@ -104,10 +104,10 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.portfolio.ParRequest` | record | UNIMPLEMENTED | smss-loan-math#05 | |
 | `com.smss.loanmath.portfolio.ParPoint` | record | UNIMPLEMENTED | smss-loan-math#05 | |
 | `com.smss.loanmath.portfolio.ParResult` | record | UNIMPLEMENTED | smss-loan-math#05 | |
-| `com.smss.loanmath.ear.EffectiveAnnualRate` | entry point | UNIMPLEMENTED | smss-loan-math#07 | 15.6. Method selectable via RuleValue (OI-16). |
-| `com.smss.loanmath.ear.EarRequest` | record | UNIMPLEMENTED | smss-loan-math#07 | |
-| `com.smss.loanmath.ear.CashFlow` | record | UNIMPLEMENTED | smss-loan-math#07 | |
-| `com.smss.loanmath.ear.EarResult` | record | UNIMPLEMENTED | smss-loan-math#07 | Rates as decimal fractions. |
+| `com.smss.loanmath.ear.EffectiveAnnualRate` | entry point | STABLE | smss-loan-math#07 | 15.6. Solves P_net = Σ CF_k ÷ (1 + i)^t_k; EAR = (1 + i)^m − 1; nominal = i × m. Method selectable via RuleValue (OI-16): `SRS_15_6_IRR` = `SRS-15.6-IRR`, unknown → `LOAN_MATH_INVALID_PARAMETER`. Exact decimal (DECIMAL128) bracketing + bisection, `TOLERANCE` 1E-12 per period, `MAX_ITERATIONS` 200. Cash flows below P_net or cap reached → `LOAN_MATH_NO_SOLUTION`; equal to P_net → 0. |
+| `com.smss.loanmath.ear.EarRequest` | record | STABLE | smss-loan-math#07 | `forLoan(principal, chargesDeductedAtPayout, cashFlows, m, method)` (0.5.0): P_net = principal − every fee/premium deducted at payout. Fees/premiums paid with instalments are cash flows of their period; flows sharing a period add up. |
+| `com.smss.loanmath.ear.CashFlow` | record | STABLE | smss-loan-math#07 | Period ≥ 1, amount ≥ 0. |
+| `com.smss.loanmath.ear.EarResult` | record | STABLE | smss-loan-math#07 | Rates as decimal fractions; periodic rate half-up to 12 decimals, nominal and EAR derived from it. `parametersUsed()` echoes the method. |
 | `com.smss.loanmath.payoff.PayoffQuote` | entry point | UNIMPLEMENTED | smss-loan-math#06 | 15.7. No future interest, no early-settlement fee (BR-LSV-003, LC-02). |
 | `com.smss.loanmath.payoff.PayoffRequest` | record | UNIMPLEMENTED | smss-loan-math#06 | |
 | `com.smss.loanmath.payoff.Payoff` | record | UNIMPLEMENTED | smss-loan-math#06 | |
@@ -123,7 +123,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
   never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
   SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0) and EAR vectors have typed input/expected shapes; other capabilities get theirs
   additively with the tickets that add vectors. Readers ignore unknown properties.
-- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ).
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ). 0.5.0 runs TV-EAR-01 through `EffectiveAnnualRate` (no new vector).
 - `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
   `NotYetImplementedException`; an implemented one must match every stated output to the shilling
   (percent values after half-up rounding to the stated decimals). A vector without an adapter
