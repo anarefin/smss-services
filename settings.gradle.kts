@@ -1,5 +1,7 @@
 // SMSS monorepo root (platform-compose, D-15).
-// Every package is its own module; services never depend on each other or on libs via project(...) (D-16).
+// Every package in the root CLAUDE.md package table is its own module (deploy/ is this root build).
+// Modules never depend on each other through project(...): shared code arrives only as versioned
+// artifacts from Reposilite (D-16, D-17). smss.java-conventions fails the build on a project dependency.
 rootProject.name = "smss-services"
 
 pluginManagement {
@@ -8,6 +10,12 @@ pluginManagement {
         gradlePluginPortal()
         mavenCentral()
     }
+}
+
+// Per-service version catalogs (D-16, D-17): services/<name>/gradle/smss.versions.toml, copied from
+// gradle/templates/service.versions.toml, becomes catalog `smss<Name>` (for example smssAml).
+plugins {
+    id("smss.service-catalogs")
 }
 
 dependencyResolutionManagement {
@@ -31,15 +39,19 @@ dependencyResolutionManagement {
     }
 }
 
-// Libraries (published artifacts, Wave 0)
-include(":libs:smss-chassis", ":libs:smss-loan-math")
-
-// Backend services - one Spring Boot app each
-listOf(
-    "aml", "audit", "cdc-relay", "collections", "compliance-reporting", "customer-origination",
-    "documents", "exceptions-recon", "finance", "institution-iam", "integration-hub", "loan-servicing",
-    "migration-service", "notifications", "payment-tracker", "provider-sim", "rule-engine", "sector-reports",
-).forEach { include(":services:$it") }
-
-// Acceptance suite (D-19)
-include(":tests:e2e")
+// One entry per package directory from the root CLAUDE.md package table (checked by build-logic tests).
+val smssModules = listOf(
+    // Libraries (published artifacts)
+    "libs/smss-chassis", "libs/smss-loan-math",
+    // Backend services: one Spring Boot app each
+    "services/aml", "services/audit", "services/cdc-relay", "services/collections",
+    "services/compliance-reporting", "services/customer-origination", "services/documents",
+    "services/exceptions-recon", "services/finance", "services/institution-iam", "services/integration-hub",
+    "services/loan-servicing", "services/migration-service", "services/notifications",
+    "services/payment-tracker", "services/provider-sim", "services/rule-engine", "services/sector-reports",
+    // Channels (each owner adds its own build script)
+    "apps/web-workspace", "apps/dfa-android",
+    // Acceptance suite (D-19)
+    "tests/e2e",
+)
+smssModules.forEach { include(":" + it.replace('/', ':')) }

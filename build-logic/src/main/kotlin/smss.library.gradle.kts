@@ -4,10 +4,64 @@ plugins {
     id("smss.java-conventions")
     `java-library`
     `maven-publish`
+    jacoco
 }
 
 java {
     withSourcesJar()
+}
+
+// D-32: switchable 100 % branch gate (smss-loan-math: smssLibrary { requireFullBranchCoverage.set(true) }).
+val smssLibrary = extensions.create<com.smss.buildlogic.SmssLibraryExtension>("smssLibrary")
+smssLibrary.requireFullBranchCoverage.convention(false)
+
+tasks.named<JacocoReport>("jacocoTestReport") {
+    dependsOn(tasks.named("test"))
+}
+
+tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
+    dependsOn(tasks.named("test"))
+    val gate = smssLibrary.requireFullBranchCoverage
+    onlyIf("smssLibrary.requireFullBranchCoverage is true") { gate.get() }
+    violationRules {
+        rule {
+            element = "BUNDLE"
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = "1.0".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.named("check") { dependsOn(tasks.named("jacocoTestCoverageVerification")) }
+
+// Semantic versions only: MAJOR.MINOR.PATCH with optional -SNAPSHOT / -rc.N pre-release (D-16).
+val semver = Regex("""^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$""")
+val verifySemanticVersion = tasks.register("verifySemanticVersion") {
+    group = "verification"
+    description = "Fails unless the library version is a semantic version."
+    val v = project.version.toString()
+    doLast {
+        if (!semver.matches(v)) {
+            throw GradleException("Library version '$v' is not a semantic version (MAJOR.MINOR.PATCH[-pre]).")
+        }
+    }
+}
+
+// Two Reposilite repositories; each publish goes to exactly one, chosen by the -SNAPSHOT suffix.
+// Credentials (smssRepoUser / smssRepoPassword) live in ~/.gradle/gradle.properties, never in git.
+fun org.gradle.api.artifacts.repositories.MavenArtifactRepository.smssRepo(repoName: String, urlProperty: String, default: String) {
+    name = repoName
+    url = uri(providers.gradleProperty(urlProperty).getOrElse(default))
+    isAllowInsecureProtocol = true
+    if (url.scheme == "http" || url.scheme == "https") {
+        credentials {
+            username = providers.gradleProperty("smssRepoUser").orNull
+            password = providers.gradleProperty("smssRepoPassword").orNull
+        }
+    }
 }
 
 publishing {
@@ -17,17 +71,17 @@ publishing {
         }
     }
     repositories {
-        maven {
-            name = "smss"
-            val releases = providers.gradleProperty("smssRepoUrl").getOrElse("http://localhost:8084/releases")
-            val snapshots = providers.gradleProperty("smssSnapshotRepoUrl").getOrElse("http://localhost:8084/snapshots")
-            url = uri(if (version.toString().endsWith("SNAPSHOT")) snapshots else releases)
-            isAllowInsecureProtocol = true
-            credentials {
-                username = providers.gradleProperty("smssRepoUser").orNull
-                password = providers.gradleProperty("smssRepoPassword").orNull
-            }
-        }
+        maven { smssRepo("smss", "smssRepoUrl", "http://localhost:8084/releases") }
+        maven { smssRepo("smssSnapshots", "smssSnapshotRepoUrl", "http://localhost:8084/snapshots") }
+    }
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    dependsOn(verifySemanticVersion)
+    val snapshot = project.version.toString().endsWith("-SNAPSHOT")
+    val target = repository.name
+    onlyIf("release goes to smss, snapshot to smssSnapshots") {
+        (target == "smssSnapshots") == snapshot
     }
 }
 

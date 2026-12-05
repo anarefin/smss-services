@@ -42,10 +42,25 @@ tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
 }
 tasks.named<Jar>("jar") { enabled = false }
 
-// D-32(c): >= 90 % line coverage on the `service` package.
-// Off by default while services are skeletons; enable per service with -PenforceCoverage=true
-// (or flip the default once business code lands).
-val enforceCoverage = providers.gradleProperty("enforceCoverage").map { it.toBoolean() }.getOrElse(false)
+// Container image build from the service's own Dockerfile (D-14, D-15). Same tag Compose uses
+// (deploy/docker-compose.yml: smss/<service>:dev). Not part of `build`: run ./gradlew :services:<n>:dockerImage.
+val imageTag = providers.gradleProperty("smssImageTag").getOrElse("dev")
+val dockerfile = layout.projectDirectory.file("Dockerfile")
+tasks.register<Exec>("dockerImage") {
+    group = "build"
+    description = "Builds the container image smss/${project.name}:$imageTag from this service's Dockerfile."
+    dependsOn(tasks.named("bootJar"))
+    inputs.file(dockerfile).optional()
+    val hasDockerfile = dockerfile.asFile.exists()
+    onlyIf("service has a Dockerfile") { hasDockerfile }
+    workingDir = layout.projectDirectory.asFile
+    commandLine("docker", "build", "-t", "smss/${project.name}:$imageTag", "-f", "Dockerfile", ".")
+}
+
+// D-32(c): >= 90 % line coverage on the `service` package; `check` (and so `build`) fails below it.
+// A skeleton without a `service` package has nothing to measure and passes.
+// Local escape hatch only (never in CI): -PenforceCoverage=false
+val enforceCoverage = providers.gradleProperty("enforceCoverage").map { it.toBoolean() }.getOrElse(true)
 
 tasks.named<JacocoReport>("jacocoTestReport") {
     dependsOn(tasks.named("test"))

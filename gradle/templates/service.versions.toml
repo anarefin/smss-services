@@ -1,0 +1,32 @@
+# SMSS service version-catalog template (platform-compose, D-15 / D-16 / D-17).
+#
+# HOW A SERVICE PINS ITS OWN smss-chassis AND smss-loan-math VERSIONS
+#
+# 1. Copy this file to services/<name>/gradle/smss.versions.toml
+#    (only the service owner edits that copy; nobody else bumps it for you).
+# 2. The root settings plugin `smss.service-catalogs` turns that copy into a catalog named
+#    `smss<Name>` in PascalCase: services/aml -> smssAml, services/customer-origination -> smssCustomerOrigination.
+# 3. Depend on the libraries in services/<name>/build.gradle.kts through that catalog only:
+#        dependencies {
+#            implementation(smssAml.smss.chassis)
+#            implementation(smssAml.smss.loan.math)   // only if the service does loan calculations
+#        }
+#    Coordinates and a pinned version only: never project(":libs:...") (D-16). The build fails on a
+#    project dependency.
+# 4. To upgrade, change the version below in your own copy, run your tests, commit with the
+#    requirement or CC ID. Use a release (x.y.z) for anything merged to main; a -SNAPSHOT
+#    only while developing against an unreleased library change.
+#
+# Libraries are published to the Reposilite container (deploy/docker-compose.yml, port 8084):
+#    releases  -> http://localhost:8084/releases
+#    snapshots -> http://localhost:8084/snapshots
+# Framework versions (Java, Spring Boot, MapStruct) come from gradle/libs.versions.toml through
+# build-logic and are not repeated here.
+
+[versions]
+smss-chassis = "0.1.0-SNAPSHOT"
+smss-loan-math = "0.1.0-SNAPSHOT"
+
+[libraries]
+smss-chassis = { module = "com.smss:smss-chassis", version.ref = "smss-chassis" }
+smss-loan-math = { module = "com.smss:smss-loan-math", version.ref = "smss-loan-math" }
