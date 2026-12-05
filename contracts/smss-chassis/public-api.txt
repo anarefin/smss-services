@@ -208,6 +208,7 @@ com.smss.chassis.money.Money :: public static com.smss.chassis.money.Money com.s
 com.smss.chassis.money.Money :: public static final int com.smss.chassis.money.Money.SCALE
 com.smss.chassis.money.Money :: public static final java.lang.String com.smss.chassis.money.Money.CURRENCY
 com.smss.chassis.money.Money :: type class
+com.smss.chassis.outbox.OutboxMessage :: public com.smss.chassis.outbox.OutboxMessage(java.lang.String,int,java.lang.String,java.lang.String,java.time.LocalDate,java.lang.Object)
 com.smss.chassis.outbox.OutboxMessage :: public com.smss.chassis.outbox.OutboxMessage(java.lang.String,int,java.lang.String,java.lang.String,long,java.time.LocalDate,java.lang.Object)
 com.smss.chassis.outbox.OutboxMessage :: public final boolean com.smss.chassis.outbox.OutboxMessage.equals(java.lang.Object)
 com.smss.chassis.outbox.OutboxMessage :: public final int com.smss.chassis.outbox.OutboxMessage.hashCode()
@@ -221,8 +222,24 @@ com.smss.chassis.outbox.OutboxMessage :: public java.time.LocalDate com.smss.cha
 com.smss.chassis.outbox.OutboxMessage :: public long com.smss.chassis.outbox.OutboxMessage.aggregateSeq()
 com.smss.chassis.outbox.OutboxMessage :: type record
 com.smss.chassis.outbox.OutboxPublisher :: public abstract com.smss.chassis.event.EventEnvelope com.smss.chassis.outbox.OutboxPublisher.publish(com.smss.chassis.outbox.OutboxMessage)
+com.smss.chassis.outbox.OutboxPublisher :: public static com.smss.chassis.outbox.OutboxPublisher com.smss.chassis.outbox.OutboxPublisher.jdbc(javax.sql.DataSource,java.lang.String,com.smss.chassis.clock.SmssClock,tools.jackson.databind.ObjectMapper,java.util.function.Supplier<java.lang.String>)
 com.smss.chassis.outbox.OutboxPublisher :: public static com.smss.chassis.outbox.OutboxPublisher com.smss.chassis.outbox.OutboxPublisher.unimplemented()
 com.smss.chassis.outbox.OutboxPublisher :: type interface
+com.smss.chassis.outbox.OutboxRetentionJob :: public com.smss.chassis.outbox.OutboxRetentionJob(javax.sql.DataSource,com.smss.chassis.clock.SmssClock)
+com.smss.chassis.outbox.OutboxRetentionJob :: public com.smss.chassis.outbox.OutboxRetentionJob(javax.sql.DataSource,com.smss.chassis.clock.SmssClock,java.time.Duration,int)
+com.smss.chassis.outbox.OutboxRetentionJob :: public long com.smss.chassis.outbox.OutboxRetentionJob.purge()
+com.smss.chassis.outbox.OutboxRetentionJob :: public static final int com.smss.chassis.outbox.OutboxRetentionJob.DEFAULT_BATCH_SIZE
+com.smss.chassis.outbox.OutboxRetentionJob :: public static final java.lang.String com.smss.chassis.outbox.OutboxRetentionJob.CRON_PROPERTY
+com.smss.chassis.outbox.OutboxRetentionJob :: public static final java.time.Duration com.smss.chassis.outbox.OutboxRetentionJob.DEFAULT_RETENTION
+com.smss.chassis.outbox.OutboxRetentionJob :: public void com.smss.chassis.outbox.OutboxRetentionJob.run()
+com.smss.chassis.outbox.OutboxRetentionJob :: type class
+com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.AGGREGATE_SEQ
+com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.OUTBOX
+com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.PURGE_BEFORE_SETTING
+com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.RETENTION_DELETE_POLICY
+com.smss.chassis.outbox.OutboxTables :: public static final java.lang.String com.smss.chassis.outbox.OutboxTables.RETENTION_READ_POLICY
+com.smss.chassis.outbox.OutboxTables :: public static java.lang.String com.smss.chassis.outbox.OutboxTables.migrationSql(java.lang.String)
+com.smss.chassis.outbox.OutboxTables :: type class
 com.smss.chassis.problem.ApiProblemException :: extends java.lang.RuntimeException
 com.smss.chassis.problem.ApiProblemException :: public com.smss.chassis.problem.ApiProblemException(com.smss.chassis.problem.Problem)
 com.smss.chassis.problem.ApiProblemException :: public com.smss.chassis.problem.ApiProblemException(int,java.lang.String,java.lang.Object...)

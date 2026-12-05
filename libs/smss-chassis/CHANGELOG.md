@@ -9,6 +9,39 @@ change unless the MAJOR version went up.
 Each service pins its own version in `services/<name>/gradle/smss.versions.toml` and upgrades on
 its own schedule. Read the upgrade notes of every version between yours and the target.
 
+## [Unreleased]
+
+### Added (smss-chassis#04, §17.1 outbox, §18.3 envelope, D-30)
+- `OutboxPublisher` is implemented (was UNIMPLEMENTED, now STABLE): `OutboxPublisher.jdbc(dataSource,
+  source, clock, json, correlationId)`. `publish(OutboxMessage)` writes the outbox row in the caller's
+  transaction and refuses to run without an active Spring transaction on that `DataSource` (JPA or
+  JDBC transaction manager). The row holds the full §18.3 envelope: `event_id` UUID v7 (time-ordered),
+  `mfi_id` from `TenantContext` (none: `MissingTenantException`), `aggregate_seq` 1, 2, 3... per
+  (mfi_id, aggregate_id) with no gaps under concurrent writers or rollbacks, `occurred_at` from
+  `SmssClock` (truncated to microseconds), `correlation_id` from the supplier. Payload must serialise
+  to a JSON object.
+- `OutboxMessage(eventType, eventVersion, aggregateType, aggregateId, valueDate, payload)`: the
+  publisher assigns `aggregate_seq`.
+- `OutboxTables.migrationSql(schema)`: Flyway SQL for `outbox` and `outbox_aggregate_seq` with
+  `mfi_id uuid NOT NULL`, forced RLS and the `tenant_isolation` policy, plus the retention policies.
+- `OutboxRetentionJob` (decision proposal G6): deletes the service's own outbox rows older than the
+  retention (7 days [Default]) in batches (1000 [Default]); `@Scheduled` on
+  `smss.outbox.retention.cron` (default `0 17 * * * *`); runs without tenant only.
+- Test fixtures: `OutboxTestSupport.envelopes(dataSource, aggregateId)` and
+  `schemaErrors(schemaId, json)` for producer contract tests against published JSON Schemas.
+
+### Upgrade notes
+- Add `OutboxTables.migrationSql("<schema>")` to a Flyway migration; drop any own outbox table.
+- Replace `OutboxPublisher.unimplemented()` with `OutboxPublisher.jdbc(dataSource, "<package>",
+  clock, objectMapper, correlationIdSupplier)` on the same tenant-scoped `DataSource` your
+  transaction manager uses, and call it in the `@Transactional` method that saves the entity.
+- Build messages with the constructor without `aggregateSeq`; a non-zero `aggregateSeq` is refused.
+- Register `new OutboxRetentionJob(dataSource, clock, retention, batchSize)` as a bean and enable
+  scheduling. Keep the retention longer than cdc-relay's delivery and retry window.
+- The publisher uses spring-jdbc from the service's classpath (`compileOnly` in the chassis).
+- The test-fixtures variant now brings `com.networknt:json-schema-validator`; put your
+  `contracts/` on the test classpath under `contracts/` to validate payloads.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added (smss-chassis#02, FR-PLT-010 to 012)
