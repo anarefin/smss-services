@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Liquid assets ratio = (cash + bank balances excluding the segregated collateral account + eligible T-bills and bonds) ÷ total assets; the segregated collateral account is a separate input and is never counted.
 - [x] Core capital = paid-up share capital + capital grants + reserves + retained earnings (including current-year profit or loss, which may be negative).
