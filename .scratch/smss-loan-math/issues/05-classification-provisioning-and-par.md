@@ -6,7 +6,7 @@
 
 **Blocked by:** #04 Days past due (DPD) with unpaid tolerance
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Class from DPD using caller-supplied bands: general loans per BR-LSV-006 (0–5 Current; 6–30 Especially Mentioned; 31–60 Substandard; 61–90 Doubtful; over 90 Loss) and housing loans per BR-LSV-008 (91–180 Substandard; 181–360 Doubtful; 361+ Loss) — band values from the rule engine with key + version, never hard-coded.
 - [x] Open question: BR-LSV-008 leaves housing DPD 0–90 "per OI-03"; the library must not assume a class for that range until OI-03 is decided (accept it as a parameter and fail clearly if absent).
