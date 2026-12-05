@@ -146,6 +146,7 @@ com.smss.chassis.event.EventTypes :: public static final java.lang.String com.sm
 com.smss.chassis.event.EventTypes :: type class
 com.smss.chassis.exceptions.ExceptionPublisher :: public abstract java.util.UUID com.smss.chassis.exceptions.ExceptionPublisher.raise(com.smss.chassis.exceptions.RaisedException)
 com.smss.chassis.exceptions.ExceptionPublisher :: public abstract void com.smss.chassis.exceptions.ExceptionPublisher.resolve(java.util.UUID,java.lang.String,java.util.UUID)
+com.smss.chassis.exceptions.ExceptionPublisher :: public static com.smss.chassis.exceptions.ExceptionPublisher com.smss.chassis.exceptions.ExceptionPublisher.outbox(javax.sql.DataSource,com.smss.chassis.outbox.OutboxPublisher,java.lang.String,com.smss.chassis.clock.SmssClock)
 com.smss.chassis.exceptions.ExceptionPublisher :: public static com.smss.chassis.exceptions.ExceptionPublisher com.smss.chassis.exceptions.ExceptionPublisher.unimplemented()
 com.smss.chassis.exceptions.ExceptionPublisher :: type interface
 com.smss.chassis.exceptions.ExceptionSeverity :: public java.lang.String com.smss.chassis.exceptions.ExceptionSeverity.wireValue()
@@ -155,6 +156,27 @@ com.smss.chassis.exceptions.ExceptionSeverity :: public static final com.smss.ch
 com.smss.chassis.exceptions.ExceptionSeverity :: public static final com.smss.chassis.exceptions.ExceptionSeverity com.smss.chassis.exceptions.ExceptionSeverity.FINANCIAL
 com.smss.chassis.exceptions.ExceptionSeverity :: public static final com.smss.chassis.exceptions.ExceptionSeverity com.smss.chassis.exceptions.ExceptionSeverity.OPERATIONAL
 com.smss.chassis.exceptions.ExceptionSeverity :: type enum
+com.smss.chassis.exceptions.ExceptionStatusChange :: public com.smss.chassis.exceptions.ExceptionStatusChange(java.util.UUID,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.time.Instant,tools.jackson.databind.JsonNode)
+com.smss.chassis.exceptions.ExceptionStatusChange :: public final boolean com.smss.chassis.exceptions.ExceptionStatusChange.equals(java.lang.Object)
+com.smss.chassis.exceptions.ExceptionStatusChange :: public final int com.smss.chassis.exceptions.ExceptionStatusChange.hashCode()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public final java.lang.String com.smss.chassis.exceptions.ExceptionStatusChange.toString()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public java.lang.String com.smss.chassis.exceptions.ExceptionStatusChange.sourceRecordId()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public java.lang.String com.smss.chassis.exceptions.ExceptionStatusChange.sourceRecordType()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public java.lang.String com.smss.chassis.exceptions.ExceptionStatusChange.status()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public java.lang.String com.smss.chassis.exceptions.ExceptionStatusChange.type()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public java.time.Instant com.smss.chassis.exceptions.ExceptionStatusChange.changedAt()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public java.util.UUID com.smss.chassis.exceptions.ExceptionStatusChange.exceptionId()
+com.smss.chassis.exceptions.ExceptionStatusChange :: public tools.jackson.databind.JsonNode com.smss.chassis.exceptions.ExceptionStatusChange.payload()
+com.smss.chassis.exceptions.ExceptionStatusChange :: type record
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public boolean com.smss.chassis.exceptions.ExceptionStatusHandler.handle(com.smss.chassis.event.EventEnvelope,java.util.function.Consumer<com.smss.chassis.exceptions.ExceptionStatusChange>)
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public com.smss.chassis.exceptions.ExceptionStatusHandler(javax.sql.DataSource)
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.EXCEPTION_ID_FIELD
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.STATUS_CHANGED
+com.smss.chassis.exceptions.ExceptionStatusHandler :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionStatusHandler.STATUS_FIELD
+com.smss.chassis.exceptions.ExceptionStatusHandler :: type class
+com.smss.chassis.exceptions.ExceptionTables :: public static final java.lang.String com.smss.chassis.exceptions.ExceptionTables.RAISED_EXCEPTION
+com.smss.chassis.exceptions.ExceptionTables :: public static java.lang.String com.smss.chassis.exceptions.ExceptionTables.migrationSql(java.lang.String)
+com.smss.chassis.exceptions.ExceptionTables :: type class
 com.smss.chassis.exceptions.RaisedException :: public com.smss.chassis.exceptions.ExceptionSeverity com.smss.chassis.exceptions.RaisedException.severity()
 com.smss.chassis.exceptions.RaisedException :: public com.smss.chassis.exceptions.RaisedException(java.lang.String,com.smss.chassis.exceptions.ExceptionSeverity,java.lang.String,java.lang.String,java.util.UUID,java.lang.String,java.time.Duration,java.lang.String)
 com.smss.chassis.exceptions.RaisedException :: public final boolean com.smss.chassis.exceptions.RaisedException.equals(java.lang.Object)
@@ -208,17 +230,52 @@ com.smss.chassis.idempotency.StoredResponse :: public java.lang.String com.smss.
 com.smss.chassis.idempotency.StoredResponse :: type record
 com.smss.chassis.inbox.EventsEndpoint :: public com.smss.chassis.inbox.EventsEndpoint(com.smss.chassis.inbox.InboxGuard,java.lang.String)
 com.smss.chassis.inbox.EventsEndpoint :: public com.smss.chassis.inbox.EventsEndpoint(com.smss.chassis.inbox.InboxGuard,java.lang.String,java.lang.String)
+com.smss.chassis.inbox.EventsEndpoint :: public com.smss.chassis.inbox.EventsEndpoint(com.smss.chassis.inbox.OrderedInbox,java.lang.String)
+com.smss.chassis.inbox.EventsEndpoint :: public com.smss.chassis.inbox.EventsEndpoint(com.smss.chassis.inbox.OrderedInbox,java.lang.String,java.lang.String)
 com.smss.chassis.inbox.EventsEndpoint :: public org.springframework.http.ResponseEntity<java.lang.Void> com.smss.chassis.inbox.EventsEndpoint.receive(com.smss.chassis.auth.CallerIdentity,tools.jackson.databind.JsonNode,java.util.function.Consumer<com.smss.chassis.event.EventEnvelope>)
 com.smss.chassis.inbox.EventsEndpoint :: public static com.smss.chassis.event.EventEnvelope com.smss.chassis.inbox.EventsEndpoint.readEnvelope(tools.jackson.databind.JsonNode)
 com.smss.chassis.inbox.EventsEndpoint :: public static final java.lang.String com.smss.chassis.inbox.EventsEndpoint.RELAY_CLIENT_ID
 com.smss.chassis.inbox.EventsEndpoint :: type class
+com.smss.chassis.inbox.GapPolicy :: public com.smss.chassis.exceptions.ExceptionSeverity com.smss.chassis.inbox.GapPolicy.severity()
+com.smss.chassis.inbox.GapPolicy :: public com.smss.chassis.inbox.GapPolicy(java.time.Duration,com.smss.chassis.exceptions.ExceptionSeverity,java.lang.String,java.time.Duration)
+com.smss.chassis.inbox.GapPolicy :: public final boolean com.smss.chassis.inbox.GapPolicy.equals(java.lang.Object)
+com.smss.chassis.inbox.GapPolicy :: public final int com.smss.chassis.inbox.GapPolicy.hashCode()
+com.smss.chassis.inbox.GapPolicy :: public final java.lang.String com.smss.chassis.inbox.GapPolicy.toString()
+com.smss.chassis.inbox.GapPolicy :: public java.lang.String com.smss.chassis.inbox.GapPolicy.ownerRole()
+com.smss.chassis.inbox.GapPolicy :: public java.time.Duration com.smss.chassis.inbox.GapPolicy.gapTimeout()
+com.smss.chassis.inbox.GapPolicy :: public java.time.Duration com.smss.chassis.inbox.GapPolicy.sla()
+com.smss.chassis.inbox.GapPolicy :: public static com.smss.chassis.inbox.GapPolicy com.smss.chassis.inbox.GapPolicy.withDefaultTimeout(com.smss.chassis.exceptions.ExceptionSeverity,java.lang.String,java.time.Duration)
+com.smss.chassis.inbox.GapPolicy :: public static final java.lang.String com.smss.chassis.inbox.GapPolicy.GAP_EXCEPTION_TYPE
+com.smss.chassis.inbox.GapPolicy :: public static final java.lang.String com.smss.chassis.inbox.GapPolicy.STALE_EXCEPTION_TYPE
+com.smss.chassis.inbox.GapPolicy :: public static final java.time.Duration com.smss.chassis.inbox.GapPolicy.DEFAULT_GAP_TIMEOUT
+com.smss.chassis.inbox.GapPolicy :: type record
+com.smss.chassis.inbox.InboxGapEscalationJob :: public com.smss.chassis.inbox.InboxGapEscalationJob(com.smss.chassis.inbox.OrderedInbox)
+com.smss.chassis.inbox.InboxGapEscalationJob :: public int com.smss.chassis.inbox.InboxGapEscalationJob.run()
+com.smss.chassis.inbox.InboxGapEscalationJob :: public static final java.lang.String com.smss.chassis.inbox.InboxGapEscalationJob.CRON_PROPERTY
+com.smss.chassis.inbox.InboxGapEscalationJob :: type class
 com.smss.chassis.inbox.InboxGuard :: public abstract boolean com.smss.chassis.inbox.InboxGuard.handleOnce(java.lang.String,com.smss.chassis.event.EventEnvelope,java.util.function.Consumer<com.smss.chassis.event.EventEnvelope>)
 com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxGuard com.smss.chassis.inbox.InboxGuard.jdbc(javax.sql.DataSource,org.springframework.transaction.PlatformTransactionManager,com.smss.chassis.clock.SmssClock)
 com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxGuard com.smss.chassis.inbox.InboxGuard.unimplemented()
 com.smss.chassis.inbox.InboxGuard :: type interface
+com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.AGGREGATE_SEQ
+com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.GAP_BEFORE_SETTING
+com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.GAP_SWEEP_READ_POLICY
 com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.INBOX
+com.smss.chassis.inbox.InboxTables :: public static final java.lang.String com.smss.chassis.inbox.InboxTables.PARKED
 com.smss.chassis.inbox.InboxTables :: public static java.lang.String com.smss.chassis.inbox.InboxTables.migrationSql(java.lang.String)
+com.smss.chassis.inbox.InboxTables :: public static java.lang.String com.smss.chassis.inbox.InboxTables.orderingMigrationSql(java.lang.String)
 com.smss.chassis.inbox.InboxTables :: type class
+com.smss.chassis.inbox.OrderedInbox :: public abstract com.smss.chassis.inbox.OrderedInbox$Delivery com.smss.chassis.inbox.OrderedInbox.handleInOrder(java.lang.String,com.smss.chassis.event.EventEnvelope,java.util.function.Consumer<com.smss.chassis.event.EventEnvelope>)
+com.smss.chassis.inbox.OrderedInbox :: public abstract int com.smss.chassis.inbox.OrderedInbox.escalateExpiredGaps()
+com.smss.chassis.inbox.OrderedInbox :: public static com.smss.chassis.inbox.OrderedInbox com.smss.chassis.inbox.OrderedInbox.jdbc(javax.sql.DataSource,org.springframework.transaction.PlatformTransactionManager,com.smss.chassis.clock.SmssClock,com.smss.chassis.exceptions.ExceptionPublisher,com.smss.chassis.inbox.GapPolicy)
+com.smss.chassis.inbox.OrderedInbox :: type interface
+com.smss.chassis.inbox.OrderedInbox$Delivery :: public static com.smss.chassis.inbox.OrderedInbox$Delivery com.smss.chassis.inbox.OrderedInbox$Delivery.valueOf(java.lang.String)
+com.smss.chassis.inbox.OrderedInbox$Delivery :: public static com.smss.chassis.inbox.OrderedInbox$Delivery[] com.smss.chassis.inbox.OrderedInbox$Delivery.values()
+com.smss.chassis.inbox.OrderedInbox$Delivery :: public static final com.smss.chassis.inbox.OrderedInbox$Delivery com.smss.chassis.inbox.OrderedInbox$Delivery.DUPLICATE
+com.smss.chassis.inbox.OrderedInbox$Delivery :: public static final com.smss.chassis.inbox.OrderedInbox$Delivery com.smss.chassis.inbox.OrderedInbox$Delivery.PARKED
+com.smss.chassis.inbox.OrderedInbox$Delivery :: public static final com.smss.chassis.inbox.OrderedInbox$Delivery com.smss.chassis.inbox.OrderedInbox$Delivery.PROCESSED
+com.smss.chassis.inbox.OrderedInbox$Delivery :: public static final com.smss.chassis.inbox.OrderedInbox$Delivery com.smss.chassis.inbox.OrderedInbox$Delivery.STALE
+com.smss.chassis.inbox.OrderedInbox$Delivery :: type enum
 com.smss.chassis.json.SmssJsonModule :: extends tools.jackson.databind.module.SimpleModule
 com.smss.chassis.json.SmssJsonModule :: public com.smss.chassis.json.SmssJsonModule()
 com.smss.chassis.json.SmssJsonModule :: type class

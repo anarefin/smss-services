@@ -8,7 +8,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] Raising and resolving an exception writes exception.Raised / exception.Resolved to the outbox in the caller's transaction, matching the published schema.
-- [ ] A helper handles exceptions.StatusChanged for the raising service's own exceptions.
-- [ ] An out-of-order event waits up to the configured gap timeout (default 5 minutes, OI-17) and is then sent to the exception queue; later in-order events for other aggregates are not blocked.
-- [ ] Test with a gap that fills inside the timeout (processed in order) and one that does not (exception raised).
+- [x] Raising and resolving an exception writes exception.Raised / exception.Resolved to the outbox in the caller's transaction, matching the published schema.
+- [x] A helper handles exceptions.StatusChanged for the raising service's own exceptions.
+- [x] An out-of-order event waits up to the configured gap timeout (default 5 minutes, OI-17) and is then sent to the exception queue; later in-order events for other aggregates are not blocked.
+- [x] Test with a gap that fills inside the timeout (processed in order) and one that does not (exception raised).
