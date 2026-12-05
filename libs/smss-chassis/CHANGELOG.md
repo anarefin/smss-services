@@ -9,6 +9,30 @@ change unless the MAJOR version went up.
 Each service pins its own version in `services/<name>/gradle/smss.versions.toml` and upgrades on
 its own schedule. Read the upgrade notes of every version between yours and the target.
 
+## [Unreleased] (next MINOR, 0.2.0)
+
+### Added
+- smss-chassis#03, §18.1 API conventions:
+  - `ProblemAdvice`: base for a service's `@RestControllerAdvice`; every error is RFC 9457
+    `application/problem+json` with a stable `code`, title/detail in English or Kiswahili per
+    `Accept-Language`, `rule_key`/`rule_version` when a rule blocked the request, and no exception
+    messages, stack traces, SQL or schema names.
+  - `ProblemMessages`: English/Kiswahili catalogue by code, extensible with service bundles.
+  - `ProblemCodes`: IF_MATCH_REQUIRED, INVALID_PAGINATION, VALIDATION_FAILED, UNAUTHENTICATED,
+    FORBIDDEN, NOT_FOUND, METHOD_NOT_ALLOWED, NOT_ACCEPTABLE, UNSUPPORTED_MEDIA_TYPE, RATE_LIMITED,
+    REQUEST_REJECTED, INTERNAL_ERROR.
+  - `ApiProblemException(status, code, args...)`, `ApiProblemException.ruleBlocked(ruleKey, version)`,
+    `detailArgs()`; `Problem.toWireMap()`, `Problem.ABOUT_BLANK`.
+  - `CursorPageRequest`, `CursorPage`, `Cursors`: cursor pagination, default 50, max 500.
+  - `IfMatch`: If-Match check (428 / 412 VERSION_CONFLICT) and `etag(version)`.
+  - `SmssJsonModule`: Jackson 3 module for Money as two-decimal strings and ISO-8601 dates/timestamps.
+
+### Upgrade notes
+- Add `@RestControllerAdvice public class ApiExceptionHandler extends ProblemAdvice {}` and
+  `@Bean SmssJsonModule smssJsonModule()` to the service. Remove any own problem+json handler.
+- The new types use Spring MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 from the
+  service's classpath (`compileOnly` in the chassis; the POM still declares no dependencies).
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

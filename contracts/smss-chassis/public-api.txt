@@ -18,6 +18,37 @@ com.smss.chassis.Stability :: public static final com.smss.chassis.Stability com
 com.smss.chassis.Stability :: public static final com.smss.chassis.Stability com.smss.chassis.Stability.STABLE
 com.smss.chassis.Stability :: public static final com.smss.chassis.Stability com.smss.chassis.Stability.UNIMPLEMENTED
 com.smss.chassis.Stability :: type enum
+com.smss.chassis.api.CursorPage :: public boolean com.smss.chassis.api.CursorPage.hasMore()
+com.smss.chassis.api.CursorPage :: public com.smss.chassis.api.CursorPage(java.util.List<T>,java.lang.String)
+com.smss.chassis.api.CursorPage :: public final boolean com.smss.chassis.api.CursorPage.equals(java.lang.Object)
+com.smss.chassis.api.CursorPage :: public final int com.smss.chassis.api.CursorPage.hashCode()
+com.smss.chassis.api.CursorPage :: public final java.lang.String com.smss.chassis.api.CursorPage.toString()
+com.smss.chassis.api.CursorPage :: public java.lang.String com.smss.chassis.api.CursorPage.nextCursor()
+com.smss.chassis.api.CursorPage :: public java.util.List<T> com.smss.chassis.api.CursorPage.items()
+com.smss.chassis.api.CursorPage :: public static <T> com.smss.chassis.api.CursorPage<T> com.smss.chassis.api.CursorPage.of(java.util.List<T>,com.smss.chassis.api.CursorPageRequest,java.util.function.Function<? super T, java.lang.String>)
+com.smss.chassis.api.CursorPage :: type record
+com.smss.chassis.api.CursorPageRequest :: public com.smss.chassis.api.CursorPageRequest(int,java.lang.String)
+com.smss.chassis.api.CursorPageRequest :: public final boolean com.smss.chassis.api.CursorPageRequest.equals(java.lang.Object)
+com.smss.chassis.api.CursorPageRequest :: public final int com.smss.chassis.api.CursorPageRequest.hashCode()
+com.smss.chassis.api.CursorPageRequest :: public final java.lang.String com.smss.chassis.api.CursorPageRequest.toString()
+com.smss.chassis.api.CursorPageRequest :: public int com.smss.chassis.api.CursorPageRequest.fetchSize()
+com.smss.chassis.api.CursorPageRequest :: public int com.smss.chassis.api.CursorPageRequest.limit()
+com.smss.chassis.api.CursorPageRequest :: public java.lang.String com.smss.chassis.api.CursorPageRequest.cursor()
+com.smss.chassis.api.CursorPageRequest :: public java.util.List<java.lang.String> com.smss.chassis.api.CursorPageRequest.cursorValues(int)
+com.smss.chassis.api.CursorPageRequest :: public static com.smss.chassis.api.CursorPageRequest com.smss.chassis.api.CursorPageRequest.of(java.lang.Integer,java.lang.String)
+com.smss.chassis.api.CursorPageRequest :: public static final int com.smss.chassis.api.CursorPageRequest.DEFAULT_LIMIT
+com.smss.chassis.api.CursorPageRequest :: public static final int com.smss.chassis.api.CursorPageRequest.MAX_LIMIT
+com.smss.chassis.api.CursorPageRequest :: type record
+com.smss.chassis.api.Cursors :: public static java.lang.String com.smss.chassis.api.Cursors.encode(java.lang.String...)
+com.smss.chassis.api.Cursors :: public static java.util.List<java.lang.String> com.smss.chassis.api.Cursors.decode(java.lang.String,int)
+com.smss.chassis.api.Cursors :: type class
+com.smss.chassis.api.IfMatch :: public static final int com.smss.chassis.api.IfMatch.REQUIRED_STATUS
+com.smss.chassis.api.IfMatch :: public static final int com.smss.chassis.api.IfMatch.STALE_STATUS
+com.smss.chassis.api.IfMatch :: public static final java.lang.String com.smss.chassis.api.IfMatch.HEADER
+com.smss.chassis.api.IfMatch :: public static java.lang.String com.smss.chassis.api.IfMatch.etag(long)
+com.smss.chassis.api.IfMatch :: public static long com.smss.chassis.api.IfMatch.version(java.lang.String)
+com.smss.chassis.api.IfMatch :: public static void com.smss.chassis.api.IfMatch.check(java.lang.String,long)
+com.smss.chassis.api.IfMatch :: type class
 com.smss.chassis.audit.AuditEntry :: public com.smss.chassis.audit.AuditEntry(java.lang.String,java.lang.String,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>,java.util.Map<java.lang.String, java.lang.Object>,java.lang.String)
 com.smss.chassis.audit.AuditEntry :: public final boolean com.smss.chassis.audit.AuditEntry.equals(java.lang.Object)
 com.smss.chassis.audit.AuditEntry :: public final int com.smss.chassis.audit.AuditEntry.hashCode()
@@ -154,6 +185,9 @@ com.smss.chassis.idempotency.StoredResponse :: type record
 com.smss.chassis.inbox.InboxGuard :: public abstract boolean com.smss.chassis.inbox.InboxGuard.handleOnce(java.lang.String,com.smss.chassis.event.EventEnvelope,java.util.function.Consumer<com.smss.chassis.event.EventEnvelope>)
 com.smss.chassis.inbox.InboxGuard :: public static com.smss.chassis.inbox.InboxGuard com.smss.chassis.inbox.InboxGuard.unimplemented()
 com.smss.chassis.inbox.InboxGuard :: type interface
+com.smss.chassis.json.SmssJsonModule :: extends tools.jackson.databind.module.SimpleModule
+com.smss.chassis.json.SmssJsonModule :: public com.smss.chassis.json.SmssJsonModule()
+com.smss.chassis.json.SmssJsonModule :: type class
 com.smss.chassis.money.Money :: implements java.lang.Comparable
 com.smss.chassis.money.Money :: public boolean com.smss.chassis.money.Money.equals(java.lang.Object)
 com.smss.chassis.money.Money :: public boolean com.smss.chassis.money.Money.isNegative()
@@ -191,7 +225,11 @@ com.smss.chassis.outbox.OutboxPublisher :: public static com.smss.chassis.outbox
 com.smss.chassis.outbox.OutboxPublisher :: type interface
 com.smss.chassis.problem.ApiProblemException :: extends java.lang.RuntimeException
 com.smss.chassis.problem.ApiProblemException :: public com.smss.chassis.problem.ApiProblemException(com.smss.chassis.problem.Problem)
+com.smss.chassis.problem.ApiProblemException :: public com.smss.chassis.problem.ApiProblemException(int,java.lang.String,java.lang.Object...)
 com.smss.chassis.problem.ApiProblemException :: public com.smss.chassis.problem.Problem com.smss.chassis.problem.ApiProblemException.problem()
+com.smss.chassis.problem.ApiProblemException :: public java.lang.Object[] com.smss.chassis.problem.ApiProblemException.detailArgs()
+com.smss.chassis.problem.ApiProblemException :: public static com.smss.chassis.problem.ApiProblemException com.smss.chassis.problem.ApiProblemException.ruleBlocked(java.lang.String,int)
+com.smss.chassis.problem.ApiProblemException :: public static final int com.smss.chassis.problem.ApiProblemException.RULE_BLOCKED_STATUS
 com.smss.chassis.problem.ApiProblemException :: type class
 com.smss.chassis.problem.Problem :: public com.smss.chassis.problem.Problem(java.lang.String,java.lang.String,int,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.Integer)
 com.smss.chassis.problem.Problem :: public final boolean com.smss.chassis.problem.Problem.equals(java.lang.Object)
@@ -205,15 +243,47 @@ com.smss.chassis.problem.Problem :: public java.lang.String com.smss.chassis.pro
 com.smss.chassis.problem.Problem :: public java.lang.String com.smss.chassis.problem.Problem.ruleKey()
 com.smss.chassis.problem.Problem :: public java.lang.String com.smss.chassis.problem.Problem.title()
 com.smss.chassis.problem.Problem :: public java.lang.String com.smss.chassis.problem.Problem.type()
+com.smss.chassis.problem.Problem :: public java.util.Map<java.lang.String, java.lang.Object> com.smss.chassis.problem.Problem.toWireMap()
+com.smss.chassis.problem.Problem :: public static final java.lang.String com.smss.chassis.problem.Problem.ABOUT_BLANK
 com.smss.chassis.problem.Problem :: public static final java.lang.String com.smss.chassis.problem.Problem.MEDIA_TYPE
 com.smss.chassis.problem.Problem :: type record
+com.smss.chassis.problem.ProblemAdvice :: protected com.smss.chassis.problem.ProblemAdvice()
+com.smss.chassis.problem.ProblemAdvice :: protected com.smss.chassis.problem.ProblemAdvice(com.smss.chassis.problem.ProblemMessages)
+com.smss.chassis.problem.ProblemAdvice :: protected java.lang.String com.smss.chassis.problem.ProblemAdvice.codeForStatus(int)
+com.smss.chassis.problem.ProblemAdvice :: protected java.util.Locale com.smss.chassis.problem.ProblemAdvice.callerLocale(jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.problem.ProblemAdvice :: protected org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.render(com.smss.chassis.problem.Problem,jakarta.servlet.http.HttpServletRequest,java.util.List<java.util.Map<java.lang.String, java.lang.String>>,java.lang.Object...)
+com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.handleApiProblem(com.smss.chassis.problem.ApiProblemException,jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.handleBind(org.springframework.validation.BindException,jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.handleConstraintViolation(jakarta.validation.ConstraintViolationException,jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.handleOptimisticLock(org.springframework.dao.OptimisticLockingFailureException,jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.handleOther(java.lang.Exception,jakarta.servlet.http.HttpServletRequest) throws java.lang.Exception
+com.smss.chassis.problem.ProblemAdvice :: public org.springframework.http.ResponseEntity<java.util.Map<java.lang.String, java.lang.Object>> com.smss.chassis.problem.ProblemAdvice.handleUnreadable(java.lang.Exception,jakarta.servlet.http.HttpServletRequest)
+com.smss.chassis.problem.ProblemAdvice :: type class
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.FORBIDDEN
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.IDEMPOTENCY_CONFLICT
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.IF_MATCH_REQUIRED
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.INTERNAL_ERROR
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.INVALID_PAGINATION
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.INVALID_TRANSITION
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.METHOD_NOT_ALLOWED
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.NOT_ACCEPTABLE
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.NOT_FOUND
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.PERIOD_CLOSED
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.RATE_LIMITED
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.REQUEST_REJECTED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.RULE_BLOCKED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.SOD_VIOLATION
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.UNAUTHENTICATED
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.UNSUPPORTED_MEDIA_TYPE
+com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.VALIDATION_FAILED
 com.smss.chassis.problem.ProblemCodes :: public static final java.lang.String com.smss.chassis.problem.ProblemCodes.VERSION_CONFLICT
 com.smss.chassis.problem.ProblemCodes :: type class
+com.smss.chassis.problem.ProblemMessages :: public com.smss.chassis.problem.Problem com.smss.chassis.problem.ProblemMessages.complete(com.smss.chassis.problem.Problem,java.util.Locale,java.lang.Object...)
+com.smss.chassis.problem.ProblemMessages :: public com.smss.chassis.problem.ProblemMessages(java.lang.String...)
+com.smss.chassis.problem.ProblemMessages :: public static final java.util.Locale com.smss.chassis.problem.ProblemMessages.ENGLISH
+com.smss.chassis.problem.ProblemMessages :: public static final java.util.Locale com.smss.chassis.problem.ProblemMessages.KISWAHILI
+com.smss.chassis.problem.ProblemMessages :: public static java.util.Locale com.smss.chassis.problem.ProblemMessages.select(java.util.List<java.util.Locale>)
+com.smss.chassis.problem.ProblemMessages :: type class
 com.smss.chassis.tenant.MissingTenantException :: extends java.lang.IllegalStateException
 com.smss.chassis.tenant.MissingTenantException :: public com.smss.chassis.tenant.MissingTenantException()
 com.smss.chassis.tenant.MissingTenantException :: type class

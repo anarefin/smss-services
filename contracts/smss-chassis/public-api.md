@@ -12,6 +12,9 @@ template `gradle/templates/service.versions.toml`), never as `project(":libs:sms
   `com.smss:smss-chassis`. Splitting it into several artifacts later is a MAJOR change.
 - 0.1.0 has no runtime dependencies (JDK only). Spring wiring (filters, `@RestControllerAdvice` base,
   JPA entities, auto-configuration) arrives additively with the tickets named below.
+- The web support from smss-chassis#03 (`ProblemAdvice`, `SmssJsonModule`) compiles against Spring
+  MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 as `compileOnly`: the POM still has
+  no dependencies, and every consumer (a `smss.spring-service` Boot service) already has them.
 
 ## Stability levels
 
@@ -37,9 +40,16 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | idempotency | `com.smss.chassis.idempotency.IdempotencyStore` | UNIMPLEMENTED | smss-chassis#06 | `Idempotency-Key` store, 7-day default retention (configurable), IDEMPOTENCY_CONFLICT. |
 | idempotency | `com.smss.chassis.idempotency.StoredResponse` | STABLE | smss-chassis#01 | Replayed status, content type, body. |
 | problem+json | `com.smss.chassis.problem.Problem` | INCUBATING | smss-chassis#03 | RFC 9457 body with stable `code`, rule key + version. |
-| problem+json | `com.smss.chassis.problem.ProblemCodes` | INCUBATING | smss-chassis#03 | Cross-service codes; more are added by #03, #17. |
-| problem+json | `com.smss.chassis.problem.ApiProblemException` | INCUBATING | smss-chassis#03 | Throw from a `@Service`; the advice base (#03) renders it. |
-| money | `com.smss.chassis.money.Money` | INCUBATING | smss-chassis#07 | TZS, scale 2, no double/float, explicit `RoundingMode`. JPA NUMERIC(18,2) mapping and JSON string format added by #07. |
+| problem+json | `com.smss.chassis.problem.ProblemCodes` | INCUBATING | smss-chassis#03 | Cross-service codes (catalogue below); more are added by #17. |
+| problem+json | `com.smss.chassis.problem.ApiProblemException` | INCUBATING | smss-chassis#03 | Throw from a `@Service`; `ProblemAdvice` renders it. `new ApiProblemException(status, code, args...)` takes title/detail from the catalogue; `ruleBlocked(ruleKey, ruleVersion)` gives 422 RULE_BLOCKED. |
+| problem+json | `com.smss.chassis.problem.ProblemAdvice` | INCUBATING | smss-chassis#03 | Base of the service's `@RestControllerAdvice`: every error as problem+json, message per Accept-Language, no internals. |
+| problem+json | `com.smss.chassis.problem.ProblemMessages` | INCUBATING | smss-chassis#03 | English/Kiswahili catalogue by code; services add their own bundles. |
+| pagination | `com.smss.chassis.api.CursorPageRequest` | INCUBATING | smss-chassis#03 | `?limit&cursor`, default 50, max 500, no unbounded mode (400 INVALID_PAGINATION). |
+| pagination | `com.smss.chassis.api.CursorPage` | INCUBATING | smss-chassis#03 | `{"items", "next_cursor"}`; `of(limit+1 rows, request, cursorOf)`. |
+| pagination | `com.smss.chassis.api.Cursors` | INCUBATING | smss-chassis#03 | Opaque base64url keyset cursors. |
+| optimistic concurrency | `com.smss.chassis.api.IfMatch` | INCUBATING | smss-chassis#03 | `check(ifMatch, version)`: 428 IF_MATCH_REQUIRED, 412 VERSION_CONFLICT; `etag(version)`. |
+| payload formats | `com.smss.chassis.json.SmssJsonModule` | INCUBATING | smss-chassis#03 | Jackson 3 module: Money as `"184600.00"` (string only on input), dates ISO-8601, timestamps ISO-8601 UTC with offset. Register as a bean. |
+| money | `com.smss.chassis.money.Money` | INCUBATING | smss-chassis#07 | TZS, scale 2, no double/float, explicit `RoundingMode`. JSON string format via `SmssJsonModule` (#03); JPA NUMERIC(18,2) mapping added by #07. |
 | clock | `com.smss.chassis.clock.SmssClock` | INCUBATING | smss-chassis#11 | `now()`, `today()` (EAT), `system()`, `fixed(...)`. Simulated time (SIM-007) added by #11. |
 | event envelope | `com.smss.chassis.event.EventEnvelope` | STABLE | smss-chassis#01 | §18.3 envelope, SRS wire names (`WIRE_FIELDS`, `toWireMap()`); schema `events/EventEnvelope.json`. |
 | event envelope | `com.smss.chassis.event.EventTypes` | STABLE | smss-chassis#01 | Event types owned by the chassis. |
@@ -63,6 +73,41 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | library | `com.smss.chassis.NotYetImplementedException` | STABLE | smss-chassis#01 | Thrown by UNIMPLEMENTED entry points; `capability()`, `ticket()`. |
 
 `com.smss.chassis.internal` is not API and may change in any version.
+
+## HTTP conventions (§18.1, smss-chassis#03)
+
+Problem body (`application/problem+json`, RFC 9457; `null` members are left out):
+
+```json
+{"type": "about:blank", "title": "Blocked by a rule", "status": 422,
+ "detail": "The request was blocked by rule LND-MAX-EXPOSURE (version 3).",
+ "instance": "/api/loan-servicing/v1/loans", "code": "RULE_BLOCKED",
+ "rule_key": "LND-MAX-EXPOSURE", "rule_version": 3,
+ "errors": [{"field": "amount", "code": "NotNull"}]}
+```
+
+`errors` appears only for bean-validation failures and never carries the rejected value. Title and
+detail follow `Accept-Language` (`sw` gives Kiswahili, anything else English).
+
+| Code | Status | When |
+|---|---|---|
+| SOD_VIOLATION | service-chosen (usually 409/403) | Maker and checker are the same person |
+| RULE_BLOCKED | 422 | A rule decision blocked the request; carries `rule_key`, `rule_version` |
+| INVALID_TRANSITION | service-chosen (usually 409) | State does not allow the action |
+| PERIOD_CLOSED | service-chosen (usually 409) | Accounting period closed |
+| IDEMPOTENCY_CONFLICT | 409 | Idempotency-Key reused with a different body (#06) |
+| VERSION_CONFLICT | 412 / 409 | Stale If-Match (412) or lost `@Version` race (409) |
+| IF_MATCH_REQUIRED | 428 | Update without If-Match |
+| INVALID_PAGINATION | 400 | limit outside 1..500 or unreadable cursor |
+| VALIDATION_FAILED | 400 | Bean validation, unreadable body, bad parameter or header |
+| UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, METHOD_NOT_ALLOWED, NOT_ACCEPTABLE, UNSUPPORTED_MEDIA_TYPE, RATE_LIMITED | 401, 403, 404, 405, 406, 415, 429 | Framework errors by status |
+| REQUEST_REJECTED | other 4xx | No more specific code |
+| INTERNAL_ERROR | 5xx | Unexpected; details only in the server log |
+
+- Lists: `?limit=50&cursor=...` (max 500); response `{"items": [...], "next_cursor": "..." | null}`.
+- Updates: response `ETag: "<version>"`, request `If-Match: "<version>"` (`W/"5"` and bare `5` accepted).
+- Payloads: money `"184600.00"` (JSON numbers refused), dates `"2026-12-05"`, timestamps
+  `"2026-12-05T07:30:00Z"` (UTC with offset). Problem and pagination members are snake_case.
 
 ## Events (JSON Schema 2020-12, `events/`)
 

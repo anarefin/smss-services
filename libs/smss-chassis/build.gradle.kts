@@ -43,6 +43,27 @@ val contractTestResources = tasks.register<Sync>("contractTestResources") {
 sourceSets.test { resources.srcDir(contractTestResources) }
 
 dependencies {
+    // smss-chassis#03: Spring MVC / Jackson 3 web support. compileOnly keeps the published POM free of
+    // runtime dependencies: every consumer is a Spring Boot service (smss.spring-service) that already
+    // has spring-webmvc, spring-tx, jakarta.validation, the servlet API and Jackson 3 on its classpath.
+    val springBootBom = platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
+    compileOnly(springBootBom)
+    compileOnly("org.springframework:spring-webmvc")
+    compileOnly("org.springframework:spring-tx")
+    compileOnly("jakarta.servlet:jakarta.servlet-api")
+    compileOnly("jakarta.validation:jakarta.validation-api")
+    compileOnly("tools.jackson.core:jackson-databind")
+
+    testImplementation("org.springframework:spring-webmvc")
+    testImplementation("org.springframework:spring-tx")
+    testImplementation("org.springframework:spring-test")
+    testImplementation("jakarta.servlet:jakarta.servlet-api")
+    testImplementation("org.hibernate.validator:hibernate-validator")
+    testImplementation("org.apache.tomcat.embed:tomcat-embed-el")
+    testImplementation("com.jayway.jsonpath:json-path")
+    testImplementation("org.hamcrest:hamcrest")
+    testImplementation("org.skyscreamer:jsonassert")
+
     // Tests only: JSON Schema validation of the published contracts and the sample-consumer build.
     testImplementation(libs.json.schema.validator)
     testImplementation("tools.jackson.core:jackson-databind")
