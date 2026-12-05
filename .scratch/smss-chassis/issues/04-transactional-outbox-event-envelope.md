@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Publishing outside an active transaction is refused.
 - [x] Entity and outbox row commit or roll back together (component test on real PostgreSQL).
