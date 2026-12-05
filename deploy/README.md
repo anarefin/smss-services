@@ -33,6 +33,12 @@ Start only what you need, e.g. `docker compose -f deploy/docker-compose.yml up -
 
 Services publish no host ports. You reach them through APISIX. They sit only on the `smss-internal` network, which is `internal: true` and therefore has no egress (INT-005).
 
+### No egress (INT-005, platform-compose#03)
+- Every workload (each `build:` service, including integration-hub and provider-sim) is on `smss-internal` only and publishes no port. APISIX is the only container that publishes a port on the host's network interfaces; the dev tools in the table above bind `127.0.0.1` only.
+- Reposilite (build-time Maven mirror) is only on `smss-edge` and binds `127.0.0.1`. Image registries are internet hosts, used by the host's `docker build/pull`, never by a running workload. A port published on `0.0.0.0` can be reached from an internal network through its gateway IP, which is why mirrors must stay on loopback.
+- New services from `templates/service.compose.yml` inherit `networks: [smss-internal]` from the `x-service` anchor. Don't add `networks:` or `ports:` to a service entry.
+- Automated test: `deploy/scripts/no-egress-test.sh`. For every profile in `profiles/`, it checks the Compose model, then starts a probe on the workload network. The probe must fail to reach internet hosts (by IP and by name: public resolvers, Maven Central, Gradle plugins, Docker Hub, Quay, GitHub) and the build-time mirrors (by name, `host.docker.internal` and the network gateway). It must succeed against a positive-control listener on the same network, or the run is void. By default it uses an isolated project (`smss-noegress`) that is removed afterwards. Set `NOEGRESS_PROJECT=smss NOEGRESS_EXISTING=1` to probe the running stack. CI job: `ci/no-egress.gitlab-ci.yml`.
+
 ## Memory budget
 | Group | Cap |
 |---|---|
