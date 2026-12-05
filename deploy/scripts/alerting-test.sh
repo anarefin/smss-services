@@ -36,9 +36,9 @@ SAMPLE="${ALERTING_SAMPLE:-aml}"
 # the sample service skeleton has no smss-chassis ServiceSecurity yet: see scripts/obs-smoke/skeleton-no-security.env
 printf 'services:\n  %s:\n    env_file: ["%s"]\n' "$SAMPLE" "$HERE/scripts/obs-smoke/skeleton-no-security.env" > "$WORK/override.yml"
 DC=(docker compose -p "$PROJECT" -f "$HERE/docker-compose.yml" -f "$WORK/override.yml" --profile obs)
-cleanup() {
-  rm -rf "$WORK"
+cleanup() {   # down first: the Compose command reads $WORK/override.yml
   [ "${ALERTING_LIVE:-1}" = 1 ] && [ "${ALERTING_KEEP:-0}" != 1 ] && "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 
