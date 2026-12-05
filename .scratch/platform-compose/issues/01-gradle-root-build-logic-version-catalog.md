@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The root build lists every package from the root package table as its own module; no module depends on another through a project dependency (D-16).
 - [x] Service convention applies Java 25, Spring Boot 4, Spring Data JPA, Flyway, MapStruct annotation processing and a container image build; it does not add Spring Modulith, jOOQ, Lombok or ArchUnit (D-15, D-27–D-32).
