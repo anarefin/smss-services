@@ -9,6 +9,18 @@ change unless the MAJOR version went up.
 Each service pins its own version in `services/<name>/gradle/smss.versions.toml` and upgrades on
 its own schedule. Read the upgrade notes of every version between yours and the target.
 
+## [0.3.1] - 2026-12-05
+
+### Fixed
+- **`ServiceSecurity.PUBLIC_PATHS` now includes `/actuator/prometheus`** (NFR-OPS-001). Prometheus
+  scrapes `/actuator/prometheus` on the internal Compose network without a token (platform-compose
+  job `smss-metrics`), so a service that installed `ServiceSecurity` answered 401 and showed its
+  metrics, and the `ServiceDown` alert, as down. APISIX routes only `/api/<service>/*`, so actuator
+  paths stay unreachable from outside.
+
+### Upgrade notes
+- None beyond the version pin.
+
 ## [0.3.0] - 2026-12-05
 
 ### Security (review fixes: purge/sweep via SECURITY DEFINER, all placements, RLS isolation tests)

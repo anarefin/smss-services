@@ -40,8 +40,8 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
  * }
  * }</pre>
  * and reads the caller with {@link CallerIdentities#current()} and the tenant with
- * {@code TenantContext.require()}. Health and info actuator endpoints stay open for the Compose
- * health check; restrict further with {@code authorizeHttpRequests} before {@code build()} if needed.
+ * {@code TenantContext.require()}. Health, info and Prometheus actuator endpoints stay open for the
+ * Compose health check and the Prometheus scrape; restrict further with {@code authorizeHttpRequests} before {@code build()} if needed.
  */
 @Api(stability = Stability.INCUBATING, since = "0.3.0", ticket = "smss-chassis#08")
 public final class ServiceSecurity {
@@ -49,8 +49,13 @@ public final class ServiceSecurity {
     /** Audience every SMSS token carries (Keycloak scope {@code smss-tenant}). */
     public static final String DEFAULT_AUDIENCE = "smss";
 
-    /** Paths reachable without a token: liveness/readiness and info. */
-    public static final List<String> PUBLIC_PATHS = List.of("/actuator/health", "/actuator/health/**", "/actuator/info");
+    /**
+     * Paths reachable without a token: liveness/readiness, info, and the Prometheus scrape (NFR-OPS-001;
+     * Prometheus scrapes on the internal network without a token, and APISIX routes only
+     * {@code /api/<service>/*}, so actuator paths are not reachable from outside).
+     */
+    public static final List<String> PUBLIC_PATHS =
+            List.of("/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus");
 
     private ServiceSecurity() {
     }
