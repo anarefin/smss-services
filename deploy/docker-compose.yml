@@ -645,6 +645,46 @@ services:
       - bootstrap-creds:/creds:ro    # gateway CA + availability-probe client secret (credentials-init)
     networks: [smss-internal]
 
+  # ───── Status page, incident notices, planned maintenance (platform-compose#07, NFR-OPS-003 / NFR-AVL-002) ─────
+  statuspage:   # per-MFI status page: health from Prometheus, notices by SSE operations; APISIX /api/status/*
+    <<: *small
+    image: python:3.15-alpine3.24
+    profiles: [obs]
+    mem_limit: 48m
+    cpus: 0.1
+    command: ["python", "-u", "/app/statuspage.py"]
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      JWKS_URL: http://keycloak:8080/realms/smss/protocol/openid-connect/certs
+      JWT_ISSUER: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/smss
+      JWT_AUDIENCE: smss
+      SERVICES_FILE: /smss/services.list
+      DATA_DIR: /data
+      STATUSPAGE_OPERATOR_ROLES: ${STATUSPAGE_OPERATOR_ROLES:-sse-platform-operator,sse-support-engineer}
+      STATUSPAGE_RECENT_DAYS: ${STATUSPAGE_RECENT_DAYS:-14}
+      # NFR-AVL-002 [Default] notice period: maintenance is announced at least this many days ahead.
+      SMSS_MAINTENANCE_NOTICE_DAYS: ${SMSS_MAINTENANCE_NOTICE_DAYS:-5}
+      # NFR-AVL-002 permitted maintenance window, HH:MM EAT, start inclusive, end exclusive; may wrap midnight.
+      # OPEN QUESTION (.scratch/OPEN-QUESTIONS.md, platform-compose #07): the SRS says maintenance is "outside
+      # 22:00–05:00 EAT". Not decided whether maintenance is allowed only INSIDE the night window
+      # (START=22:00, END=05:00) or only OUTSIDE it (START=05:00, END=22:00). No reading is chosen here: unset,
+      # every announcement is refused (MAINTENANCE_WINDOW_NOT_CONFIGURED). Set both per environment
+      # (deploy/profiles/<env>.env or the shell) once the question is answered.
+      SMSS_MAINTENANCE_WINDOW_START_EAT: ${SMSS_MAINTENANCE_WINDOW_START_EAT:-}
+      SMSS_MAINTENANCE_WINDOW_END_EAT: ${SMSS_MAINTENANCE_WINDOW_END_EAT:-}
+    volumes:
+      - ./statuspage:/app:ro
+      - ./bootstrap/services.list:/smss/services.list:ro
+      - statuspage-data:/data
+    # INT-005: internal network only (Prometheus, Keycloak JWKS, APISIX), no published port; the page and its
+    # data are served from inside the Compose network and reach users only through APISIX (TLS + JWT).
+    networks: [smss-internal]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   postgres-exporter:   # replication-slot WAL retention and relay backlog (catalog views only)
     <<: *small
     image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
@@ -1081,3 +1121,4 @@ volumes:
   alerting-rules:       # rendered alert rules + probe targets (alerting-config one-shot)
   alertmanager-data:    # silences (= acknowledgements) and notification log
   oncall-data:          # pager page / acknowledgement log (time to acknowledge)
+  statuspage-data:      # incident notices, maintenance announcements and their operations log (platform-compose#07)

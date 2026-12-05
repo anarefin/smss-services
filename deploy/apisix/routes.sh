@@ -2,6 +2,7 @@
 # One-shot (platform-compose#02): (re)loads APISIX through the Admin API. Idempotent (PUT by id).
 #   ssl 1                    gateway certificate from the bootstrap-creds volume (TLS terminates here)
 #   route per service        /api/<service>/*  ->  http://<service>:8080 (path unchanged, 18.1 base path)
+#   route statuspage         /api/status/*  ->  http://statuspage:8080 (platform-compose#07)
 #   route http-to-https      plain HTTP /api/* -> HTTPS redirect
 #     openid-connect         bearer JWT required, verified against Keycloak realm smss (JWKS)
 #     smss-rate-limit        per user and per MFI; 429 + Retry-After
@@ -72,3 +73,26 @@ for svc in $(grep -v '^#' /smss/services.list); do
   }"
   echo "route /api/$svc/* -> $svc:8080"
 done
+
+# status page (platform-compose#07, NFR-OPS-003): same JWT and per-user / per-MFI limits as the services; the
+# status page verifies the token again itself (it is reachable on the internal network too).
+curl -fsS -o /dev/null -X PUT "$ADMIN/routes/statuspage" -H "$KEY" -d "{
+  \"name\": \"statuspage\",
+  \"uri\": \"/api/status/*\",
+  \"vars\": [[\"scheme\", \"==\", \"https\"]],
+  \"plugins\": {
+    \"request-id\": { \"header_name\": \"X-Request-Id\" },
+    \"opentelemetry\": { \"sampler\": { \"name\": \"always_on\" } },
+    \"openid-connect\": {
+      \"client_id\": \"apisix-gateway\",
+      \"client_secret\": \"$GW_SECRET\",
+      \"discovery\": \"$DISCOVERY\",
+      \"bearer_only\": true,
+      \"use_jwks\": true,
+      \"realm\": \"smss\"
+    },
+    \"smss-rate-limit\": { \"user_count\": $USER_LIMIT, \"mfi_count\": $MFI_LIMIT, \"time_window\": $WINDOW }
+  },
+  \"upstream\": { \"type\": \"roundrobin\", \"nodes\": { \"statuspage:8080\": 1 } }
+}"
+echo "route /api/status/* -> statuspage:8080"

@@ -24,6 +24,9 @@ PROBE_IMAGE="${NOEGRESS_PROBE_IMAGE:-curlimages/curl:8.17.0}"
 TIMEOUT="${NOEGRESS_CONNECT_TIMEOUT:-3}"
 GATEWAY_SERVICE=apisix                 # the only container allowed to publish on the host's interfaces
 MIRRORS=(reposilite)                   # build-time package mirrors (D-16): never reachable from workloads
+# Image-based containers that serve data to users and are held to the workload rule (internal networks only,
+# no published port): the status page (platform-compose#07, NFR-OPS-003).
+EXTRA_WORKLOADS="statuspage"
 # Internet hosts: public resolvers by IP (no DNS needed), package registries and image registries by name.
 EXTERNAL_TARGETS=(${NOEGRESS_EXTERNAL_TARGETS:-1.1.1.1:443 8.8.8.8:53 9.9.9.9:443 example.com:443 example.com:80
   repo.maven.apache.org:443 plugins.gradle.org:443 registry-1.docker.io:443 quay.io:443 github.com:443})
@@ -54,8 +57,9 @@ check_model() {   # $1 label, $2 JSON from `docker compose config --format json`
   internal=$(jq -c '[.networks|to_entries[]|select(.value.internal==true)|.key]' <<<"$cfg")
   [ "$internal" != "[]" ] && ok "INT_005 [$label] internal networks declared: $internal" \
     || bad "INT_005 [$label] no internal: true network declared"
-  workloads=$(jq -r '.services|to_entries[]|select(.value.build!=null)|.key' <<<"$cfg")
-  for s in integration-hub provider-sim; do
+  workloads=$(jq -r --arg x "$EXTRA_WORKLOADS" '.services|to_entries[]
+    |select(.value.build!=null or (.key as $k|$x|split(" ")|index($k)!=null))|.key' <<<"$cfg")
+  for s in integration-hub provider-sim $EXTRA_WORKLOADS; do
     grep -qx "$s" <<<"$workloads" && ok "INT_005 [$label] $s is a workload under test" \
       || bad "INT_005 [$label] $s missing from workloads"
   done
