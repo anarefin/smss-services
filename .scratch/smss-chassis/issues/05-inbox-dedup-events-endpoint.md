@@ -6,7 +6,7 @@
 
 **Blocked by:** #04 Transactional outbox + §18.3 event envelope
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A first delivery records (consumer, event_id, processed_at) and runs the handler in one transaction.
 - [x] A redelivery of the same event_id is a no-op that still returns 2xx.
