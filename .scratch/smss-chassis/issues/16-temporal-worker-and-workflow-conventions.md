@@ -8,8 +8,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] A workflow started for MFI A runs every activity with tenant A; an activity without tenant context reads zero rows.
-- [ ] Starting the same business key twice yields one workflow (deterministic ID) and the second start returns the existing run.
-- [ ] An activity retried after a crash does not double-write: entity and outbox row are idempotent on the activity's Idempotency-Key.
-- [ ] Task queue naming, retry policy defaults and timeouts are documented conventions with sane defaults overridable per workflow.
-- [ ] Test kit lets a service unit-test its workflow with time skipping; published as a chassis minor version.
+- [x] A workflow started for MFI A runs every activity with tenant A; an activity without tenant context reads zero rows.
+- [x] Starting the same business key twice yields one workflow (deterministic ID) and the second start returns the existing run.
+- [x] An activity retried after a crash does not double-write: entity and outbox row are idempotent on the activity's Idempotency-Key.
+- [x] Task queue naming, retry policy defaults and timeouts are documented conventions with sane defaults overridable per workflow.
+- [x] Test kit lets a service unit-test its workflow with time skipping; published as a chassis minor version.

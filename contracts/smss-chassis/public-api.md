@@ -106,12 +106,41 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | service-to-service auth | `com.smss.chassis.auth.ProblemSecurityHandler` | INCUBATING | smss-chassis#08 | 401 UNAUTHENTICATED (`WWW-Authenticate: Bearer`) / 403 FORBIDDEN as problem+json in the caller's language; never says why a token failed. |
 | correlation | `com.smss.chassis.correlation.CorrelationId` | INCUBATING | smss-chassis#08 | Correlation ID (§18.3 `correlation_id`) in header `X-Request-Id` and MDC `correlation_id`; `current()`, `callWith`/`runWith` for consumers and jobs; `LOG_PATTERN` for `logging.pattern.correlation` (trace ID, span ID, correlation ID). |
 | correlation | `com.smss.chassis.correlation.CorrelationIdFilter` | INCUBATING | smss-chassis#08 | Inbound: takes or creates the correlation ID (unsafe values replaced), echoes it, MDC for the request; trace ID from `traceparent` when no tracer set one. Registered by `ServiceSecurity.apply`. |
+| workflows | `com.smss.chassis.workflow.SmssTemporal` | INCUBATING | smss-chassis#16 | Worker bootstrap (D-24, D-32 d): `serviceStubs(target(env))` (`TEMPORAL_ADDRESS`, default `temporal:7233`), `client(stubs, namespace(env))` (`TEMPORAL_NAMESPACE`, default `smss`), `workerFactory(client)`; tenant interceptors carry `TenantContext` in header `smss-mfi-id` from the start call to the workflow, activities, local activities, child workflows and continue-as-new. No header: no tenant (zero rows). |
+| workflows | `com.smss.chassis.workflow.WorkflowIds` | INCUBATING | smss-chassis#16 | Deterministic IDs `<type>:<mfi_id>:<business-key>`: `of(type, mfiId, key)`, `forCurrentTenant(type, key)`, `mfiOf(id)`. |
+| workflows | `com.smss.chassis.workflow.WorkflowStarter` | INCUBATING | smss-chassis#16 | `startOnce(client, iface, options, wf -> WorkflowClient.start(wf::run, args))`: one workflow per business key; a second start returns the existing run. Needs a tenant and an ID from `WorkflowIds` for that tenant. |
+| workflows | `com.smss.chassis.workflow.StartedWorkflow` | INCUBATING | smss-chassis#16 | workflow ID, run ID, `started` (false: existing run). |
+| workflows | `com.smss.chassis.workflow.TaskQueues` | INCUBATING | smss-chassis#16 | Task queue naming `<service>.<purpose>` (kebab-case), e.g. `loan-servicing.payout`. |
+| workflows | `com.smss.chassis.workflow.WorkflowConventions` | INCUBATING | smss-chassis#16 | [Default] retry policy and timeouts, each overridable per workflow (`Consumer` overloads): activity start-to-close 30 s, schedule-to-close 10 min, retry 1 s x2 up to 1 min, 10 attempts, `IllegalArgumentException`/`MissingTenantException` not retried; workflow task timeout 10 s, no execution timeout, ID reuse REJECT_DUPLICATE. |
+| workflows | `com.smss.chassis.workflow.ActivityIdempotency` | INCUBATING | smss-chassis#16 | `currentKey()`: the activity's Idempotency-Key, the same on every retry (UUID v3 of namespace, workflow ID, run ID, activity ID). `jdbc(dataSource, clock[, retention])`; `runOnce(key, work)` claims the key in `idempotency_key` in the caller's transaction with the entity and outbox row, so a retry after a crash writes nothing (returns `false`). |
 | library | `com.smss.chassis.ChassisInfo` | STABLE | smss-chassis#01 | `version()` of the jar on the classpath. |
 | library | `com.smss.chassis.Api` | STABLE | smss-chassis#01 | Stability annotation on every public type. |
 | library | `com.smss.chassis.Stability` | STABLE | smss-chassis#01 | The levels above. |
 | library | `com.smss.chassis.NotYetImplementedException` | STABLE | smss-chassis#01 | Thrown by UNIMPLEMENTED entry points; `capability()`, `ticket()`. |
 
 `com.smss.chassis.internal` is not API and may change in any version.
+
+## Workflows (Temporal, D-24, D-32 d, smss-chassis#16)
+
+Workflows and activities live in the service's `.workflow` package and call `@Service` classes (D-32 d).
+The chassis compiles against `io.temporal:temporal-sdk` 1.41.1 as `compileOnly`: a workflow service adds
+`implementation("io.temporal:temporal-sdk:1.41.1")` itself; the POM stays dependency-free.
+
+| Convention | Default | Override |
+|---|---|---|
+| Server / namespace | `temporal:7233` / `smss` (Compose) | `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` |
+| Task queue | `<service>.<purpose>`, e.g. `finance.period-close` (`TaskQueues.name`) | none: one queue per service and purpose |
+| Workflow ID | `<type>:<mfi_id>:<business-key>` (`WorkflowIds`) | none: always deterministic |
+| ID reuse | REJECT_DUPLICATE: a business key runs once; `startOnce` returns the existing run | `workflowOptions(queue, id, b -> b.setWorkflowIdReusePolicy(...))`, e.g. ALLOW_DUPLICATE_FAILED_ONLY |
+| Workflow timeouts | workflow task 10 s; no execution/run timeout (waits for people use timers) | `workflowOptions(..., b -> ...)` |
+| Activity timeouts | start-to-close 30 s, schedule-to-close 10 min | `activityOptions(b -> ...)` |
+| Activity retry | initial 1 s, backoff 2.0, max interval 1 min, 10 attempts; `IllegalArgumentException`, `MissingTenantException` not retried | `activityOptions(b -> b.setRetryOptions(RetryOptions.newBuilder(retryOptions())...))` |
+| Tenant | `TenantContext` of the starter, header `smss-mfi-id`, restored after every call | none |
+| Activity Idempotency-Key | `ActivityIdempotency.currentKey()`; `runOnce` in the entity + outbox transaction; also sent as `Idempotency-Key` on calls to other services | retention 7 days [Default] |
+
+Test kit (test fixtures): `com.smss.chassis.testing.TemporalTestKit.start([initialTime])` runs the
+in-process Temporal test server with time skipping and the production interceptors; `newWorker(queue)`,
+`startWorkers()`, `client()`, `now()`, `sleep(duration)`. Brings `io.temporal:temporal-testing`.
 
 ## HTTP conventions (§18.1, smss-chassis#03)
 

@@ -538,3 +538,59 @@ com.smss.chassis.usage.UsageMeter :: public abstract void com.smss.chassis.usage
 com.smss.chassis.usage.UsageMeter :: public abstract void com.smss.chassis.usage.UsageMeter.count(java.lang.String,long,java.lang.String)
 com.smss.chassis.usage.UsageMeter :: public static com.smss.chassis.usage.UsageMeter com.smss.chassis.usage.UsageMeter.unimplemented()
 com.smss.chassis.usage.UsageMeter :: type interface
+com.smss.chassis.workflow.ActivityIdempotency :: public abstract boolean com.smss.chassis.workflow.ActivityIdempotency.runOnce(java.util.UUID,java.lang.Runnable)
+com.smss.chassis.workflow.ActivityIdempotency :: public static com.smss.chassis.workflow.ActivityIdempotency com.smss.chassis.workflow.ActivityIdempotency.jdbc(javax.sql.DataSource,com.smss.chassis.clock.SmssClock)
+com.smss.chassis.workflow.ActivityIdempotency :: public static com.smss.chassis.workflow.ActivityIdempotency com.smss.chassis.workflow.ActivityIdempotency.jdbc(javax.sql.DataSource,com.smss.chassis.clock.SmssClock,java.time.Duration)
+com.smss.chassis.workflow.ActivityIdempotency :: public static final java.lang.String com.smss.chassis.workflow.ActivityIdempotency.REQUEST_HASH
+com.smss.chassis.workflow.ActivityIdempotency :: public static final java.time.Duration com.smss.chassis.workflow.ActivityIdempotency.DEFAULT_RETENTION
+com.smss.chassis.workflow.ActivityIdempotency :: public static java.util.UUID com.smss.chassis.workflow.ActivityIdempotency.currentKey()
+com.smss.chassis.workflow.ActivityIdempotency :: public static java.util.UUID com.smss.chassis.workflow.ActivityIdempotency.keyOf(java.lang.String,java.lang.String,java.lang.String,java.lang.String)
+com.smss.chassis.workflow.ActivityIdempotency :: type interface
+com.smss.chassis.workflow.SmssTemporal :: public static final java.lang.String com.smss.chassis.workflow.SmssTemporal.ADDRESS_ENV
+com.smss.chassis.workflow.SmssTemporal :: public static final java.lang.String com.smss.chassis.workflow.SmssTemporal.DEFAULT_NAMESPACE
+com.smss.chassis.workflow.SmssTemporal :: public static final java.lang.String com.smss.chassis.workflow.SmssTemporal.DEFAULT_TARGET
+com.smss.chassis.workflow.SmssTemporal :: public static final java.lang.String com.smss.chassis.workflow.SmssTemporal.NAMESPACE_ENV
+com.smss.chassis.workflow.SmssTemporal :: public static final java.lang.String com.smss.chassis.workflow.SmssTemporal.TENANT_HEADER
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.client.WorkflowClient com.smss.chassis.workflow.SmssTemporal.client(io.temporal.serviceclient.WorkflowServiceStubs,java.lang.String)
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.client.WorkflowClientOptions com.smss.chassis.workflow.SmssTemporal.clientOptions(java.lang.String)
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.common.interceptors.WorkerInterceptor com.smss.chassis.workflow.SmssTemporal.tenantWorkerInterceptor()
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.common.interceptors.WorkflowClientInterceptor com.smss.chassis.workflow.SmssTemporal.tenantClientInterceptor()
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.serviceclient.WorkflowServiceStubs com.smss.chassis.workflow.SmssTemporal.serviceStubs(java.lang.String)
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.worker.WorkerFactory com.smss.chassis.workflow.SmssTemporal.workerFactory(io.temporal.client.WorkflowClient)
+com.smss.chassis.workflow.SmssTemporal :: public static io.temporal.worker.WorkerFactoryOptions com.smss.chassis.workflow.SmssTemporal.workerFactoryOptions()
+com.smss.chassis.workflow.SmssTemporal :: public static java.lang.String com.smss.chassis.workflow.SmssTemporal.namespace(java.util.Map<java.lang.String, java.lang.String>)
+com.smss.chassis.workflow.SmssTemporal :: public static java.lang.String com.smss.chassis.workflow.SmssTemporal.target(java.util.Map<java.lang.String, java.lang.String>)
+com.smss.chassis.workflow.SmssTemporal :: type class
+com.smss.chassis.workflow.StartedWorkflow :: public boolean com.smss.chassis.workflow.StartedWorkflow.started()
+com.smss.chassis.workflow.StartedWorkflow :: public com.smss.chassis.workflow.StartedWorkflow(java.lang.String,java.lang.String,boolean)
+com.smss.chassis.workflow.StartedWorkflow :: public final boolean com.smss.chassis.workflow.StartedWorkflow.equals(java.lang.Object)
+com.smss.chassis.workflow.StartedWorkflow :: public final int com.smss.chassis.workflow.StartedWorkflow.hashCode()
+com.smss.chassis.workflow.StartedWorkflow :: public final java.lang.String com.smss.chassis.workflow.StartedWorkflow.toString()
+com.smss.chassis.workflow.StartedWorkflow :: public java.lang.String com.smss.chassis.workflow.StartedWorkflow.runId()
+com.smss.chassis.workflow.StartedWorkflow :: public java.lang.String com.smss.chassis.workflow.StartedWorkflow.workflowId()
+com.smss.chassis.workflow.StartedWorkflow :: type record
+com.smss.chassis.workflow.TaskQueues :: public static java.lang.String com.smss.chassis.workflow.TaskQueues.name(java.lang.String,java.lang.String)
+com.smss.chassis.workflow.TaskQueues :: type class
+com.smss.chassis.workflow.WorkflowConventions :: public static final double com.smss.chassis.workflow.WorkflowConventions.DEFAULT_BACKOFF_COEFFICIENT
+com.smss.chassis.workflow.WorkflowConventions :: public static final int com.smss.chassis.workflow.WorkflowConventions.DEFAULT_MAXIMUM_ATTEMPTS
+com.smss.chassis.workflow.WorkflowConventions :: public static final io.temporal.api.enums.v1.WorkflowIdReusePolicy com.smss.chassis.workflow.WorkflowConventions.DEFAULT_ID_REUSE_POLICY
+com.smss.chassis.workflow.WorkflowConventions :: public static final java.time.Duration com.smss.chassis.workflow.WorkflowConventions.DEFAULT_INITIAL_INTERVAL
+com.smss.chassis.workflow.WorkflowConventions :: public static final java.time.Duration com.smss.chassis.workflow.WorkflowConventions.DEFAULT_MAXIMUM_INTERVAL
+com.smss.chassis.workflow.WorkflowConventions :: public static final java.time.Duration com.smss.chassis.workflow.WorkflowConventions.DEFAULT_SCHEDULE_TO_CLOSE
+com.smss.chassis.workflow.WorkflowConventions :: public static final java.time.Duration com.smss.chassis.workflow.WorkflowConventions.DEFAULT_START_TO_CLOSE
+com.smss.chassis.workflow.WorkflowConventions :: public static final java.time.Duration com.smss.chassis.workflow.WorkflowConventions.DEFAULT_WORKFLOW_TASK_TIMEOUT
+com.smss.chassis.workflow.WorkflowConventions :: public static final java.util.List<java.lang.String> com.smss.chassis.workflow.WorkflowConventions.NON_RETRYABLE
+com.smss.chassis.workflow.WorkflowConventions :: public static io.temporal.activity.ActivityOptions com.smss.chassis.workflow.WorkflowConventions.activityOptions()
+com.smss.chassis.workflow.WorkflowConventions :: public static io.temporal.activity.ActivityOptions com.smss.chassis.workflow.WorkflowConventions.activityOptions(java.util.function.Consumer<io.temporal.activity.ActivityOptions$Builder>)
+com.smss.chassis.workflow.WorkflowConventions :: public static io.temporal.client.WorkflowOptions com.smss.chassis.workflow.WorkflowConventions.workflowOptions(java.lang.String,java.lang.String)
+com.smss.chassis.workflow.WorkflowConventions :: public static io.temporal.client.WorkflowOptions com.smss.chassis.workflow.WorkflowConventions.workflowOptions(java.lang.String,java.lang.String,java.util.function.Consumer<io.temporal.client.WorkflowOptions$Builder>)
+com.smss.chassis.workflow.WorkflowConventions :: public static io.temporal.common.RetryOptions com.smss.chassis.workflow.WorkflowConventions.retryOptions()
+com.smss.chassis.workflow.WorkflowConventions :: type class
+com.smss.chassis.workflow.WorkflowIds :: public static final java.util.regex.Pattern com.smss.chassis.workflow.WorkflowIds.BUSINESS_KEY
+com.smss.chassis.workflow.WorkflowIds :: public static final java.util.regex.Pattern com.smss.chassis.workflow.WorkflowIds.TYPE
+com.smss.chassis.workflow.WorkflowIds :: public static java.lang.String com.smss.chassis.workflow.WorkflowIds.forCurrentTenant(java.lang.String,java.lang.String)
+com.smss.chassis.workflow.WorkflowIds :: public static java.lang.String com.smss.chassis.workflow.WorkflowIds.of(java.lang.String,java.util.UUID,java.lang.String)
+com.smss.chassis.workflow.WorkflowIds :: public static java.util.Optional<java.util.UUID> com.smss.chassis.workflow.WorkflowIds.mfiOf(java.lang.String)
+com.smss.chassis.workflow.WorkflowIds :: type class
+com.smss.chassis.workflow.WorkflowStarter :: public static <W> com.smss.chassis.workflow.StartedWorkflow com.smss.chassis.workflow.WorkflowStarter.startOnce(io.temporal.client.WorkflowClient,java.lang.Class<W>,io.temporal.client.WorkflowOptions,java.util.function.Function<W, io.temporal.api.common.v1.WorkflowExecution>)
+com.smss.chassis.workflow.WorkflowStarter :: type class
