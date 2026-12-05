@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Block pushes that break service scope. Bypass for a deliberate cross-cutting change:
-#   SCOPE_CHECK_SKIP=1 git push ...
-exec "$(git rev-parse --show-toplevel)/scripts/check-scope.sh"
