@@ -150,8 +150,35 @@ com.smss.chassis.dataprotection.FieldProtector :: public static com.smss.chassis
 com.smss.chassis.dataprotection.FieldProtector :: public static final int com.smss.chassis.dataprotection.FieldProtector.MAX_INPUT_LENGTH
 com.smss.chassis.dataprotection.FieldProtector :: type interface
 com.smss.chassis.dataprotection.Masker :: public abstract java.lang.String com.smss.chassis.dataprotection.Masker.apply(com.smss.chassis.dataprotection.PersonalDataKind,java.lang.String,com.smss.chassis.dataprotection.Viewer)
+com.smss.chassis.dataprotection.Masker :: public default com.smss.chassis.audit.AuditEntry com.smss.chassis.dataprotection.Masker.maskAudit(com.smss.chassis.audit.AuditEntry,java.util.Map<java.lang.String, com.smss.chassis.dataprotection.PersonalDataKind>)
+com.smss.chassis.dataprotection.Masker :: public default java.lang.Object com.smss.chassis.dataprotection.Masker.loggable(com.smss.chassis.dataprotection.PersonalDataKind,java.lang.String)
+com.smss.chassis.dataprotection.Masker :: public static com.smss.chassis.dataprotection.Masker com.smss.chassis.dataprotection.Masker.of(com.smss.chassis.dataprotection.MaskingPolicy)
 com.smss.chassis.dataprotection.Masker :: public static com.smss.chassis.dataprotection.Masker com.smss.chassis.dataprotection.Masker.unimplemented()
+com.smss.chassis.dataprotection.Masker :: public static final java.lang.String com.smss.chassis.dataprotection.Masker.REDACTED
 com.smss.chassis.dataprotection.Masker :: type interface
+com.smss.chassis.dataprotection.MaskingAccess :: public static com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingAccess.valueOf(java.lang.String)
+com.smss.chassis.dataprotection.MaskingAccess :: public static com.smss.chassis.dataprotection.MaskingAccess[] com.smss.chassis.dataprotection.MaskingAccess.values()
+com.smss.chassis.dataprotection.MaskingAccess :: public static final com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingAccess.FULL
+com.smss.chassis.dataprotection.MaskingAccess :: public static final com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingAccess.MASKED
+com.smss.chassis.dataprotection.MaskingAccess :: public static final com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingAccess.OWN_PORTFOLIO
+com.smss.chassis.dataprotection.MaskingAccess :: public static final com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingAccess.REDACTED
+com.smss.chassis.dataprotection.MaskingAccess :: type enum
+com.smss.chassis.dataprotection.MaskingPolicy :: public com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingPolicy.access(java.util.Collection<java.lang.String>,com.smss.chassis.dataprotection.PersonalDataKind)
+com.smss.chassis.dataprotection.MaskingPolicy :: public com.smss.chassis.dataprotection.MaskingAccess com.smss.chassis.dataprotection.MaskingPolicy.effectiveAccess(com.smss.chassis.dataprotection.Viewer,com.smss.chassis.dataprotection.PersonalDataKind)
+com.smss.chassis.dataprotection.MaskingPolicy :: public com.smss.chassis.dataprotection.MaskingPolicy com.smss.chassis.dataprotection.MaskingPolicy.with(java.util.Map<java.lang.String, java.lang.String>)
+com.smss.chassis.dataprotection.MaskingPolicy :: public int com.smss.chassis.dataprotection.MaskingPolicy.visibleSuffix(com.smss.chassis.dataprotection.PersonalDataKind)
+com.smss.chassis.dataprotection.MaskingPolicy :: public java.lang.String com.smss.chassis.dataprotection.MaskingPolicy.toString()
+com.smss.chassis.dataprotection.MaskingPolicy :: public static com.smss.chassis.dataprotection.MaskingPolicy com.smss.chassis.dataprotection.MaskingPolicy.defaults()
+com.smss.chassis.dataprotection.MaskingPolicy :: public static com.smss.chassis.dataprotection.MaskingPolicy com.smss.chassis.dataprotection.MaskingPolicy.load()
+com.smss.chassis.dataprotection.MaskingPolicy :: public static com.smss.chassis.dataprotection.MaskingPolicy com.smss.chassis.dataprotection.MaskingPolicy.load(java.lang.ClassLoader)
+com.smss.chassis.dataprotection.MaskingPolicy :: public static com.smss.chassis.dataprotection.MaskingPolicy com.smss.chassis.dataprotection.MaskingPolicy.of(java.util.Map<java.lang.String, java.lang.String>)
+com.smss.chassis.dataprotection.MaskingPolicy :: public static final int com.smss.chassis.dataprotection.MaskingPolicy.MAX_VISIBLE_SUFFIX
+com.smss.chassis.dataprotection.MaskingPolicy :: public static final java.lang.String com.smss.chassis.dataprotection.MaskingPolicy.DEFAULTS_RESOURCE
+com.smss.chassis.dataprotection.MaskingPolicy :: public static final java.lang.String com.smss.chassis.dataprotection.MaskingPolicy.SERVICE_RESOURCE
+com.smss.chassis.dataprotection.MaskingPolicy :: type class
+com.smss.chassis.dataprotection.PersonalData :: implements java.lang.annotation.Annotation
+com.smss.chassis.dataprotection.PersonalData :: public abstract com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalData.value()
+com.smss.chassis.dataprotection.PersonalData :: type annotation
 com.smss.chassis.dataprotection.PersonalDataKind :: public static com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalDataKind.valueOf(java.lang.String)
 com.smss.chassis.dataprotection.PersonalDataKind :: public static com.smss.chassis.dataprotection.PersonalDataKind[] com.smss.chassis.dataprotection.PersonalDataKind.values()
 com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalDataKind.ADDRESS
@@ -161,6 +188,17 @@ com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss
 com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalDataKind.OTHER
 com.smss.chassis.dataprotection.PersonalDataKind :: public static final com.smss.chassis.dataprotection.PersonalDataKind com.smss.chassis.dataprotection.PersonalDataKind.PHONE
 com.smss.chassis.dataprotection.PersonalDataKind :: type enum
+com.smss.chassis.dataprotection.PersonalDataModule :: extends tools.jackson.databind.module.SimpleModule
+com.smss.chassis.dataprotection.PersonalDataModule :: public com.smss.chassis.dataprotection.PersonalDataModule(com.smss.chassis.dataprotection.Masker,com.smss.chassis.dataprotection.PortfolioMembership)
+com.smss.chassis.dataprotection.PersonalDataModule :: public com.smss.chassis.dataprotection.PersonalDataModule(com.smss.chassis.dataprotection.Masker,com.smss.chassis.dataprotection.PortfolioMembership,java.util.function.Supplier<java.util.Optional<com.smss.chassis.auth.CallerIdentity>>)
+com.smss.chassis.dataprotection.PersonalDataModule :: public static com.smss.chassis.dataprotection.PersonalDataModule com.smss.chassis.dataprotection.PersonalDataModule.forRecords(com.smss.chassis.dataprotection.Masker)
+com.smss.chassis.dataprotection.PersonalDataModule :: type class
+com.smss.chassis.dataprotection.PortfolioMembership :: public abstract boolean com.smss.chassis.dataprotection.PortfolioMembership.isOwnPortfolio(com.smss.chassis.auth.CallerIdentity,java.lang.Object)
+com.smss.chassis.dataprotection.PortfolioMembership :: public static com.smss.chassis.dataprotection.PortfolioMembership com.smss.chassis.dataprotection.PortfolioMembership.byOfficer()
+com.smss.chassis.dataprotection.PortfolioMembership :: public static com.smss.chassis.dataprotection.PortfolioMembership com.smss.chassis.dataprotection.PortfolioMembership.none()
+com.smss.chassis.dataprotection.PortfolioMembership :: type interface
+com.smss.chassis.dataprotection.PortfolioScoped :: public abstract java.util.UUID com.smss.chassis.dataprotection.PortfolioScoped.portfolioOfficerId()
+com.smss.chassis.dataprotection.PortfolioScoped :: type interface
 com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.ciphertextColumn(java.lang.String)
 com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.hashColumn(java.lang.String)
 com.smss.chassis.dataprotection.ProtectedColumns :: public static java.lang.String com.smss.chassis.dataprotection.ProtectedColumns.keyVersionColumn(java.lang.String)
@@ -191,6 +229,9 @@ com.smss.chassis.dataprotection.Viewer :: public final int com.smss.chassis.data
 com.smss.chassis.dataprotection.Viewer :: public final java.lang.String com.smss.chassis.dataprotection.Viewer.toString()
 com.smss.chassis.dataprotection.Viewer :: public java.util.Set<java.lang.String> com.smss.chassis.dataprotection.Viewer.roles()
 com.smss.chassis.dataprotection.Viewer :: public java.util.UUID com.smss.chassis.dataprotection.Viewer.userId()
+com.smss.chassis.dataprotection.Viewer :: public static com.smss.chassis.dataprotection.Viewer com.smss.chassis.dataprotection.Viewer.of(com.smss.chassis.auth.CallerIdentity,boolean)
+com.smss.chassis.dataprotection.Viewer :: public static final com.smss.chassis.dataprotection.Viewer com.smss.chassis.dataprotection.Viewer.NOBODY
+com.smss.chassis.dataprotection.Viewer :: public static final java.util.UUID com.smss.chassis.dataprotection.Viewer.NO_USER
 com.smss.chassis.dataprotection.Viewer :: type record
 com.smss.chassis.event.EventEnvelope :: public com.smss.chassis.event.EventEnvelope(java.util.UUID,java.lang.String,int,java.util.UUID,java.lang.String,java.lang.String,long,java.time.Instant,java.time.LocalDate,java.lang.String,java.lang.Object)
 com.smss.chassis.event.EventEnvelope :: public final boolean com.smss.chassis.event.EventEnvelope.equals(java.lang.Object)
