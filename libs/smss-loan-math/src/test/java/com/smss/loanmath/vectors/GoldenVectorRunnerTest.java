@@ -88,6 +88,7 @@ class GoldenVectorRunnerTest {
         if (in.has("dueDates")) {
             in.get("dueDates").forEach(d -> dueDates.add(LocalDate.parse(d.asString())));
         }
+        RuleValue<Amount> roundingUnit = RuleValue.of("golden-vector.rounding_unit", id, money(in, "roundingUnit"));
         Schedule s = ScheduleGenerator.generate(new ScheduleRequest(
                 money(in, "principal"),
                 AnnualRate.of(in.get("annualRate").asString()),
@@ -98,8 +99,9 @@ class GoldenVectorRunnerTest {
                 in.has("disbursementDate") ? LocalDate.parse(in.get("disbursementDate").asString()) : null,
                 dueDates,
                 in.has("financedFeePerInstalment") ? money(in, "financedFeePerInstalment") : Amount.zero(),
-                RuleValue.of("golden-vector.rounding_unit", id, money(in, "roundingUnit"))));
+                roundingUnit));
 
+        assertEquals(List.of(roundingUnit), s.parametersUsed(), id + " parametersUsed echoes the rounding unit");
         JsonNode out = v.get("expected");
         expectMoney(id, out, "instalmentAmount", s.instalmentAmount());
         expectMoney(id, out, "totalInterest", s.totalInterest());

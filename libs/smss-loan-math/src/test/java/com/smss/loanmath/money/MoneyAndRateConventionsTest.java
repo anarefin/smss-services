@@ -36,6 +36,43 @@ class MoneyAndRateConventionsTest {
     }
 
     @Test
+    void LM02_oversizedAmountsAndRatesAreRejectedBeforeAnyRescaling() {
+        // Security review: 1E999999999 or 1E-999999999 must fail on precision/scale alone, never be expanded.
+        for (String bad : new String[] {"1E999999999", "1E-999999999", "1E+17", "1E-37"}) {
+            LoanMathInputException e = assertThrows(LoanMathInputException.class, () -> Amount.of(bad), bad);
+            assertEquals(LoanMathInputException.INVALID_AMOUNT, e.code(), bad);
+            assertTrue(e.getMessage().length() < 120, e.getMessage());
+        }
+        for (String bad : new String[] {"1E999999999", "1E-999999999", "1E+3", "1E-19"}) {
+            LoanMathInputException e = assertThrows(LoanMathInputException.class, () -> AnnualRate.of(bad), bad);
+            assertEquals(LoanMathInputException.INVALID_RATE, e.code(), bad);
+            assertTrue(e.getMessage().length() < 120, e.getMessage());
+        }
+        assertEquals(new BigDecimal("1.00"), Amount.of("1.000000000000000000000000000000000000").value(), "scale 36 is still accepted");
+    }
+
+    @Test
+    void LM02_rejectedInputIsShownInScientificFormAndTruncatedNeverExpanded() {
+        LoanMathInputException e = assertThrows(LoanMathInputException.class, () -> Amount.of("1E+20"));
+        assertTrue(e.getMessage().contains("1E+20"), e.getMessage());
+        String fiftyDigits = "12345678901234567890123456789012345678901234567890";
+        e = assertThrows(LoanMathInputException.class, () -> Amount.of(fiftyDigits));
+        assertTrue(e.getMessage().contains("...(50 chars)"), e.getMessage());
+        assertTrue(!e.getMessage().contains(fiftyDigits), e.getMessage());
+        e = assertThrows(LoanMathInputException.class, () -> AnnualRate.of("-0.01"));
+        assertTrue(e.getMessage().contains("-0.01"), e.getMessage());
+    }
+
+    @Test
+    void LM02_postingToAUnitRoundsTheExactValueOnceWithoutRoundingToShillingsFirst() {
+        // 184,549.996 → shillings would give 184,550 → 184,600; one rounding gives 184,500.
+        assertEquals(Amount.of(184500), Amount.postedFrom(new BigDecimal("184549.996"), Amount.of(100)));
+        LoanMathInputException e = assertThrows(LoanMathInputException.class,
+                () -> Amount.postedFrom(BigDecimal.ONE, Amount.of(-100)));
+        assertEquals(LoanMathInputException.INVALID_PARAMETER, e.code());
+    }
+
+    @Test
     void LM01_postedAmountsRoundHalfUpToWholeShillings() {
         assertEquals(Amount.of("25362.00"), Amount.postedFrom(new BigDecimal("25361.500000")));
         assertEquals(Amount.of("25361.00"), Amount.postedFrom(new BigDecimal("25361.499999")));

@@ -22,15 +22,16 @@ public record Amount(BigDecimal value) implements Comparable<Amount> {
     public static final int PRECISION = 18;
 
     public Amount {
+        // Size first, before any rescaling: an input such as 1E999999999 is never materialised.
+        if (value.precision() - value.scale() > PRECISION - SCALE || value.scale() > 2 * PRECISION) {
+            throw new LoanMathInputException(LoanMathInputException.INVALID_AMOUNT,
+                    "amount " + DecimalInput.describe(value) + " exceeds NUMERIC(" + PRECISION + "," + SCALE + ")");
+        }
         if (value.stripTrailingZeros().scale() > SCALE) {
             throw new LoanMathInputException(LoanMathInputException.INVALID_AMOUNT,
-                    "amount " + value.toPlainString() + " has more than " + SCALE + " decimals; round it explicitly");
+                    "amount " + DecimalInput.describe(value) + " has more than " + SCALE + " decimals; round it explicitly");
         }
         value = value.setScale(SCALE, RoundingMode.UNNECESSARY);
-        if (value.precision() > PRECISION) {
-            throw new LoanMathInputException(LoanMathInputException.INVALID_AMOUNT,
-                    "amount " + value.toPlainString() + " exceeds NUMERIC(" + PRECISION + "," + SCALE + ")");
-        }
     }
 
     public static Amount of(BigDecimal value) {
@@ -64,11 +65,21 @@ public record Amount(BigDecimal value) implements Comparable<Amount> {
      * (TZS 100 [Default]) that the caller takes from the rule engine.
      */
     public Amount roundedHalfUpTo(Amount unit) {
+        return postedFrom(value, unit);
+    }
+
+    /**
+     * The posted amount for an exact intermediate result (any scale), rounded half-up once, directly
+     * to a multiple of {@code unit} (never first to shillings, so the value is rounded exactly once).
+     *
+     * @throws LoanMathInputException {@link LoanMathInputException#INVALID_PARAMETER} if the unit is not positive
+     */
+    public static Amount postedFrom(BigDecimal exact, Amount unit) {
         if (unit.value.signum() <= 0) {
             throw new LoanMathInputException(LoanMathInputException.INVALID_PARAMETER,
                     "rounding unit must be positive, was " + unit);
         }
-        return new Amount(value.divide(unit.value, 0, RoundingMode.HALF_UP).multiply(unit.value));
+        return new Amount(exact.divide(unit.value, 0, RoundingMode.HALF_UP).multiply(unit.value));
     }
 
     public Amount plus(Amount other) {

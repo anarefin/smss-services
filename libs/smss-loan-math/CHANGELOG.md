@@ -18,6 +18,37 @@ The library jar and the golden-vector bundle (`com.smss:smss-loan-math:<version>
 always carry the same version. Each service pins its own version in `services/<name>/gradle/smss.versions.toml`
 and upgrades on its own schedule; read the upgrade notes of every version between yours and the target.
 
+## [0.2.0] - 2026-12-05
+
+### Added (smss-loan-math#02, §15.1, TV-SCH-01)
+- `ScheduleGenerator.generate` is implemented: reducing-balance schedules, annuity
+  (A = P·r ÷ (1 − (1 + r)^−n), rounded once to the caller's rounding unit) and equal principal
+  (P ÷ n rounded to the rounding unit), periodic rate R ÷ 12 (MONTHLY) or R × d ÷ 365
+  (FIXED_DAYS, and the ACTUAL_365 annuity amount), actual/365 interest from the due dates, financed
+  fee per instalment as a separate component, last instalment closes the balance at exactly zero.
+  No flat-rate method (BR-MEM-002). `parametersUsed()` echoes the rounding-unit `RuleValue`.
+- The schedule types (`ScheduleGenerator`, `ScheduleRequest`, `Schedule`, `ScheduleLine`,
+  `ScheduleMethod`, `PeriodBasis`) are now STABLE; their shapes did not change.
+- Golden vectors TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and
+  TV-SCH-05 (fixed 14-day periods, rounding unit TZS 1,000), computed outside the library.
+- `LoanMathInputException.INVALID_TERMS` for unusable loan terms (non-positive principal, n < 1,
+  negative fee, missing period length, missing/out-of-order/wrong number of due dates).
+- `Amount.postedFrom(BigDecimal, Amount)`: half-up once, straight to a rounding unit.
+
+### Fixed
+- `Amount` and `AnnualRate` reject oversized input (more integer digits than NUMERIC allows, or
+  scale above 2 × precision) before any rescaling, so input such as `1E999999999` is never
+  expanded; error messages show rejected input in scientific form, truncated to 40 characters.
+
+### Upgrade notes
+- Pin `smss-loan-math = "0.2.0"` to generate schedules. Pass the rounding unit from the rule
+  engine (`POST /evaluate`) as a `RuleValue` and store `parametersUsed()` and
+  `LoanMathInfo.version()` with the schedule.
+- `Schedule.instalmentAmount()` excludes the financed fee; each line's `instalment()` includes it.
+- For ACTUAL_365 pass `disbursementDate`, one due date per instalment and, for an annuity, the
+  product period length in `periodDays`. FIXED_DAYS needs `periodDays` ≥ 1.
+- Map `LOAN_MATH_INVALID_TERMS` to your own problem+json code.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added (smss-loan-math#01, §15 preamble, D-17)

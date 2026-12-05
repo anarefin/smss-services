@@ -1,4 +1,4 @@
-# smss-loan-math public API (0.1.0)
+# smss-loan-math public API (0.2.0)
 
 smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
 the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
@@ -46,7 +46,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
 
 | § | Capability | Entry point | Stability | Delivering ticket | Consumers |
 |---|---|---|---|---|---|
-| 15.1 | Schedule generation (reducing balance) | `ScheduleGenerator.generate(ScheduleRequest) -> Schedule` | UNIMPLEMENTED | smss-loan-math#02 | customer-origination, loan-servicing, migration-service, DFA |
+| 15.1 | Schedule generation (reducing balance) | `ScheduleGenerator.generate(ScheduleRequest) -> Schedule` | STABLE (0.2.0) | smss-loan-math#02 | customer-origination, loan-servicing, migration-service, DFA |
 | 15.2 | Daily accrual with due-date true-up | `DailyAccrual.accrue(AccrualRequest) -> AccrualResult` | UNIMPLEMENTED | smss-loan-math#03 | loan-servicing |
 | 15.3 | Back-dated payment recalculation | `BackDatedRecalculation.recalculate(RecalculationRequest) -> RecalculationResult` | UNIMPLEMENTED | smss-loan-math#09 | loan-servicing |
 | 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | UNIMPLEMENTED | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
@@ -63,16 +63,16 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.Stability` | enum | STABLE | smss-loan-math#01 | STABLE, UNIMPLEMENTED. |
 | `com.smss.loanmath.LoanMathInfo` | class | STABLE | smss-loan-math#01 | `version()`; classpath paths of the bundle and its schema. |
 | `com.smss.loanmath.NotYetImplementedException` | exception | STABLE | smss-loan-math#01 | `capability()`, `ticket()`. |
-| `com.smss.loanmath.LoanMathInputException` | exception | STABLE | smss-loan-math#01 | Stable `code()`: `LOAN_MATH_INVALID_AMOUNT`, `LOAN_MATH_INVALID_RATE`, `LOAN_MATH_INVALID_PARAMETER` (more added additively). |
-| `com.smss.loanmath.money.Amount` | record | STABLE | smss-loan-math#01 | Money, NUMERIC(18,2); posting and unit rounding half-up. |
+| `com.smss.loanmath.LoanMathInputException` | exception | STABLE | smss-loan-math#01 | Stable `code()`: `LOAN_MATH_INVALID_AMOUNT`, `LOAN_MATH_INVALID_RATE`, `LOAN_MATH_INVALID_PARAMETER`, `LOAN_MATH_INVALID_TERMS` (0.2.0) (more added additively). |
+| `com.smss.loanmath.money.Amount` | record | STABLE | smss-loan-math#01 | Money, NUMERIC(18,2); posting and unit rounding half-up (`postedFrom(BigDecimal, Amount)` rounds once to a unit, 0.2.0); oversized input rejected before rescaling. |
 | `com.smss.loanmath.money.AnnualRate` | record | STABLE | smss-loan-math#01 | Annual rate, NUMERIC(9,6). |
 | `com.smss.loanmath.param.RuleValue` | record | STABLE | smss-loan-math#01 | Rule-engine value with `ruleKey`, `ruleVersion`, `value`. |
-| `com.smss.loanmath.schedule.ScheduleGenerator` | entry point | UNIMPLEMENTED | smss-loan-math#02 | 15.1. |
-| `com.smss.loanmath.schedule.ScheduleRequest` | record | UNIMPLEMENTED | smss-loan-math#02 | Principal, rate, method, period basis, n, dates, financed fee, rounding unit (RuleValue). |
-| `com.smss.loanmath.schedule.ScheduleMethod` | enum | UNIMPLEMENTED | smss-loan-math#02 | ANNUITY, EQUAL_PRINCIPAL (no flat rate, BR-MEM-002). |
-| `com.smss.loanmath.schedule.PeriodBasis` | enum | UNIMPLEMENTED | smss-loan-math#02 | MONTHLY (r = R/12), FIXED_DAYS (r = R·d/365), ACTUAL_365. |
-| `com.smss.loanmath.schedule.Schedule` | record | UNIMPLEMENTED | smss-loan-math#02 | Instalment amount, lines, totals, parametersUsed. |
-| `com.smss.loanmath.schedule.ScheduleLine` | record | UNIMPLEMENTED | smss-loan-math#02 | Interest, principal, fee, instalment, balance after. |
+| `com.smss.loanmath.schedule.ScheduleGenerator` | entry point | STABLE | smss-loan-math#02 | 15.1. |
+| `com.smss.loanmath.schedule.ScheduleRequest` | record | STABLE | smss-loan-math#02 | Principal, rate, method, period basis, n, dates, financed fee, rounding unit (RuleValue). |
+| `com.smss.loanmath.schedule.ScheduleMethod` | enum | STABLE | smss-loan-math#02 | ANNUITY, EQUAL_PRINCIPAL (no flat rate, BR-MEM-002). |
+| `com.smss.loanmath.schedule.PeriodBasis` | enum | STABLE | smss-loan-math#02 | MONTHLY (r = R/12), FIXED_DAYS (r = R·d/365), ACTUAL_365. |
+| `com.smss.loanmath.schedule.Schedule` | record | STABLE | smss-loan-math#02 | Instalment amount, lines, totals, parametersUsed. |
+| `com.smss.loanmath.schedule.ScheduleLine` | record | STABLE | smss-loan-math#02 | Interest, principal, fee, instalment, balance after. |
 | `com.smss.loanmath.accrual.DailyAccrual` | entry point | UNIMPLEMENTED | smss-loan-math#03 | 15.2. |
 | `com.smss.loanmath.accrual.AccrualRequest` | record | UNIMPLEMENTED | smss-loan-math#03 | One loan-day; accrued-so-far at 6 decimals; scheduled interest on the due date. |
 | `com.smss.loanmath.accrual.AccrualResult` | record | UNIMPLEMENTED | smss-loan-math#03 | Daily accrual, posted amount, true-up. |
@@ -123,7 +123,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
   never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
   SCHEDULE and EAR vectors have typed input/expected shapes; other capabilities get theirs
   additively with the tickets that add vectors. Readers ignore unknown properties.
-- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS.
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library.
 - `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
   `NotYetImplementedException`; an implemented one must match every stated output to the shilling
   (percent values after half-up rounding to the stated decimals). A vector without an adapter

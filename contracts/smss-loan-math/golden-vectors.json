@@ -2,7 +2,7 @@
   "bundleSchema": "golden-vectors.schema.json",
   "library": {
     "artifact": "com.smss:smss-loan-math",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "conventions": {
     "money": "TZS as a decimal string with exactly 2 decimals (NUMERIC(18,2)); no binary floating point",
@@ -38,6 +38,127 @@
         ],
         "totalInterest": "107583.00",
         "totalRepayable": "1107583.00"
+      }
+    },
+    {
+      "id": "TV-SCH-02",
+      "capability": "SCHEDULE",
+      "source": "Independent calculation outside the library (Python decimal, 50 significant digits, half-up), hand-checked against §15.1",
+      "description": "Equal-principal reducing-balance schedule, monthly, 6 instalments: P ÷ n = 166,666.67 rounded to the rounding unit TZS 100 (166,700); interest on the reducing balance; the last instalment takes the remaining principal.",
+      "sinceVersion": "0.2.0",
+      "inputs": {
+        "principal": "1000000.00",
+        "annualRate": "0.360000",
+        "method": "EQUAL_PRINCIPAL",
+        "periodBasis": "MONTHLY",
+        "instalments": 6,
+        "roundingUnit": "100.00"
+      },
+      "expected": {
+        "instalmentAmount": "196700.00",
+        "lines": [
+          { "number": 1, "interest": "30000.00", "principal": "166700.00", "fee": "0.00", "instalment": "196700.00", "balanceAfter": "833300.00" },
+          { "number": 2, "interest": "24999.00", "principal": "166700.00", "fee": "0.00", "instalment": "191699.00", "balanceAfter": "666600.00" },
+          { "number": 3, "interest": "19998.00", "principal": "166700.00", "fee": "0.00", "instalment": "186698.00", "balanceAfter": "499900.00" },
+          { "number": 4, "interest": "14997.00", "principal": "166700.00", "fee": "0.00", "instalment": "181697.00", "balanceAfter": "333200.00" },
+          { "number": 5, "interest": "9996.00", "principal": "166700.00", "fee": "0.00", "instalment": "176696.00", "balanceAfter": "166500.00" },
+          { "number": 6, "interest": "4995.00", "principal": "166500.00", "fee": "0.00", "instalment": "171495.00", "balanceAfter": "0.00" }
+        ],
+        "totalInterest": "104985.00",
+        "totalFees": "0.00",
+        "totalRepayable": "1104985.00"
+      }
+    },
+    {
+      "id": "TV-SCH-03",
+      "capability": "SCHEDULE",
+      "source": "Independent calculation outside the library (Python decimal, 50 significant digits, half-up), hand-checked against §15.1",
+      "description": "Annuity with actual/365 interest: A from r = R × 30 ÷ 365, interest per instalment = outstanding × R × actual days since the previous due date (disbursement for the first) ÷ 365.",
+      "sinceVersion": "0.2.0",
+      "inputs": {
+        "principal": "500000.00",
+        "annualRate": "0.240000",
+        "method": "ANNUITY",
+        "periodBasis": "ACTUAL_365",
+        "periodDays": 30,
+        "instalments": 4,
+        "roundingUnit": "100.00",
+        "disbursementDate": "2026-01-15",
+        "dueDates": ["2026-02-15", "2026-03-15", "2026-04-15", "2026-05-15"]
+      },
+      "expected": {
+        "instalmentAmount": "131200.00",
+        "lines": [
+          { "number": 1, "dueDate": "2026-02-15", "interest": "10192.00", "principal": "121008.00", "fee": "0.00", "instalment": "131200.00", "balanceAfter": "378992.00" },
+          { "number": 2, "dueDate": "2026-03-15", "interest": "6978.00", "principal": "124222.00", "fee": "0.00", "instalment": "131200.00", "balanceAfter": "254770.00" },
+          { "number": 3, "dueDate": "2026-04-15", "interest": "5193.00", "principal": "126007.00", "fee": "0.00", "instalment": "131200.00", "balanceAfter": "128763.00" },
+          { "number": 4, "dueDate": "2026-05-15", "interest": "2540.00", "principal": "128763.00", "fee": "0.00", "instalment": "131303.00", "balanceAfter": "0.00" }
+        ],
+        "totalInterest": "24903.00",
+        "totalFees": "0.00",
+        "totalRepayable": "524903.00"
+      }
+    },
+    {
+      "id": "TV-SCH-04",
+      "capability": "SCHEDULE",
+      "source": "Independent calculation outside the library (Python decimal, 50 significant digits, half-up), hand-checked against §15.1",
+      "description": "TV-SCH-01 with a financed fee of TZS 2,500 per instalment: the fee is a separate component; interest, principal and balances are unchanged.",
+      "sinceVersion": "0.2.0",
+      "inputs": {
+        "principal": "1000000.00",
+        "annualRate": "0.360000",
+        "method": "ANNUITY",
+        "periodBasis": "MONTHLY",
+        "instalments": 6,
+        "roundingUnit": "100.00",
+        "financedFeePerInstalment": "2500.00"
+      },
+      "expected": {
+        "instalmentAmount": "184600.00",
+        "lines": [
+          { "number": 1, "interest": "30000.00", "principal": "154600.00", "fee": "2500.00", "instalment": "187100.00", "balanceAfter": "845400.00" },
+          { "number": 2, "interest": "25362.00", "principal": "159238.00", "fee": "2500.00", "instalment": "187100.00", "balanceAfter": "686162.00" },
+          { "number": 3, "interest": "20585.00", "principal": "164015.00", "fee": "2500.00", "instalment": "187100.00", "balanceAfter": "522147.00" },
+          { "number": 4, "interest": "15664.00", "principal": "168936.00", "fee": "2500.00", "instalment": "187100.00", "balanceAfter": "353211.00" },
+          { "number": 5, "interest": "10596.00", "principal": "174004.00", "fee": "2500.00", "instalment": "187100.00", "balanceAfter": "179207.00" },
+          { "number": 6, "interest": "5376.00", "principal": "179207.00", "fee": "2500.00", "instalment": "187083.00", "balanceAfter": "0.00" }
+        ],
+        "totalInterest": "107583.00",
+        "totalFees": "15000.00",
+        "totalRepayable": "1122583.00"
+      }
+    },
+    {
+      "id": "TV-SCH-05",
+      "capability": "SCHEDULE",
+      "source": "Independent calculation outside the library (Python decimal, 50 significant digits, half-up), hand-checked against §15.1",
+      "description": "Annuity with fixed 14-day periods (r = R × 14 ÷ 365) and a non-default rounding unit of TZS 1,000.",
+      "sinceVersion": "0.2.0",
+      "inputs": {
+        "principal": "300000.00",
+        "annualRate": "0.420000",
+        "method": "ANNUITY",
+        "periodBasis": "FIXED_DAYS",
+        "periodDays": 14,
+        "instalments": 8,
+        "roundingUnit": "1000.00"
+      },
+      "expected": {
+        "instalmentAmount": "40000.00",
+        "lines": [
+          { "number": 1, "interest": "4833.00", "principal": "35167.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "264833.00" },
+          { "number": 2, "interest": "4266.00", "principal": "35734.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "229099.00" },
+          { "number": 3, "interest": "3691.00", "principal": "36309.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "192790.00" },
+          { "number": 4, "interest": "3106.00", "principal": "36894.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "155896.00" },
+          { "number": 5, "interest": "2511.00", "principal": "37489.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "118407.00" },
+          { "number": 6, "interest": "1907.00", "principal": "38093.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "80314.00" },
+          { "number": 7, "interest": "1294.00", "principal": "38706.00", "fee": "0.00", "instalment": "40000.00", "balanceAfter": "41608.00" },
+          { "number": 8, "interest": "670.00", "principal": "41608.00", "fee": "0.00", "instalment": "42278.00", "balanceAfter": "0.00" }
+        ],
+        "totalInterest": "22278.00",
+        "totalFees": "0.00",
+        "totalRepayable": "322278.00"
       }
     },
     {

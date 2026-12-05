@@ -4,7 +4,7 @@ import com.smss.loanmath.Api;
 import com.smss.loanmath.Stability;
 
 /** How the periodic rate r is derived from the annual rate R. */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#02")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#02")
 public enum PeriodBasis {
 
     /** Monthly products: r = R ÷ 12. */
