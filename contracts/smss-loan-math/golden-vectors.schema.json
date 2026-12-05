@@ -92,6 +92,10 @@
           "then": { "properties": { "inputs": { "$ref": "#/$defs/accrualInputs" }, "expected": { "$ref": "#/$defs/accrualExpected" } } }
         },
         {
+          "if": { "properties": { "capability": { "const": "DPD" } } },
+          "then": { "properties": { "inputs": { "$ref": "#/$defs/dpdInputs" }, "expected": { "$ref": "#/$defs/dpdExpected" } } }
+        },
+        {
           "if": { "properties": { "capability": { "const": "EAR" } } },
           "then": { "properties": { "inputs": { "$ref": "#/$defs/earInputs" }, "expected": { "$ref": "#/$defs/earExpected" } } }
         }
@@ -172,6 +176,36 @@
         "trueUp": { "$ref": "#/$defs/money" },
         "postedAtDueDate": { "$ref": "#/$defs/money", "description": "postedAfter on the due date; equals scheduledInterestDue unless accrual is stopped." },
         "stoppedBecause": { "enum": ["NONE", "LOSS", "WRITTEN_OFF"] }
+      }
+    },
+    "dpdInputs": {
+      "description": "§15.4. Mirrors com.smss.loanmath.dpd.DpdRequest. End-of-day semantics: each instalment's unpaid amount already reflects every receipt of the as-of day. BR-LSV-004 (group loans) is not part of this calculation.",
+      "type": "object",
+      "required": ["asOf", "unpaidTolerance", "instalments"],
+      "properties": {
+        "basedOn": { "type": "string", "pattern": "^TV-[A-Z]+-[0-9]{2,}$" },
+        "asOf": { "type": "string", "format": "date" },
+        "unpaidTolerance": { "$ref": "#/$defs/money", "description": "τ, [Default] TZS 0, at most TZS 1,000; a rule-engine value." },
+        "instalments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["number", "dueDate", "unpaid"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1 },
+              "dueDate": { "type": "string", "format": "date" },
+              "unpaid": { "$ref": "#/$defs/money", "description": "Unpaid at end of the as-of day." }
+            }
+          }
+        }
+      }
+    },
+    "dpdExpected": {
+      "type": "object",
+      "required": ["daysPastDue", "oldestUnpaidInstalment"],
+      "properties": {
+        "daysPastDue": { "type": "integer", "minimum": 0 },
+        "oldestUnpaidInstalment": { "type": ["integer", "null"], "minimum": 1, "description": "Instalment that drives DPD; null when DPD is 0." }
       }
     },
     "earInputs": {

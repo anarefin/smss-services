@@ -27,7 +27,7 @@ import tools.jackson.databind.JsonNode;
  * }
  * }</pre>
  *
- * <p>Answers: 204 when the event was processed now or before (redelivery); 401 {@code UNAUTHENTICATED}
+ * <p>Answers: 204 when the event was processed now or before (redelivery), or held ahead of a gap; 401 {@code UNAUTHENTICATED}
  * without a caller; 403 {@code FORBIDDEN} for any caller but the relay's service account; 400
  * {@code VALIDATION_FAILED} for a malformed envelope; whatever the handler throws otherwise (rendered by
  * {@link com.smss.chassis.problem.ProblemAdvice}, 500 for an unexpected exception), after the inbox row
@@ -40,9 +40,15 @@ public final class EventsEndpoint {
     /** Keycloak client id of cdc-relay, the only caller of {@code POST /events} (D-14, D-30). */
     public static final String RELAY_CLIENT_ID = "cdc-relay";
 
-    private final InboxGuard guard;
+    private final Dispatch dispatch;
     private final String consumer;
     private final String relayClientId;
+
+    /** How an event reaches the handler: {@link InboxGuard} or {@link OrderedInbox}. */
+    @FunctionalInterface
+    private interface Dispatch {
+        void deliver(String consumer, EventEnvelope envelope, Consumer<EventEnvelope> handler);
+    }
 
     /** The endpoint of {@code consumer} (the service's package name) accepting {@value #RELAY_CLIENT_ID}. */
     public EventsEndpoint(InboxGuard guard, String consumer) {
@@ -50,13 +56,31 @@ public final class EventsEndpoint {
     }
 
     public EventsEndpoint(InboxGuard guard, String consumer, String relayClientId) {
-        this.guard = Objects.requireNonNull(guard, "guard");
+        this((Dispatch) Objects.requireNonNull(guard, "guard")::handleOnce, consumer, relayClientId);
+    }
+
+    /**
+     * The endpoint of {@code consumer} that processes each aggregate's events in aggregate_seq order
+     * through {@code inbox} (§18.3, OI-17): an event ahead of a gap is held and still answered 204. Since 0.3.0.
+     */
+    public EventsEndpoint(OrderedInbox inbox, String consumer) {
+        this(inbox, consumer, RELAY_CLIENT_ID);
+    }
+
+    /** As {@link #EventsEndpoint(OrderedInbox, String)} for another relay client id. Since 0.3.0. */
+    public EventsEndpoint(OrderedInbox inbox, String consumer, String relayClientId) {
+        this((Dispatch) Objects.requireNonNull(inbox, "inbox")::handleInOrder, consumer, relayClientId);
+    }
+
+    private EventsEndpoint(Dispatch dispatch, String consumer, String relayClientId) {
+        this.dispatch = dispatch;
         this.consumer = Objects.requireNonNull(consumer, "consumer");
         this.relayClientId = Objects.requireNonNull(relayClientId, "relayClientId");
     }
 
     /**
-     * Handles one delivery: relay check, envelope validation, then {@link InboxGuard#handleOnce}. The
+     * Handles one delivery: relay check, envelope validation, then {@link InboxGuard#handleOnce} (or
+     * {@link OrderedInbox#handleInOrder}). The
      * 204 is returned only after the inbox row (and the handler's work) committed.
      *
      * @param caller the verified caller from the service's JWT (smss-chassis#08), or {@code null}
@@ -64,7 +88,7 @@ public final class EventsEndpoint {
     public ResponseEntity<Void> receive(CallerIdentity caller, JsonNode body, Consumer<EventEnvelope> handler) {
         Objects.requireNonNull(handler, "handler");
         requireRelay(caller);
-        guard.handleOnce(consumer, readEnvelope(body), handler);
+        dispatch.deliver(consumer, readEnvelope(body), handler);
         return ResponseEntity.noContent().build();
     }
 

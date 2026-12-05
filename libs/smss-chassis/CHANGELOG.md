@@ -146,6 +146,34 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   `CorrelationIdFilter` (takes or creates the ID, replaces unsafe values, echoes it; uses the
   `traceparent` trace ID for log lines when no tracer set `traceId`).
 
+### Added (smss-chassis#10, D-04 exception events, §18.3 out-of-order rule, OI-17)
+- `ExceptionPublisher` is implemented (was UNIMPLEMENTED, now STABLE): `ExceptionPublisher.outbox(dataSource,
+  outboxPublisher, sourceService, clock)`. `raise(RaisedException)` writes exception.Raised to the outbox in
+  the caller's transaction and returns a UUID v7 exception_id; `resolve(exceptionId, resolution, resolvedBy)`
+  writes exception.Resolved (type, source service and record repeated from the raise). Aggregate type
+  `exception`, aggregate_id = exception_id. Resolving an exception the service did not raise for the
+  current MFI: `IllegalArgumentException`; resolving twice: `IllegalStateException`; an SLA with a
+  fraction of a second: `IllegalArgumentException` (the schema's ISO-8601 duration has whole seconds).
+- `ExceptionTables.migrationSql(schema)`: Flyway SQL for `raised_exception` (exceptions the service
+  raised, resolution time, last exceptions-recon status), tenant-scoped with forced RLS.
+- `ExceptionStatusHandler` + `ExceptionStatusChange`: `handle(envelope, onChange)` inside the inbox
+  handler consumes exceptions.StatusChanged for the service's own exceptions (others return `false`),
+  keeps the newest status and calls back. Reads only `exception_id` and `status` until exceptions-recon
+  publishes the event schema (contracts/CHANGE-REQUESTS.md #4).
+- `OrderedInbox` (§18.3 ordering, OI-17): `OrderedInbox.jdbc(dataSource, transactionManager, clock,
+  exceptions, policy)`. `handleInOrder(consumer, envelope, handler)` processes each aggregate's events in
+  aggregate_seq order: an event ahead of a gap is recorded in the inbox and held (`PARKED`, the caller
+  still answers 2xx, other aggregates go on); the event that fills the gap processes the held ones in
+  order in its transaction. `escalateExpiredGaps()` raises exception.Raised `EVENT_SEQUENCE_GAP` once per
+  held event older than the gap timeout; a later fill processes it and resolves that exception. A new
+  event with an already processed aggregate_seq is `STALE` (exception `EVENT_SEQUENCE_STALE`).
+- `GapPolicy`: gap timeout (`DEFAULT_GAP_TIMEOUT` 5 minutes [Default]) and the gap exceptions' severity,
+  owner role and SLA. `InboxGapEscalationJob`: `@Scheduled` on `smss.inbox.gap.cron` (default every
+  minute), runs without tenant.
+- `InboxTables.orderingMigrationSql(schema)`: `inbox_aggregate_seq` and `inbox_parked`, tenant-scoped,
+  plus the gap-sweep read policy (no tenant, `app.inbox_gap_before`, held rows before it only).
+- `EventsEndpoint(OrderedInbox, consumer[, relayClientId])`: `POST /events` with ordering.
+
 ### Changed
 - `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
   `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.

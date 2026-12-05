@@ -1,4 +1,4 @@
-# smss-loan-math public API (0.3.0)
+# smss-loan-math public API (0.4.0)
 
 smss-loan-math has no HTTP API and publishes no events. Its contract is (1) the public Java API of
 the artifact `com.smss:smss-loan-math` and (2) the golden-vector bundle `golden-vectors.json` with
@@ -49,7 +49,7 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | 15.1 | Schedule generation (reducing balance) | `ScheduleGenerator.generate(ScheduleRequest) -> Schedule` | STABLE (0.2.0) | smss-loan-math#02 | customer-origination, loan-servicing, migration-service, DFA |
 | 15.2 | Daily accrual with due-date true-up | `DailyAccrual.accrue(AccrualRequest) -> AccrualResult` | STABLE (0.3.0) | smss-loan-math#03 | loan-servicing |
 | 15.3 | Back-dated payment recalculation | `BackDatedRecalculation.recalculate(RecalculationRequest) -> RecalculationResult` | UNIMPLEMENTED | smss-loan-math#09 | loan-servicing |
-| 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | UNIMPLEMENTED | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
+| 15.4 | Days past due | `DaysPastDue.compute(DpdRequest) -> DpdResult` | STABLE (0.4.0) | smss-loan-math#04 | loan-servicing, collections, migration-service, DFA |
 | 15.5 | Classification, provisioning, portfolio ratios | `PortfolioQuality.classify / provision / portfolioAtRisk` | UNIMPLEMENTED | smss-loan-math#05 | loan-servicing, finance, compliance-reporting |
 | 15.6 | Effective annual rate | `EffectiveAnnualRate.compute(EarRequest) -> EarResult` | UNIMPLEMENTED | smss-loan-math#07 | customer-origination |
 | 15.7 | Payoff quote | `PayoffQuote.quote(PayoffRequest) -> Payoff` | UNIMPLEMENTED | smss-loan-math#06 | loan-servicing, DFA |
@@ -87,10 +87,10 @@ The bundle's `library.version` always equals the artifact version. Its source of
 | `com.smss.loanmath.recalculation.Adjustment` | record | UNIMPLEMENTED | smss-loan-math#09 | Value date, posting date and accounting period kept separate. |
 | `com.smss.loanmath.recalculation.AdjustmentComponent` | enum | UNIMPLEMENTED | smss-loan-math#09 | |
 | `com.smss.loanmath.recalculation.DayDpd` | record | UNIMPLEMENTED | smss-loan-math#09 | |
-| `com.smss.loanmath.dpd.DaysPastDue` | entry point | UNIMPLEMENTED | smss-loan-math#04 | 15.4. End-of-day semantics; BR-LSV-004 (group loans) applied by loan-servicing on top. |
-| `com.smss.loanmath.dpd.DpdRequest` | record | UNIMPLEMENTED | smss-loan-math#04 | As-of date, instalments, τ (RuleValue). |
-| `com.smss.loanmath.dpd.InstalmentDue` | record | UNIMPLEMENTED | smss-loan-math#04 | |
-| `com.smss.loanmath.dpd.DpdResult` | record | UNIMPLEMENTED | smss-loan-math#04 | |
+| `com.smss.loanmath.dpd.DaysPastDue` | entry point | STABLE | smss-loan-math#04 | 15.4. DPD = max(0, as-of − due date of the oldest instalment with unpaid > τ). End-of-day semantics: unpaid amounts already reflect all same-day receipts. BR-LSV-004 (group loans) is not applied here; loan-servicing applies it on top. |
+| `com.smss.loanmath.dpd.DpdRequest` | record | STABLE | smss-loan-math#04 | As-of date, instalments, τ (RuleValue, [Default] TZS 0, at most TZS 1,000, else `LOAN_MATH_INVALID_PARAMETER`). |
+| `com.smss.loanmath.dpd.InstalmentDue` | record | STABLE | smss-loan-math#04 | |
+| `com.smss.loanmath.dpd.DpdResult` | record | STABLE | smss-loan-math#04 | |
 | `com.smss.loanmath.portfolio.PortfolioQuality` | entry point | UNIMPLEMENTED | smss-loan-math#05 | 15.5. Month-end freeze is loan-servicing's. |
 | `com.smss.loanmath.portfolio.LoanClass` | enum | UNIMPLEMENTED | smss-loan-math#05 | |
 | `com.smss.loanmath.portfolio.ClassBand` | record | UNIMPLEMENTED | smss-loan-math#05 | Bands come from the rule engine. |
@@ -121,9 +121,9 @@ The bundle's `library.version` always equals the artifact version. Its source of
 
 - Format: `golden-vectors.schema.json` (JSON Schema 2020-12). Each vector has `id` (`TV-<AREA>-NN`,
   never reused), `capability`, `source`, `description`, `sinceVersion`, `inputs`, `expected`.
-  SCHEDULE, ACCRUAL (0.3.0) and EAR vectors have typed input/expected shapes; other capabilities get theirs
+  SCHEDULE, ACCRUAL (0.3.0), DPD (0.4.0) and EAR vectors have typed input/expected shapes; other capabilities get theirs
   additively with the tickets that add vectors. Readers ignore unknown properties.
-- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`.
+- 0.1.0 carries TV-SCH-01 (§15.1) and TV-EAR-01 (§15.6) exactly as stated in the SRS. 0.2.0 adds TV-SCH-02 (equal principal), TV-SCH-03 (actual/365), TV-SCH-04 (financed fee) and TV-SCH-05 (fixed days, rounding unit 1,000), computed outside the library. 0.3.0 adds TV-ACC-01 (30-day month), TV-ACC-02 (31-day month), TV-ACC-03 (February) and TV-ACC-04 (Loss stop), run day by day through `DailyAccrual`. 0.4.0 adds TV-DPD-01 (τ = 0, several instalments overdue), TV-DPD-02 / TV-DPD-03 (the same rounding residue with τ = 1,000 and τ = 0), TV-DPD-04 (as-of before the due date) and TV-DPD-05 (everything past due within τ).
 - `GoldenVectorRunnerTest` runs every vector on every build: an UNIMPLEMENTED capability must throw
   `NotYetImplementedException`; an implemented one must match every stated output to the shilling
   (percent values after half-up rounding to the stated decimals). A vector without an adapter

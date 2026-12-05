@@ -12,9 +12,10 @@ import java.util.List;
  *
  * @param asOf as-of date (end of day)
  * @param instalments the loan's instalments
- * @param unpaidTolerance τ ([Default] TZS 0, at most TZS 1,000) from the rule engine
+ * @param unpaidTolerance τ ([Default] TZS 0, at most TZS 1,000) from the rule engine; required, a value
+ *        outside 0..1,000 is rejected with {@code LOAN_MATH_INVALID_PARAMETER}
  */
-@Api(stability = Stability.UNIMPLEMENTED, since = "0.1.0", ticket = "smss-loan-math#04")
+@Api(stability = Stability.STABLE, since = "0.1.0", ticket = "smss-loan-math#04")
 public record DpdRequest(
         LocalDate asOf,
         List<InstalmentDue> instalments,
