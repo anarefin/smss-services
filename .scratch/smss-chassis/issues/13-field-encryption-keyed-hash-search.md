@@ -6,9 +6,9 @@
 
 **Blocked by:** #02 Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant); platform-compose#02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Protected fields are stored encrypted; a direct database read shows no plaintext.
-- [ ] Exact-match search on a protected field works through the keyed hash and returns only the caller's MFI rows.
-- [ ] Keys come from Vault, never from configuration files; key rotation re-encrypts without downtime.
-- [ ] Test FR-SHR-090: Given a member saved with a NIDA number, when searched by that number, then the member is found and the stored column is ciphertext.
+- [x] Protected fields are stored encrypted; a direct database read shows no plaintext.
+- [x] Exact-match search on a protected field works through the keyed hash and returns only the caller's MFI rows.
+- [x] Keys come from Vault, never from configuration files; key rotation re-encrypts without downtime.
+- [x] Test FR-SHR-090: Given a member saved with a NIDA number, when searched by that number, then the member is found and the stored column is ciphertext.

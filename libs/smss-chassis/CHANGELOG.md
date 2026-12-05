@@ -11,6 +11,30 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ## [Unreleased] (next MINOR, 0.3.0)
 
+### Added (smss-chassis#13, FR-SHR-090: field-level encryption with keyed-hash search)
+- `FieldProtector` is implemented (was UNIMPLEMENTED, now INCUBATING): `FieldProtector.vault(vaultAddress,
+  token)` (or a token `Supplier`). Keys come from Vault transit only (platform-compose#02): the key
+  names are read from the KV secret `secret/smss/shared/field-encryption` (`transit-mount`,
+  `encryption-key` = `smss-field-encryption` aes256-gcm96, `search-hash-key` = `smss-field-search`
+  HMAC-SHA-256); no key or key name is configured in the service. Fails fast (`IllegalStateException`
+  naming the HTTP status, never the token) when Vault refuses.
+- `protect` encrypts (randomised, `vault:vN:` ciphertext, `keyVersion` `vN`) and returns the keyed hash;
+  `searchHash` gives the same hash for exact-match search (domain-separated per field); `reveal`
+  decrypts any enabled key version. New members `rewrap(field, value)` (new key version, plaintext
+  never leaves Vault, hash unchanged), `currentKeyVersion()` and `MAX_INPUT_LENGTH` (64).
+- Input is checked for length before anything else and normalised so written variants match: NIDA
+  number without spaces/hyphens, upper case, `[0-9A-Z]{1,32}`; phone without spaces, hyphens, dots and
+  parentheses, `+?[0-9]{4,15}`; date of birth strict ISO `yyyy-MM-dd` and a real calendar date.
+  `reveal` returns the normalised form. Errors (`IllegalArgumentException`) never contain the value;
+  a stored value that is not Vault ciphertext is refused without echoing it.
+- `ProtectedColumns`: column convention `<c>_ciphertext`, `<c>_hash`, `<c>_key_version` and
+  `migrationSql(schema, table, column)` (repeatable Flyway SQL: the columns, a check that the
+  ciphertext column holds only Vault ciphertext, index on `(mfi_id, <c>_hash)`).
+- `ProtectedFieldRewrapper(dataSource, protector).rewrap(table, idColumn, column, field, batchSize)`:
+  after a key rotation re-encrypts the current MFI's rows still on an old key version, in keyset
+  batches (max `MAX_BATCH_SIZE` 10000), one short update per row guarded by the old ciphertext.
+  Reads and searches keep working throughout (no downtime). Needs `TenantContext`.
+
 ### Added (smss-chassis#07, §17.1, §21.4 as amended by D-28 / D-32)
 - `MoneyConverter`: auto-applied JPA `AttributeConverter`, Money <-> NUMERIC(18,2), exact on read
   (a stored value with more than two decimals or 16 integer digits is refused, never rounded).
@@ -94,6 +118,34 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   `CorrelationIdFilter` (takes or creates the ID, replaces unsafe values, echoes it; uses the
   `traceparent` trace ID for log lines when no tracer set `traceId`).
 
+### Added (smss-chassis#10, D-04 exception events, §18.3 out-of-order rule, OI-17)
+- `ExceptionPublisher` is implemented (was UNIMPLEMENTED, now STABLE): `ExceptionPublisher.outbox(dataSource,
+  outboxPublisher, sourceService, clock)`. `raise(RaisedException)` writes exception.Raised to the outbox in
+  the caller's transaction and returns a UUID v7 exception_id; `resolve(exceptionId, resolution, resolvedBy)`
+  writes exception.Resolved (type, source service and record repeated from the raise). Aggregate type
+  `exception`, aggregate_id = exception_id. Resolving an exception the service did not raise for the
+  current MFI: `IllegalArgumentException`; resolving twice: `IllegalStateException`; an SLA with a
+  fraction of a second: `IllegalArgumentException` (the schema's ISO-8601 duration has whole seconds).
+- `ExceptionTables.migrationSql(schema)`: Flyway SQL for `raised_exception` (exceptions the service
+  raised, resolution time, last exceptions-recon status), tenant-scoped with forced RLS.
+- `ExceptionStatusHandler` + `ExceptionStatusChange`: `handle(envelope, onChange)` inside the inbox
+  handler consumes exceptions.StatusChanged for the service's own exceptions (others return `false`),
+  keeps the newest status and calls back. Reads only `exception_id` and `status` until exceptions-recon
+  publishes the event schema (contracts/CHANGE-REQUESTS.md #4).
+- `OrderedInbox` (§18.3 ordering, OI-17): `OrderedInbox.jdbc(dataSource, transactionManager, clock,
+  exceptions, policy)`. `handleInOrder(consumer, envelope, handler)` processes each aggregate's events in
+  aggregate_seq order: an event ahead of a gap is recorded in the inbox and held (`PARKED`, the caller
+  still answers 2xx, other aggregates go on); the event that fills the gap processes the held ones in
+  order in its transaction. `escalateExpiredGaps()` raises exception.Raised `EVENT_SEQUENCE_GAP` once per
+  held event older than the gap timeout; a later fill processes it and resolves that exception. A new
+  event with an already processed aggregate_seq is `STALE` (exception `EVENT_SEQUENCE_STALE`).
+- `GapPolicy`: gap timeout (`DEFAULT_GAP_TIMEOUT` 5 minutes [Default]) and the gap exceptions' severity,
+  owner role and SLA. `InboxGapEscalationJob`: `@Scheduled` on `smss.inbox.gap.cron` (default every
+  minute), runs without tenant.
+- `InboxTables.orderingMigrationSql(schema)`: `inbox_aggregate_seq` and `inbox_parked`, tenant-scoped,
+  plus the gap-sweep read policy (no tenant, `app.inbox_gap_before`, held rows before it only).
+- `EventsEndpoint(OrderedInbox, consumer[, relayClientId])`: `POST /events` with ordering.
+
 ### Changed
 - `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
   `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.
@@ -105,6 +157,14 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   e.g. `1E-999999999`, `1E+999999999`). Overflow messages report precision and scale, never the digits.
 
 ### Upgrade notes
+- Field encryption (#13): replace `FieldProtector.unimplemented()` with
+  `FieldProtector.vault(URI.create(${VAULT_ADDR}), ${VAULT_TOKEN})` (both already in the Compose
+  service environment). Add `ProtectedColumns.migrationSql("<schema>", "<table>", "nida")` (and
+  `phone`, `date_of_birth`) after `rlsMigrationSql` in Flyway; never keep a plaintext column. Store
+  the three parts of `protect(...)`; search with `WHERE nida_hash = :searchHash`. After an operator
+  rotates `smss-field-encryption`, run `ProtectedFieldRewrapper.rewrap(...)` per MFI (for example a
+  scheduled job). The search key `smss-field-search` is not rotated (that would need re-hashing
+  from plaintext). Uses RestClient and Jackson from the service's classpath.
 - Money in entities: create the column as `NUMERIC(18,2)` in Flyway, annotate the attribute
   `@Column(precision = 18, scale = 2)`, and make `MoneyConverter` visible to the persistence unit
   (add `com.smss.chassis.money` to `@EntityScan` or list the class); it applies itself to every Money.

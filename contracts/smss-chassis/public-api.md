@@ -55,7 +55,10 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | outbox | `com.smss.chassis.outbox.OutboxRetentionJob` | INCUBATING | smss-chassis#04 | Decision proposal G6: deletes the service's own outbox rows older than the retention (7 days [Default]) in batches (1000 [Default]); `@Scheduled` on `smss.outbox.retention.cron` (default hourly); runs without tenant. |
 | inbox | `com.smss.chassis.inbox.InboxGuard` | STABLE | smss-chassis#05 | `jdbc(dataSource, transactionManager, clock)`; `handleOnce(consumer, envelope, handler)` starts and commits its own transaction with the tenant from the envelope's mfi_id: inbox row (consumer, event_id, processed_at) first, then the handler; a redelivered event_id returns `false` without running it; a handler exception rolls the inbox row back. Refused inside an active transaction. |
 | inbox | `com.smss.chassis.inbox.EventsEndpoint` | INCUBATING | smss-chassis#05 | Body of the consumer's `POST /events` controller: `receive(caller, body, handler)` accepts only the `cdc-relay` service account (401 UNAUTHENTICATED / 403 FORBIDDEN), validates the §18.3 envelope (400 VALIDATION_FAILED), ignores unknown envelope and payload fields, answers 204 after the commit (also for a redelivery); handler failure gives non-2xx so the relay retries. |
-| inbox | `com.smss.chassis.inbox.InboxTables` | INCUBATING | smss-chassis#05 | `migrationSql(schema)` for Flyway: `inbox (mfi_id, consumer, event_id, processed_at)`, PK `(mfi_id, consumer, event_id)`, tenant-scoped with forced RLS. |
+| inbox | `com.smss.chassis.inbox.InboxTables` | INCUBATING | smss-chassis#05 | `migrationSql(schema)` for Flyway: `inbox (mfi_id, consumer, event_id, processed_at)`, PK `(mfi_id, consumer, event_id)`, tenant-scoped with forced RLS. Since smss-chassis#10 also `orderingMigrationSql(schema)`: `inbox_aggregate_seq` and `inbox_parked` for `OrderedInbox`, tenant-scoped, plus the gap-sweep read policy. |
+| inbox | `com.smss.chassis.inbox.OrderedInbox` | INCUBATING | smss-chassis#10 | §18.3 ordering (OI-17): `jdbc(dataSource, transactionManager, clock, exceptions, policy)`; `handleInOrder(consumer, envelope, handler)` processes each aggregate in aggregate_seq order (first event must be 1), holds an event ahead of a gap (`PARKED`, still 2xx) without blocking other aggregates, and drains the held events when the gap fills; `escalateExpiredGaps()` raises `EVENT_SEQUENCE_GAP` once per held event older than the gap timeout. A new event with an already processed aggregate_seq is `STALE` (`EVENT_SEQUENCE_STALE` exception). `EventsEndpoint(OrderedInbox, consumer)` uses it. |
+| inbox | `com.smss.chassis.inbox.GapPolicy` | INCUBATING | smss-chassis#10 | Gap timeout (5 minutes [Default], OI-17) and the severity, owner role and SLA of the gap exceptions, all configuration. |
+| inbox | `com.smss.chassis.inbox.InboxGapEscalationJob` | INCUBATING | smss-chassis#10 | `@Scheduled` on `smss.inbox.gap.cron` (default every minute) calling `escalateExpiredGaps()`; runs without tenant. |
 | idempotency | `com.smss.chassis.idempotency.IdempotencyStore` | INCUBATING | smss-chassis#06 | `jdbc(dataSource, clock[, retention])`: key + request hash + response per MFI (tenant from `TenantContext`), 7 days [Default], configurable; `runOnce(key, hash, handler)` runs the handler once per key (a concurrent duplicate waits, then replays), 5xx and exceptions are not stored; `find`/`save`; another hash: 409 IDEMPOTENCY_CONFLICT. |
 | idempotency | `com.smss.chassis.idempotency.IdempotencyFilter` | INCUBATING | smss-chassis#06 | Servlet filter for every POST/PATCH (or an `applies` predicate): no/invalid UUID key 400 IDEMPOTENCY_KEY_REQUIRED, replay with `Idempotent-Replayed: true`, 409 IDEMPOTENCY_CONFLICT. Order after the tenant filter (#08); exclude `POST /events`. |
 | idempotency | `com.smss.chassis.idempotency.IdempotencyTables` | INCUBATING | smss-chassis#06 | `migrationSql(schema)` for Flyway: `idempotency_key`, PK `(mfi_id, idempotency_key)`, tenant-scoped with forced RLS, plus the retention-job policies. |
@@ -76,7 +79,9 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | clock | `com.smss.chassis.clock.SmssClock` | INCUBATING | smss-chassis#11 | `now()`, `today()` (EAT), `system()`, `fixed(...)`. Simulated time (SIM-007) added by #11. |
 | event envelope | `com.smss.chassis.event.EventEnvelope` | STABLE | smss-chassis#01 | §18.3 envelope, SRS wire names (`WIRE_FIELDS`, `toWireMap()`); schema `events/EventEnvelope.json`. |
 | event envelope | `com.smss.chassis.event.EventTypes` | STABLE | smss-chassis#01 | Event types owned by the chassis. |
-| field encryption | `com.smss.chassis.dataprotection.FieldProtector` | UNIMPLEMENTED | smss-chassis#13 | `protect`, `reveal`, `searchHash` (FR-SHR-090). |
+| field encryption | `com.smss.chassis.dataprotection.FieldProtector` | INCUBATING | smss-chassis#13 | `vault(VAULT_ADDR, VAULT_TOKEN)`: keys from Vault transit (`smss-field-encryption` aes256-gcm96, `smss-field-search` HMAC), key names read from `secret/smss/shared/field-encryption`, never from configuration. `protect`, `reveal`, `searchHash` (keyed hash, domain-separated per field), `rewrap`, `currentKeyVersion` (FR-SHR-090). Input normalised and bounded (`MAX_INPUT_LENGTH` 64); errors never contain the value. |
+| field encryption | `com.smss.chassis.dataprotection.ProtectedColumns` | INCUBATING | smss-chassis#13 | Column convention `<c>_ciphertext`, `<c>_hash`, `<c>_key_version`; `migrationSql(schema, table, column)` for Flyway (ciphertext-only check, index on `(mfi_id, <c>_hash)`). |
+| field encryption | `com.smss.chassis.dataprotection.ProtectedFieldRewrapper` | INCUBATING | smss-chassis#13 | Key rotation without downtime: `rewrap(table, idColumn, column, field, batchSize)` re-encrypts the current MFI's rows still on an old key version; hash unchanged, old versions keep decrypting meanwhile. |
 | field encryption | `com.smss.chassis.dataprotection.ProtectedField` | STABLE | smss-chassis#01 | NIDA_NUMBER, PHONE, DATE_OF_BIRTH. |
 | field encryption | `com.smss.chassis.dataprotection.ProtectedValue` | STABLE | smss-chassis#01 | Ciphertext, keyed hash, key version. |
 | masking | `com.smss.chassis.dataprotection.Masker` | UNIMPLEMENTED | smss-chassis#14 | `apply(kind, value, viewer)` (FR-SHR-091). |
@@ -84,7 +89,10 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | masking | `com.smss.chassis.dataprotection.Viewer` | INCUBATING | smss-chassis#14 | Caller roles and own-portfolio flag. |
 | audit outbox | `com.smss.chassis.audit.AuditWriter` | UNIMPLEMENTED | smss-chassis#09 | `record(AuditEntry)` into `audit_outbox` in the caller's transaction (D-03). |
 | audit outbox | `com.smss.chassis.audit.AuditEntry` | INCUBATING | smss-chassis#09 | Follows audit's record schema once audit#01 publishes it. |
-| exception events | `com.smss.chassis.exceptions.ExceptionPublisher` | UNIMPLEMENTED | smss-chassis#10 | `raise`, `resolve`; schemas `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04). |
+| exception events | `com.smss.chassis.exceptions.ExceptionPublisher` | STABLE | smss-chassis#10 | `outbox(dataSource, outboxPublisher, sourceService, clock)`; `raise(RaisedException)` returns a UUID v7 exception_id, `resolve(exceptionId, resolution, resolvedBy)`; both write to the outbox in the caller's transaction (aggregate `exception`, aggregate_id = exception_id), schemas `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04). Resolving an unknown exception: `IllegalArgumentException`; twice: `IllegalStateException`. SLA in whole seconds. |
+| exception events | `com.smss.chassis.exceptions.ExceptionTables` | INCUBATING | smss-chassis#10 | `migrationSql(schema)`: `raised_exception` (exceptions this service raised, last exceptions-recon status), tenant-scoped with forced RLS. |
+| exception events | `com.smss.chassis.exceptions.ExceptionStatusHandler` | INCUBATING | smss-chassis#10 | `handle(envelope, onChange)` inside the inbox handler: exceptions.StatusChanged for an exception this service raised for the event's MFI records the status and calls back with `ExceptionStatusChange`; others return `false`. Reads `exception_id` and `status` only until exceptions-recon publishes the schema (CHANGE-REQUESTS #4). |
+| exception events | `com.smss.chassis.exceptions.ExceptionStatusChange` | INCUBATING | smss-chassis#10 | exception id, status, type, source record, changed_at, whole payload. |
 | exception events | `com.smss.chassis.exceptions.RaisedException` | STABLE | smss-chassis#01 | exception.Raised payload fields. |
 | exception events | `com.smss.chassis.exceptions.ExceptionSeverity` | STABLE | smss-chassis#01 | critical, financial, operational (FR-SHR-080). |
 | usage reporting | `com.smss.chassis.usage.UsageMeter` | UNIMPLEMENTED | smss-chassis#12 | `count(meter, quantity[, tariffProfile])`; daily `platform.UsageReported`, schema `events/UsageReported.json` (D-23). |
@@ -193,8 +201,21 @@ Created in every consuming service schema by `InboxTables.migrationSql(schema)`:
 Primary key `(mfi_id, consumer, event_id)`. Every service exposes `POST /events` for cdc-relay with
 `EventsEndpoint.receive`: only the relay's client-credentials token (client `cdc-relay`, no tenant)
 is accepted; the response is 204 only after the inbox row and the handler's work committed, 204 for
-a redelivery, non-2xx (problem+json) when the handler fails, so the relay retries. Per-aggregate
-ordering and gap handling (§18.3) are not part of this helper.
+a redelivery, non-2xx (problem+json) when the handler fails, so the relay retries.
+
+Per-aggregate ordering and gap handling (§18.3, OI-17, smss-chassis#10) are opt-in: build the
+endpoint with an `OrderedInbox` (`EventsEndpoint(orderedInbox, consumer)`) and add
+`InboxTables.orderingMigrationSql(schema)`, the outbox and `ExceptionTables.migrationSql(schema)`.
+`inbox_aggregate_seq (mfi_id, consumer, aggregate_id, last_seq)` keeps the last processed sequence;
+`inbox_parked (mfi_id, consumer, event_id, aggregate_id, aggregate_seq, envelope, parked_at,
+exception_id)` holds events ahead of a gap. A held event is answered 204 (it is in the inbox) and is
+processed, in order, in the transaction of the event that fills the gap. `InboxGapEscalationJob`
+raises exception.Raised `EVENT_SEQUENCE_GAP` (source record `event` / event_id) once for each held
+event older than the gap timeout (5 minutes [Default]); if the gap fills later, the event is processed
+and that exception resolved. Use ordering only where the consumer receives every event of the
+aggregate (all its event types): the producer numbers them all, so a filtered subscription has gaps
+that never fill. Level-1 (shared schema) placement only for the sweep: it reads without tenant through
+the gap-sweep policy.
 
 ## Idempotency-Key (§18.1, smss-chassis#06)
 
