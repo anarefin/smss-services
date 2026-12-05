@@ -1,0 +1,20 @@
+# INT-005 no-egress gate (platform-compose#03). Include from the root pipeline (platform-compose#09):
+#   include: [{ local: deploy/ci/no-egress.gitlab-ci.yml }]
+# One job per environment profile; each runs the test in an isolated Compose project and removes it.
+# The runner needs a Docker daemon (docker:dind service or a shell runner with docker + jq).
+no-egress:
+  stage: test
+  image: docker:29-cli
+  services: [docker:29-dind]
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  parallel:
+    matrix:
+      - NOEGRESS_PROFILES: [dev, test, uat, preprod, demo]
+  before_script:
+    - apk add --no-cache bash jq
+  script:
+    - bash deploy/scripts/no-egress-test.sh
+  rules:
+    - when: always
