@@ -6,7 +6,7 @@
 
 **Blocked by:** #02 Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant); #03 problem+json errors (RFC 9457) and API conventions: cursor pagination, If-Match, money and date formats
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A state-changing request without an Idempotency-Key is rejected with a stable problem code.
 - [x] A replay with the same key and body returns the original status and body without running the handler again.
