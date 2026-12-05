@@ -109,6 +109,18 @@ dependencies {
 
     // smss-chassis#07: Money through Hibernate (above) into NUMERIC(18,2) on the shared RLS harness container.
     testImplementation("jakarta.persistence:jakarta.persistence-api")
+
+    // smss-chassis#08 (D-14): service-to-service JWT. Spring Security resource server + SLF4J MDC come from
+    // the service (spring-boot-starter-oauth2-resource-server, spring-boot-starter-logging).
+    val security = listOf(
+        "org.springframework.security:spring-security-config",
+        "org.springframework.security:spring-security-web",
+        "org.springframework.security:spring-security-oauth2-resource-server",
+        "org.springframework.security:spring-security-oauth2-jose",
+        "org.slf4j:slf4j-api",
+    )
+    security.forEach { compileOnly(it); testImplementation(it) }
+    testImplementation("ch.qos.logback:logback-classic")
 }
 
 tasks.test {
@@ -119,6 +131,12 @@ tasks.test {
     systemProperty("smss.chassis.contractsDir", contractsDir.asFile.absolutePath)
     systemProperty("smss.chassis.changelog", layout.projectDirectory.file("CHANGELOG.md").asFile.absolutePath)
     systemProperty("smss.chassis.sampleRepo", sampleRepo.get().asFile.absolutePath)
+    // smss-chassis#08: the Keycloak Testcontainer imports the Compose realm (owned by platform-compose, read only).
+    val keycloakRealm = layout.settingsDirectory.file("deploy/keycloak/import/smss-realm.json")
+    inputs.file(keycloakRealm).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("keycloakRealm")
+    systemProperty("smss.chassis.keycloakRealm", keycloakRealm.asFile.absolutePath)
+    // gradleTestKit() also brings an SLF4J provider; log assertions (#08) need Logback, as in a service.
+    systemProperty("slf4j.provider", "ch.qos.logback.classic.spi.LogbackServiceProvider")
     // -PupdateApiBaseline=true rewrites contracts/smss-chassis/public-api.txt (additive changes only).
     systemProperty("smss.chassis.updateApiBaseline", providers.gradleProperty("updateApiBaseline").getOrElse("false"))
 }

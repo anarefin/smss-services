@@ -1,4 +1,4 @@
-# smss-chassis public API (0.2.0)
+# smss-chassis public API (0.2.0; Unreleased additions in CHANGELOG.md)
 
 smss-chassis has no HTTP API. Its contract is (1) the public Java API of the artifact
 `com.smss:smss-chassis` and (2) the event JSON Schemas in `events/`. Services consume it by
@@ -20,6 +20,10 @@ template `gradle/templates/service.versions.toml`), never as `project(":libs:sms
   MVC, spring-tx, jakarta.validation, the servlet API and Jackson 3 as `compileOnly` (the outbox from
   smss-chassis#04 adds spring-jdbc; the inbox from smss-chassis#05 uses the same): the POM still has
   no dependencies, and every consumer (a `smss.spring-service` Boot service) already has them.
+- Service-to-service auth and correlation (smss-chassis#08) compile against Spring Security 7
+  (config, web, oauth2-resource-server, oauth2-jose) and SLF4J as `compileOnly`: a service adds
+  `spring-boot-starter-oauth2-resource-server` (change request to platform-compose to put it in
+  `smss.spring-service`).
 
 ## Stability levels
 
@@ -52,7 +56,10 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | inbox | `com.smss.chassis.inbox.InboxGuard` | STABLE | smss-chassis#05 | `jdbc(dataSource, transactionManager, clock)`; `handleOnce(consumer, envelope, handler)` starts and commits its own transaction with the tenant from the envelope's mfi_id: inbox row (consumer, event_id, processed_at) first, then the handler; a redelivered event_id returns `false` without running it; a handler exception rolls the inbox row back. Refused inside an active transaction. |
 | inbox | `com.smss.chassis.inbox.EventsEndpoint` | INCUBATING | smss-chassis#05 | Body of the consumer's `POST /events` controller: `receive(caller, body, handler)` accepts only the `cdc-relay` service account (401 UNAUTHENTICATED / 403 FORBIDDEN), validates the §18.3 envelope (400 VALIDATION_FAILED), ignores unknown envelope and payload fields, answers 204 after the commit (also for a redelivery); handler failure gives non-2xx so the relay retries. |
 | inbox | `com.smss.chassis.inbox.InboxTables` | INCUBATING | smss-chassis#05 | `migrationSql(schema)` for Flyway: `inbox (mfi_id, consumer, event_id, processed_at)`, PK `(mfi_id, consumer, event_id)`, tenant-scoped with forced RLS. |
-| idempotency | `com.smss.chassis.idempotency.IdempotencyStore` | UNIMPLEMENTED | smss-chassis#06 | `Idempotency-Key` store, 7-day default retention (configurable), IDEMPOTENCY_CONFLICT. |
+| idempotency | `com.smss.chassis.idempotency.IdempotencyStore` | INCUBATING | smss-chassis#06 | `jdbc(dataSource, clock[, retention])`: key + request hash + response per MFI (tenant from `TenantContext`), 7 days [Default], configurable; `runOnce(key, hash, handler)` runs the handler once per key (a concurrent duplicate waits, then replays), 5xx and exceptions are not stored; `find`/`save`; another hash: 409 IDEMPOTENCY_CONFLICT. |
+| idempotency | `com.smss.chassis.idempotency.IdempotencyFilter` | INCUBATING | smss-chassis#06 | Servlet filter for every POST/PATCH (or an `applies` predicate): no/invalid UUID key 400 IDEMPOTENCY_KEY_REQUIRED, replay with `Idempotent-Replayed: true`, 409 IDEMPOTENCY_CONFLICT. Order after the tenant filter (#08); exclude `POST /events`. |
+| idempotency | `com.smss.chassis.idempotency.IdempotencyTables` | INCUBATING | smss-chassis#06 | `migrationSql(schema)` for Flyway: `idempotency_key`, PK `(mfi_id, idempotency_key)`, tenant-scoped with forced RLS, plus the retention-job policies. |
+| idempotency | `com.smss.chassis.idempotency.IdempotencyRetentionJob` | INCUBATING | smss-chassis#06 | Deletes expired keys of every MFI in batches (1000 [Default]); `@Scheduled` on `smss.idempotency.retention.cron` (default hourly); runs without tenant. |
 | idempotency | `com.smss.chassis.idempotency.StoredResponse` | STABLE | smss-chassis#01 | Replayed status, content type, body. |
 | problem+json | `com.smss.chassis.problem.Problem` | INCUBATING | smss-chassis#03 | RFC 9457 body with stable `code`, rule key + version. |
 | problem+json | `com.smss.chassis.problem.ProblemCodes` | INCUBATING | smss-chassis#03 | Cross-service codes (catalogue below); more are added by #17. |
@@ -81,8 +88,16 @@ while in 0.x (0.x to 1.0.0). Additions are MINOR. Fixes are PATCH.
 | exception events | `com.smss.chassis.exceptions.RaisedException` | STABLE | smss-chassis#01 | exception.Raised payload fields. |
 | exception events | `com.smss.chassis.exceptions.ExceptionSeverity` | STABLE | smss-chassis#01 | critical, financial, operational (FR-SHR-080). |
 | usage reporting | `com.smss.chassis.usage.UsageMeter` | UNIMPLEMENTED | smss-chassis#12 | `count(meter, quantity[, tariffProfile])`; daily `platform.UsageReported`, schema `events/UsageReported.json` (D-23). |
-| service-to-service auth | `com.smss.chassis.auth.ServiceTokenProvider` | UNIMPLEMENTED | smss-chassis#08 | Client-credentials access token (D-14). |
-| service-to-service auth | `com.smss.chassis.auth.CallerIdentity` | INCUBATING | smss-chassis#08 | Verified inbound caller: subject, client, roles, tenant. |
+| service-to-service auth | `com.smss.chassis.auth.ServiceTokenProvider` | INCUBATING | smss-chassis#08 | Client-credentials access token (D-14); `clientCredentials(tokenUri, clientId, secret)` from Vault `secret/smss/<service>` (`oauth2.*`). |
+| service-to-service auth | `com.smss.chassis.auth.ClientCredentialsTokenProvider` | INCUBATING | smss-chassis#08 | Keycloak client-credentials grant; token cached, refreshed `DEFAULT_REFRESH_SKEW` (30 s [Default], configurable) before `expires_in`; clock via `SmssClock`; `invalidate()`. Errors never carry the secret. |
+| service-to-service auth | `com.smss.chassis.auth.ServiceRestClients` | INCUBATING | smss-chassis#08 | `configure(RestClient.Builder, tokens)`: outbound calls carry `Authorization: Bearer` and the correlation ID (`X-Request-Id`). Start from Boot's builder so trace context propagates. |
+| service-to-service auth | `com.smss.chassis.auth.ServiceSecurity` | INCUBATING | smss-chassis#08 | `jwtDecoder(issuer, jwkSetUri, audience)` (issuer = realm `smss` only, audience `smss`, well-formed `mfi_id`); `apply(http, decoder[, tenantResolver])`: stateless resource server, actuator health/info open, all else authenticated, roles as `ROLE_<role>`, 401/403 problem+json. |
+| service-to-service auth | `com.smss.chassis.auth.CallerIdentities` | INCUBATING | smss-chassis#08 | Service layer: `current()`, `require()` (401 UNAUTHENTICATED), `fromJwt(jwt)`; claims `roles`, `mfi_id`, `azp`. |
+| service-to-service auth | `com.smss.chassis.auth.CallerIdentity` | INCUBATING | smss-chassis#08 | Verified inbound caller: subject, client, roles, tenant; `hasRole(role)`. |
+| service-to-service auth | `com.smss.chassis.auth.CallerContextFilter` | INCUBATING | smss-chassis#08 | Runs the request with the token's `mfi_id` as `TenantContext` (checked with `TenantResolver` when given: 403 TENANT_UNKNOWN). Registered by `ServiceSecurity.apply`. |
+| service-to-service auth | `com.smss.chassis.auth.ProblemSecurityHandler` | INCUBATING | smss-chassis#08 | 401 UNAUTHENTICATED (`WWW-Authenticate: Bearer`) / 403 FORBIDDEN as problem+json in the caller's language; never says why a token failed. |
+| correlation | `com.smss.chassis.correlation.CorrelationId` | INCUBATING | smss-chassis#08 | Correlation ID (§18.3 `correlation_id`) in header `X-Request-Id` and MDC `correlation_id`; `current()`, `callWith`/`runWith` for consumers and jobs; `LOG_PATTERN` for `logging.pattern.correlation` (trace ID, span ID, correlation ID). |
+| correlation | `com.smss.chassis.correlation.CorrelationIdFilter` | INCUBATING | smss-chassis#08 | Inbound: takes or creates the correlation ID (unsafe values replaced), echoes it, MDC for the request; trace ID from `traceparent` when no tracer set one. Registered by `ServiceSecurity.apply`. |
 | library | `com.smss.chassis.ChassisInfo` | STABLE | smss-chassis#01 | `version()` of the jar on the classpath. |
 | library | `com.smss.chassis.Api` | STABLE | smss-chassis#01 | Stability annotation on every public type. |
 | library | `com.smss.chassis.Stability` | STABLE | smss-chassis#01 | The levels above. |
@@ -112,6 +127,7 @@ detail follow `Accept-Language` (`sw` gives Kiswahili, anything else English).
 | INVALID_TRANSITION | service-chosen (usually 409) | State does not allow the action |
 | PERIOD_CLOSED | service-chosen (usually 409) | Accounting period closed |
 | IDEMPOTENCY_CONFLICT | 409 | Idempotency-Key reused with a different body (#06) |
+| IDEMPOTENCY_KEY_REQUIRED | 400 | POST/PATCH without a UUID Idempotency-Key (#06) |
 | VERSION_CONFLICT | 412 / 409 | Stale If-Match (412) or lost `@Version` race (409) |
 | IF_MATCH_REQUIRED | 428 | Update without If-Match |
 | INVALID_PAGINATION | 400 | limit outside 1..500 or unreadable cursor |
@@ -179,3 +195,21 @@ Primary key `(mfi_id, consumer, event_id)`. Every service exposes `POST /events`
 is accepted; the response is 204 only after the inbox row and the handler's work committed, 204 for
 a redelivery, non-2xx (problem+json) when the handler fails, so the relay retries. Per-aggregate
 ordering and gap handling (§18.3) are not part of this helper.
+
+## Idempotency-Key (§18.1, smss-chassis#06)
+
+Created in every service schema by `IdempotencyTables.migrationSql(schema)`:
+
+| Column | Type | Notes |
+|---|---|---|
+| mfi_id | uuid NOT NULL (RLS key) | tenant from the token; keys are scoped per MFI |
+| idempotency_key | uuid NOT NULL | `Idempotency-Key` header |
+| request_hash | text NOT NULL | SHA-256 of method, path, query and body |
+| status | int | stored response status (5xx never stored) |
+| content_type | text | stored response content type |
+| body | bytea | stored response body |
+| created_at | timestamptz NOT NULL | from `SmssClock` |
+| expires_at | timestamptz NOT NULL | created_at + retention (7 days [Default]) |
+
+Primary key `(mfi_id, idempotency_key)`. An expired key is free again. A replay returns only the stored
+status, content type and body, plus `Idempotent-Replayed: true`.

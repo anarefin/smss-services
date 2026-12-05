@@ -21,6 +21,8 @@ public final class ProblemCodes {
     public static final String PERIOD_CLOSED = "PERIOD_CLOSED";
     /** The Idempotency-Key was already used with a different request body (409). */
     public static final String IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT";
+    /** A state-changing POST/PATCH arrived without a UUID Idempotency-Key header (400, smss-chassis#06). */
+    public static final String IDEMPOTENCY_KEY_REQUIRED = "IDEMPOTENCY_KEY_REQUIRED";
     /** The If-Match version is stale (412) or a concurrent update won (409). */
     public static final String VERSION_CONFLICT = "VERSION_CONFLICT";
 

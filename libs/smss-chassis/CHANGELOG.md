@@ -55,6 +55,45 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   processed_at)`, primary key `(mfi_id, consumer, event_id)`, `mfi_id uuid NOT NULL`, forced RLS and
   the `tenant_isolation` policy.
 
+### Added (smss-chassis#06, §18.1 Idempotency-Key)
+- `IdempotencyStore` is implemented (was UNIMPLEMENTED, now INCUBATING): `IdempotencyStore.jdbc(dataSource,
+  clock)` and `jdbc(dataSource, clock, retention)` (7 days [Default], configurable). Keys are scoped per
+  MFI (`TenantContext`; none: `MissingTenantException`). New `runOnce(key, requestHash, handler)` runs the
+  handler at most once per key: a concurrent request with the same key waits for the first and gets its
+  stored response; 5xx responses and handler exceptions are not stored. `find`/`save` throw 409
+  IDEMPOTENCY_CONFLICT for another request hash. Expired keys are free again.
+- `IdempotencyFilter`: servlet filter for every POST/PATCH (or an `applies` predicate). Missing or
+  non-UUID key: 400 problem+json `IDEMPOTENCY_KEY_REQUIRED`; replay: stored status, content type and body
+  with `Idempotent-Replayed: true`; same key with another method, path, query or body: 409
+  `IDEMPOTENCY_CONFLICT`. Register it after the tenant filter; exclude `POST /events`.
+- `IdempotencyTables.migrationSql(schema)`: Flyway SQL for `idempotency_key`, primary key
+  `(mfi_id, idempotency_key)`, `mfi_id uuid NOT NULL`, forced RLS, `tenant_isolation`, retention policies.
+- `IdempotencyRetentionJob`: deletes expired keys of every MFI in batches (1000 [Default]);
+  `@Scheduled` on `smss.idempotency.retention.cron` (default `0 23 * * * *`); runs without tenant only.
+- `ProblemCodes.IDEMPOTENCY_KEY_REQUIRED` (400) with English and Kiswahili messages.
+
+### Added (smss-chassis#08, D-14: service-to-service client-credentials JWT)
+- `ServiceTokenProvider` is implemented (was UNIMPLEMENTED, now INCUBATING):
+  `ServiceTokenProvider.clientCredentials(tokenUri, clientId, clientSecret)`.
+- `ClientCredentialsTokenProvider`: Keycloak client-credentials grant, token cached and refreshed
+  `DEFAULT_REFRESH_SKEW` (30 s [Default], configurable) before `expires_in`, time from `SmssClock`,
+  `invalidate()`; failures name client and HTTP status, never the secret or response body.
+- `ServiceRestClients.configure(RestClient.Builder, tokens)` / `interceptor(tokens)`: outbound calls
+  carry `Authorization: Bearer <token>` and the correlation ID header `X-Request-Id`.
+- `ServiceSecurity.jwtDecoder(issuerUri, jwkSetUri, audience)`: accepts only realm `smss` (exact
+  issuer), audience `smss` (`DEFAULT_AUDIENCE`), unexpired, keys from the JWK set, well-formed
+  `mfi_id`. `ServiceSecurity.apply(http, decoder[, tenantResolver])`: stateless resource server,
+  `/actuator/health/**` and `/actuator/info` open, everything else authenticated, realm roles as
+  `ROLE_<role>`, 401/403 as problem+json.
+- `CallerIdentities.current()` / `require()` / `fromJwt(jwt)` for the service layer;
+  `CallerIdentity.hasRole(role)`; `CallerContextFilter` runs the request with the token's `mfi_id`
+  as `TenantContext` (optionally checked with `TenantResolver`); `ProblemSecurityHandler`
+  (401 UNAUTHENTICATED with `WWW-Authenticate: Bearer`, 403 FORBIDDEN, English/Kiswahili).
+- `com.smss.chassis.correlation`: `CorrelationId` (header `X-Request-Id`, MDC `correlation_id`,
+  `callWith`/`runWith`, `LOG_PATTERN` with trace ID, span ID and correlation ID) and
+  `CorrelationIdFilter` (takes or creates the ID, replaces unsafe values, echoes it; uses the
+  `traceparent` trace ID for log lines when no tracer set `traceId`).
+
 ### Changed
 - `Money.parse` (and so the `SmssJsonModule` money deserializer) accepts only a strict plain decimal
   `-?\d{1,16}(\.\d{1,2})?`, at most 20 characters, checked before any `BigDecimal` is built.
@@ -88,6 +127,17 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   handler's `@Transactional` service methods join the inbox transaction.
 - The test-fixtures variant now brings `com.networknt:json-schema-validator`; put your
   `contracts/` on the test classpath under `contracts/` to validate payloads.
+- Service-to-service auth (#08): add `spring-boot-starter-oauth2-resource-server` (Spring Security 7
+  is `compileOnly` in the chassis). Declare `JwtDecoder` with `ServiceSecurity.jwtDecoder(
+  ${KEYCLOAK_ISSUER_URI}, ${KEYCLOAK_JWK_SET_URI}, ServiceSecurity.DEFAULT_AUDIENCE)` and
+  `SecurityFilterChain` with `ServiceSecurity.apply(http, decoder).build()`; read the caller with
+  `CallerIdentities.require()`. For outbound calls build `ServiceTokenProvider.clientCredentials(
+  oauth2.token-uri, oauth2.client-id, oauth2.client-secret)` from Vault `secret/smss/<service>` and
+  `ServiceRestClients.configure(restClientBuilder.clone(), tokens)`. Set
+  `logging.pattern.correlation=` `CorrelationId.LOG_PATTERN` so log lines carry trace and correlation IDs.
+- Replace any `ServiceTokenProvider.unimplemented()` bean with `clientCredentials(...)`.
+- Register `IdempotencyFilter` (#06) behind the tenant filter of #08:
+  `ServiceSecurity.apply(http, decoder).addFilterAfter(idempotencyFilter, CallerContextFilter.class)`.
 
 ## [0.2.0] - 2026-12-05
 
