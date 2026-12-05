@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton; #02 Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant); #04 Transactional outbox + §18.3 event envelope; platform-compose#02 Compose infrastructure stack with health checks and per-service entry template
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A workflow started for MFI A runs every activity with tenant A; an activity without tenant context reads zero rows.
 - [x] Starting the same business key twice yields one workflow (deterministic ID) and the second start returns the existing run.
