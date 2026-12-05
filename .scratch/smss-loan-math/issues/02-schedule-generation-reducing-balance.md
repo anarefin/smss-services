@@ -6,7 +6,7 @@
 
 **Blocked by:** #01 Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Periodic rate r = R × d_period ÷ 365, and r = R ÷ 12 for monthly products.
 - [x] Equal-instalment amount A = P·r ÷ (1 − (1 + r)^−n), rounded to the product rounding unit supplied by the caller (default TZS 100 **[Default]**, from the rule engine with key + version, never hard-coded).
