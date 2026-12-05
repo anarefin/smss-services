@@ -48,4 +48,25 @@ class ServiceConventionTest {
             assertFalse(runtime.contains(it, ignoreCase = true), "must not add $it")
         }
     }
+
+    /**
+     * PC04 regression: with OpenTelemetry tracing and the Prometheus registry, Boot's lazy exemplar SpanContext
+     * resolves the Tracer from the JVM GC "Notification Thread" while the context is still starting, which
+     * deadlocks the bean factory (seen as service test JVMs hanging for hours). Exemplars are not required, so
+     * every service test JVM runs with them off; Compose does the same through the x-service env.
+     */
+    @Test
+    fun PC04_serviceTestsRunWithPrometheusExemplarsOffSoStartupCannotDeadlock() {
+        val fx = Fixture().module(
+            "services/demo",
+            """
+            plugins { id("smss.spring-service") }
+            tasks.register("probe") {
+                val props = tasks.named<Test>("test").map { it.systemProperties }
+                doLast { println("EXEMPLARS=" + props.get()["management.tracing.exemplars.include"]) }
+            }
+            """,
+        )
+        assertTrue(fx.build(":services:demo:probe").output.contains("EXEMPLARS=none"), "exemplars off in service tests")
+    }
 }

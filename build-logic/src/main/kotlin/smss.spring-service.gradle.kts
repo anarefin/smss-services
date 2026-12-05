@@ -89,3 +89,10 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
 }
 
 tasks.named("check") { dependsOn(tasks.named("jacocoTestCoverageVerification")) }
+
+// Prometheus exemplars off in service tests (Compose does the same via the x-service env): with OpenTelemetry
+// tracing, Boot's lazy exemplar SpanContext resolves the Tracer from the JVM GC notification thread during
+// context startup and can deadlock the bean factory, hanging the test JVM. Nothing in the spec needs exemplars.
+tasks.withType<Test>().configureEach {
+    systemProperty("management.tracing.exemplars.include", "none")
+}

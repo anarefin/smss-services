@@ -69,6 +69,9 @@ x-service: &service
     LOGGING_PATTERN_CORRELATION: "[%X{traceId:-},%X{spanId:-},%X{correlation_id:-}] "
     MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
     MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"   # metrics are scraped by Prometheus, not pushed
+    # Prometheus exemplars off: Boot's lazy exemplar SpanContext resolves the Tracer from the JVM GC notification
+    # thread while the context is still starting and can deadlock startup. Nothing in the spec needs exemplars.
+    MANAGEMENT_TRACING_EXEMPLARS_INCLUDE: none
     # Errors are answered inside the traced request as problem+json (RFC 9457) instead of a Tomcat /error
     # dispatch, which runs after the request span has closed and so would log without a trace ID.
     # Backs off when a service (smss-chassis) defines its own ResponseEntityExceptionHandler.

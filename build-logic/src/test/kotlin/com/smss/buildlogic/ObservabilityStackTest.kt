@@ -109,6 +109,8 @@ class ObservabilityStackTest {
             assertEquals("readinessState,db", env.path("MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE").asString())
             // errors answered inside the traced request (no untraced Tomcat /error dispatch log lines)
             assertEquals("true", env.path("SPRING_MVC_PROBLEMDETAILS_ENABLED").asString(), s)
+            // exemplars off: Boot's lazy exemplar SpanContext can deadlock startup (see ServiceConventionTest PC04)
+            assertEquals("none", env.path("MANAGEMENT_TRACING_EXEMPLARS_INCLUDE").asString(), s)
             assertTrue(svc.path(s).path("logging").path("options").path("labels").asString().contains("com.docker.compose.service"))
         }
         val convention = File(repoRoot, "build-logic/src/main/kotlin/smss.spring-service.gradle.kts").readText()
