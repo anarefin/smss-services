@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/ins-acknowledgement.json",
+  "title": "SIM-INS bordereau or claim acknowledgement",
+  "description": "Acknowledgement (or rejection) of POST /bordereaux or POST /claims. Sent by SIM-INS (port Insurance) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-INS",
+  "x-port": "Insurance",
+  "type": "object",
+  "required": [
+    "documentType",
+    "reference",
+    "policyNumber",
+    "status",
+    "acknowledgedAt"
+  ],
+  "properties": {
+    "documentType": {
+      "type": "string",
+      "enum": [
+        "BORDEREAU",
+        "CLAIM"
+      ]
+    },
+    "reference": {
+      "type": "string",
+      "description": "Insurer bordereau reference or claim number."
+    },
+    "clientReference": {
+      "type": "string",
+      "description": "claimantReference, or policyNumber/period."
+    },
+    "policyNumber": {
+      "type": "string"
+    },
+    "period": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACKNOWLEDGED",
+        "REJECTED"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "acknowledgedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

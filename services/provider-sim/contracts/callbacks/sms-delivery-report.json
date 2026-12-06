@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/sms-delivery-report.json",
+  "title": "SIM-SMS delivery report",
+  "description": "Delivery reports after POST /messages; none for destinations ending 995 (§19.4). Sent by SIM-SMS (port Sms) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-SMS",
+  "x-port": "Sms",
+  "type": "object",
+  "required": [
+    "results"
+  ],
+  "properties": {
+    "results": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "messageId",
+          "to",
+          "status",
+          "doneAt"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "bulkId": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^2557\\d{8}$"
+          },
+          "clientReference": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "doneAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "smsCount": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "object",
+            "required": [
+              "groupName",
+              "name"
+            ],
+            "properties": {
+              "groupName": {
+                "type": "string",
+                "enum": [
+                  "DELIVERED",
+                  "UNDELIVERABLE",
+                  "EXPIRED"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "name"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

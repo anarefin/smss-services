@@ -27,6 +27,8 @@ Lint runs in `./gradlew build` (each JVM module's own `lintContracts` over its `
 
 **Published:** audit — `services/audit/contracts/openapi.yaml` (OpenAPI 3.1, base path `/api/audit/v1`, problem-code catalogue `components.x-problem-codes`, hash-chain algorithm `SMSS-AUDIT-CHAIN-1`), `events/AuditRecord.json` (the audit record: §18.3 envelope with `event_type` `audit.RecordWritten`, written by the smss-chassis audit writer, delivered by cdc-relay, D-03), `reporting-view.yaml` (D-09) — CC-004.
 
+**Published:** provider-sim — `services/provider-sim/contracts/openapi.yaml` (OpenAPI 3.1 control and inspection API, base path `/api/provider-sim/v1`; SRS §19.5 `/sim/v1/X` = `/api/provider-sim/v1/X`; problem-code catalogue `components.x-problem-codes`, incl. `SIM_CLOCK_FROZEN` for CR #6), `providers/{nida,crb,mm,bank,sms,email,bot,fiu,ins,lists}.yaml` (provider-shaped simulated provider surfaces under `/providers/...`, called only by integration-hub; SIM-MM finality rules per profile, SIM-010), `callbacks/*.json` + `callbacks/README.md` (callback payloads, HMAC-SHA256 signing per MFI and profile), `formats/` (SIM-011 interim formats `smss-interim-bot-returns` 1.0.0 (OI-04), `smss-interim-crb-monthly-file` 1.0.0 with acceptance / rejection files (OI-12), `smss-interim-str-goaml` 1.0.0 XSD (OI-14); OI-25 switch = new schema version), `reporting-view.yaml` (no reporting columns, D-09) — CC-005.
+
 ### 18.2 Key endpoints
 
 | Service              | Method and path                                                                          | Purpose                                                                                         |
@@ -120,6 +122,8 @@ calls follow 18.1 (idempotency key, problem+json errors).
 | POST /sim/v1/lists/{list}/publish                                             | Publish a new sanctions or PEP list version                              |
 | POST /sim/v1/clock/advance                                                    | Advance simulated time (Dev, Test, Demo only; SIM-007)                   |
 | POST /sim/v1/reset?mfi=                                                       | Reset one MFI's simulator state to its seed                              |
+
+Served at `/api/provider-sim/v1/...` (§18.1): `/sim/v1/X` above is `/api/provider-sim/v1/X`. Full list, derived SIM-006 paths and the provider-facing surfaces: `services/provider-sim/contracts/` (CC-005).
 
 
 ## Additions from decisions (binding)

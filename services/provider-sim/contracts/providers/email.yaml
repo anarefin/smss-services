@@ -1,0 +1,31 @@
+# provider-sim simulated provider surface: SIM-EMAIL SMTP capture (CC-005).
+# No HTTP paths; the SMTP surface is in x-smtp. Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: SIM-EMAIL SMTP capture
+  version: 1.0.0
+  summary: 'Simulated email provider: SMTP endpoint that captures, never relays (§19.3).'
+  description: |-
+    Replaces INT-EMAIL. SIM-EMAIL is a **built-in SMTP endpoint** that captures every message into a per-MFI outbox and relays nothing (INT-005). It has no HTTP surface for the hub; this file documents the SMTP surface in `x-smtp` and has no paths. Captured mail is read through the control API (`GET /email/outbox`, `/email/outbox/{messageId}`, `/email/outbox/{messageId}/raw` in `../openapi.yaml`).
+
+    - Host `provider-sim` on the internal Compose network, port 2525 [Default]; ESMTP with STARTTLS optional (internal network) and AUTH PLAIN, username = credential id, password = the per-MFI simulator credential for profile sim-email (the MFI is resolved from it, never from the envelope).
+    - Each accepted DATA is answered `250 2.0.0 Ok: queued as <messageId>`; that messageId is the provider reference. Size limit 10 MiB [Default] (`552 5.3.4`). Rules and overrides can answer `421 4.7.0` (PROVIDER_UNAVAILABLE), `451 4.3.0` (HTTP_5XX analogue) or hold the connection (TIMEOUT); an open outage window answers `421 4.3.2 outage`.
+    - No delivery callbacks; Hub mapping guidance: 250 → SUCCEEDED (accepted by the provider), 4xx → UNAVAILABLE, 5xx → FAILED.
+servers:
+- url: /providers/email
+  description: No HTTP paths; see x-smtp.
+paths: {}
+components:
+  schemas: {}
+x-smtp:
+  host: provider-sim
+  port: 2525
+  auth:
+  - PLAIN
+  starttls: optional
+  max_message_bytes: 10485760
+  relay: false
+  accepted_reply: '250 2.0.0 Ok: queued as <messageId>'
+  outage_reply: 421 4.3.2 outage
+  unavailable_reply: 421 4.7.0
+  error_reply: 451 4.3.0

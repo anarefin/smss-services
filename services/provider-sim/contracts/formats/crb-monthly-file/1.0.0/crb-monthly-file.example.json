@@ -1,0 +1,50 @@
+{
+  "formatId": "smss-interim-crb-monthly-file",
+  "formatVersion": "1.0.0",
+  "documentType": "DATA_FILE",
+  "header": {
+    "institutionCode": "MFI-T2-0042",
+    "bureauCode": "SIM-CRB-A",
+    "reportingPeriod": "2026-11",
+    "asAtDate": "2026-11-30",
+    "fileName": "MFI-T2-0042_SIM-CRB-A_2026-11.json",
+    "generatedAt": "2026-12-02T05:00:00Z",
+    "recordCount": 1
+  },
+  "records": [
+    {
+      "recordSeq": 1,
+      "borrower": {
+        "idType": "NATIONAL_ID",
+        "nationalId": "19900101123450000123",
+        "surname": "Mwakyusa",
+        "forenames": "Neema Joseph",
+        "dateOfBirth": "1990-01-01",
+        "gender": "F",
+        "msisdn": "255712345123",
+        "region": "Mbeya",
+        "district": "Mbeya Urban"
+      },
+      "facility": {
+        "accountNumber": "LN-000123",
+        "productType": "GROUP_LOAN",
+        "disbursementDate": "2026-09-01",
+        "maturityDate": "2027-02-28",
+        "currency": "TZS",
+        "disbursedAmount": "500000.00",
+        "instalmentAmount": "45000.00",
+        "instalmentFrequency": "WEEKLY",
+        "numberOfInstalments": 26,
+        "totalOutstanding": "184600.00",
+        "arrearsAmount": "0.00",
+        "daysPastDue": 0,
+        "classification": "CURRENT",
+        "accountStatus": "ACTIVE"
+      }
+    }
+  ],
+  "trailer": {
+    "recordCount": 1,
+    "totalOutstanding": "184600.00"
+  }
+}

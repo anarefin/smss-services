@@ -1,0 +1,20 @@
+# provider-sim reporting view (D-09, CC-005).
+#
+# provider-sim contributes no columns to the reporting store. It is a test double for the outside parties
+# (SRS §19.2): it is never deployed to production (§19.8 step 5, INT-007), holds only synthetic data (SIM-008) and
+# its state is reset per MFI on demand (POST /reset). SMSS regulatory and management reports must be built from the
+# SMSS services' own records (for example payment-tracker, finance, compliance-reporting), never from the
+# simulator's ledgers, so that reconciliation against the simulator stays independent (SIM-002).
+#
+# The compliance-reporting projector therefore reads nothing from the provider_sim schema, and cdc-relay replicates
+# no provider_sim table into the reporting store. Adding a table later is a backward-compatible change made
+# through CONTRACT-CHANGES.md.
+view:
+  package: provider-sim
+  schema: provider_sim
+  view_version: 1
+  compatibility: backward-compatible
+  contributes_columns: false
+  reason: Test double absent in production; synthetic, resettable data; SMSS reports must not depend on simulator state (SIM-002, SIM-008, INT-007).
+
+tables: []

@@ -1,0 +1,508 @@
+# provider-sim simulated provider surface: SIM-LIST screening lists (CC-005). OpenAPI 3.1, served by provider-sim,
+# called only by integration-hub. Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: SIM-LIST screening lists
+  version: 1.0.0
+  summary: Simulated sanctions and PEP list feed (§19.3).
+  description: |-
+    Replaces the screening feeds of FR-CMP-050. Read-only for the hub; new versions are published from the console (`POST /lists/{list}/publish`) and announced by `callbacks/list-update.json`.
+
+    - **Caller.** Only integration-hub (SIM-001). Every call carries the hub's Keycloak client-credentials JWT (`Authorization: Bearer`, D-14; anything else `403 SIM_CALLER_NOT_HUB`) and the per-MFI simulator credential of the hub's binding for this profile in `X-Sim-Api-Key` (the stand-in for the provider's own API key, basic auth or certificate). provider-sim resolves the MFI from that credential, never from the body (ticket provider-sim#02); how the credential generated at onboarding stage 2 reaches provider-sim is an open item (services/provider-sim/CONTRACTS.md).
+    - **Provider-shaped on purpose.** Field names, status values, reason codes, references and time formats are this provider's own, not the hub's port model, so the hub adapter does real mapping to the port and the provider-neutral outcome taxonomy (ACCEPTED, SUCCEEDED, FAILED with provider-neutral reason code, UNKNOWN, UNAVAILABLE; CONTRACTS-INDEX INT-001). The mapping notes in each operation are guidance for the adapter, not part of the provider surface.
+    - **Business results versus transport errors.** A business outcome (no record, failed payout, rejected file, declined push) is a normal 2xx response or callback carrying the provider's status and reason code, as a real provider answers. Transport-level refusals (auth, validation, idempotency, outage, simulated 5xx) are RFC 9457 `application/problem+json` with a stable `code` (`components.x-problem-codes`). A TIMEOUT outcome sends no response at all: the connection is held up to `sim.timeout.max-hold` ([Default] 30 s) and closed, while the operation still completes behind it (SIM-004).
+    - **Writes.** Every POST requires `Idempotency-Key` (UUID, §18.1): a replay returns the stored response with `Idempotent-Replayed: true`; another body is `409 IDEMPOTENCY_CONFLICT`. The provider's own reference is deduplicated as well (`409 SIM_DUPLICATE_REFERENCE`).
+    - **Outcomes.** Decided by the scenario engine (override → rule → profile default, SIM-003); §19.4 default triggers are named where they shape a response. Deterministic for the same seed, rules and inputs (SIM-005). Times come from the simulated clock (SIM-007).
+    - **Callbacks.** Asynchronous results are POSTed by provider-sim to the hub's callback endpoint for the binding (the only outbound call provider-sim makes, SIM-001; endpoint owned by integration-hub#01). Bodies are the JSON Schemas in `../callbacks/` (listed under `webhooks`), signed with HMAC-SHA256 per (MFI, profile); see `../callbacks/README.md`.
+    - **Absent in production.** provider-sim is never deployed to production (§19.8 step 5, INT-007); every record the hub creates from these surfaces carries `provider_mode = SIMULATED`.
+    - **Values.** Money as strings with two decimals (TZS, NUMERIC(18,2)), never JSON numbers, in every field named as an amount or balance.
+servers:
+- url: /providers/lists
+  description: On provider-sim (profile sim-list).
+security:
+- hubToken: []
+  simCredential: []
+tags:
+- name: Screening lists
+paths:
+  /lists:
+    get:
+      operationId: listLists
+      summary: Available screening lists
+      tags:
+      - Screening lists
+      description: |-
+        ScreeningLists port. Synthetic sanctions and PEP lists only, with deliberate near-matches to the seeded population (SIM-008); no real list data.
+
+        Stable problem codes: `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      responses:
+        '200':
+          description: Lists.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - lists
+                properties:
+                  lists:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ListInfo'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+  /lists/{listId}/versions/{version}:
+    get:
+      operationId: getListVersion
+      summary: Entries of one list version
+      tags:
+      - Screening lists
+      description: |-
+        ScreeningLists port. `version` is a number or `latest`. Earlier versions stay retrievable. Entries are cursor-paginated (`limit`, `cursor`).
+
+        Stable problem codes: `NOT_FOUND`, `INVALID_PAGINATION`, `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - NOT_FOUND
+      - INVALID_PAGINATION
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      - VALIDATION_FAILED
+      parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^(latest|\d+)$
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListVersionPage'
+        '400':
+          description: 'Bad request: INVALID_PAGINATION, VALIDATION_FAILED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: 'Not found: NOT_FOUND.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+webhooks:
+  list-update:
+    post:
+      operationId: callback_list_update
+      summary: New list version published
+      description: |-
+        Console publish (§19.5).
+
+        Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - name: X-Sim-Callback-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+      - name: X-Sim-Profile
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Provider profile that sent the callback, e.g. sim-mpesa.
+      - name: X-Sim-Credential-Id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Id (never the secret) of the per-MFI credential of the binding; tells the hub which MFI.
+      - name: X-Sim-Timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^\d{10}$
+        description: Unix seconds (simulated clock) used in the signature; absent on an UNSIGNED callback.
+      - name: X-Sim-Signature
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+        description: '`sha256=` + lower-case hex HMAC-SHA256(secret of (MFI, profile), X-Sim-Timestamp + "." + raw body).
+          Absent on an UNSIGNED callback (§19.4 trigger 910), wrong on a MALFORMED one.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../callbacks/list-update.json
+      responses:
+        2XX:
+          description: Acknowledged by the hub.
+        default:
+          description: Not acknowledged; retried. The hub answers problem+json.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    hubToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: integration-hub Keycloak client-credentials token (D-14, SIM-001).
+    simCredential:
+      type: apiKey
+      in: header
+      name: X-Sim-Api-Key
+      description: Per-MFI, per-profile simulator credential presented by the hub's binding (FR-PLT-040, onboarding stage
+        2; provisioning is an open item).
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'UUID chosen by the caller, required on every state-changing POST and PATCH (§18.1, smss-chassis IdempotencyFilter).
+        A replay returns the stored response with Idempotent-Replayed: true; the same key with another body or principal gives
+        409 IDEMPOTENCY_CONFLICT. Kept 7 days [Default].'
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size 1..500 (default 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque next_cursor from the previous page; the other query parameters must be unchanged.
+      schema:
+        type: string
+  headers:
+    IdempotentReplayed:
+      description: true when the response is a replay of a stored one.
+      schema:
+        type: string
+        enum:
+        - 'true'
+    RetryAfter:
+      description: 'Seconds until the caller may retry (outage windows: until the window ends).'
+      schema:
+        type: integer
+        minimum: 0
+  schemas:
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
+        omitted. Title and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
+        errors:
+          type: array
+          description: Bean-validation failures; never carries the rejected value.
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+    ListInfo:
+      type: object
+      required:
+      - listId
+      - listType
+      - currentVersion
+      properties:
+        listId:
+          type: string
+          examples:
+          - un-consolidated
+          - fiu-designations
+          - pep-tz
+        listType:
+          type: string
+          enum:
+          - SANCTIONS
+          - PEP
+        name:
+          type: string
+        currentVersion:
+          type: integer
+        publishedAt:
+          type: string
+          format: date-time
+    ListEntry:
+      type: object
+      required:
+      - entryId
+      - entryType
+      - names
+      properties:
+        entryId:
+          type: string
+        entryType:
+          type: string
+          enum:
+          - INDIVIDUAL
+          - ENTITY
+        names:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+            - fullName
+            - nameType
+            properties:
+              fullName:
+                type: string
+              nameType:
+                type: string
+                enum:
+                - PRIMARY
+                - ALIAS
+                - LOW_QUALITY_ALIAS
+        dateOfBirth:
+          type: string
+          format: date
+          examples:
+          - '2026-12-05'
+        yearOfBirth:
+          type: integer
+        nationality:
+          type: string
+        nationalId:
+          type: string
+        listedOn:
+          type: string
+          format: date
+          examples:
+          - '2026-12-05'
+        programme:
+          type: string
+        pepPosition:
+          type: string
+        pepCategory:
+          type: string
+          enum:
+          - DOMESTIC
+          - FOREIGN
+          - INTERNATIONAL_ORG
+          - FAMILY
+          - CLOSE_ASSOCIATE
+        remarks:
+          type: string
+    ListVersionPage:
+      type: object
+      required:
+      - listId
+      - version
+      - publishedAt
+      - entries
+      - next_cursor
+      properties:
+        listId:
+          type: string
+        version:
+          type: integer
+        publishedAt:
+          type: string
+          format: date-time
+        entryCount:
+          type: integer
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ListEntry'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+  x-problem-codes:
+    VALIDATION_FAILED:
+      status: 400
+      when: Bean validation, unreadable body, bad parameter or header (chassis).
+    IDEMPOTENCY_KEY_REQUIRED:
+      status: 400
+      when: POST/PATCH without a UUID Idempotency-Key (chassis).
+    IDEMPOTENCY_CONFLICT:
+      status: 409
+      when: Idempotency-Key reused with another method, path, query or body, or by another principal (chassis).
+    UNAUTHENTICATED:
+      status: 401
+      when: No or invalid bearer token (chassis).
+    FORBIDDEN:
+      status: 403
+      when: Token lacks the client or data scope (chassis).
+    NOT_FOUND:
+      status: 404
+      when: No such resource for the MFI in scope (chassis).
+    NOT_ACCEPTABLE:
+      status: 406
+      when: Accept names no media type the operation offers (chassis).
+    UNSUPPORTED_MEDIA_TYPE:
+      status: 415
+      when: Request content type not offered by the operation (chassis).
+    REQUEST_TOO_LARGE:
+      status: 413
+      when: Body over the request size cap (chassis).
+    RATE_LIMITED:
+      status: 429
+      when: APISIX or service rate limit; Retry-After set (chassis).
+    INTERNAL_ERROR:
+      status: 500
+      when: Unexpected; details only in the server log (chassis).
+    INVALID_PAGINATION:
+      status: 400
+      when: limit outside 1..500 or unreadable cursor (chassis).
+    SIM_CALLER_NOT_HUB:
+      status: 403
+      when: 'The bearer token is not integration-hub''s client-credentials token (SIM-001: provider-sim accepts provider-facing
+        calls only from the hub).'
+    SIM_CREDENTIAL_INVALID:
+      status: 401
+      when: X-Sim-Api-Key missing, unknown, revoked or issued for another profile; the simulated stand-in for the provider's
+        own credential check.
+    SIM_CREDENTIAL_MFI_MISMATCH:
+      status: 403
+      when: A field naming the account holder (short code, account, sender ID, institution code, policy) does not belong to
+        the MFI of the credential.
+    SIM_UNKNOWN_PROFILE:
+      status: 404
+      when: The profile in the base path is not configured in this environment.
+    SIM_UNKNOWN_ACCOUNT:
+      status: 404
+      when: The short code, account or list named does not exist at this provider.
+    SIM_DUPLICATE_REFERENCE:
+      status: 409
+      when: The provider-side reference (OriginatorConversationID, endToEndId, clientReference, fileName for the period) was
+        already used with different content; providers deduplicate on their own reference as well as on Idempotency-Key.
+    SIM_OPERATION_NOT_SUPPORTED:
+      status: 501
+      when: 'The profile''s finality rules have no such operation, e.g. a status query on a SIM-MM profile with `status_query:
+        NOT_AVAILABLE` (SIM-010).'
+    SIM_STATEMENT_NOT_READY:
+      status: 409
+      when: The statement day has not closed in simulated time, or the statement-delay option holds it back one day (§19.4).
+    SIM_OUTAGE_ACTIVE:
+      status: 503
+      when: An outage window is open for the profile (POST /outages); every call fails fast (SIM-004). Retry-After gives the
+        window end when known.
+    SIM_PROVIDER_UNAVAILABLE:
+      status: 503
+      when: Scenario outcome PROVIDER_UNAVAILABLE for this call (e.g. SIM-NIDA 9004, SIM-CRB 9012).
+    SIM_PROVIDER_ERROR:
+      status: 500
+      when: Scenario outcome HTTP_5XX; the status is the rule's http_status (500 to 599, default 500).

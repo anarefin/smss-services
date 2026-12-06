@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/fiu-submission-result.json",
+  "title": "SIM-FIU STR accepted or rejected",
+  "description": "Result of POST /reports after validation against the declared goAML-style interim schema version. Sent by SIM-FIU (port FiuSubmission) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-FIU",
+  "x-port": "FiuSubmission",
+  "type": "object",
+  "required": [
+    "submissionId",
+    "fileName",
+    "rentityId",
+    "status",
+    "processedAt"
+  ],
+  "properties": {
+    "submissionId": {
+      "type": "string"
+    },
+    "fileName": {
+      "type": "string"
+    },
+    "rentityId": {
+      "type": "string"
+    },
+    "reportCode": {
+      "const": "STR"
+    },
+    "formatVersion": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Accepted",
+        "Rejected"
+      ]
+    },
+    "fiuReference": {
+      "type": "string"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "xpath": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "processedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "Accepted"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "fiuReference"
+    ]
+  }
+}

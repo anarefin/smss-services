@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SMSS interim goAML-style STR schema (SIM-011, OI-14, FR-CMP-053).
+  formatId: smss-interim-str-goaml   formatVersion: 1.0.0
+  Identifier used by both sides: targetNamespace urn:smss:interim:str-goaml:1.0.0 and the root
+  attribute formatVersion="1.0.0". The aml STR generator writes documents against this file and
+  SIM-FIU validates them against the version they declare. An official FIU schema (OI-14, OI-25)
+  is published as a new version directory, never as an edit of this one (see formats/README.md).
+  Element names follow goAML conventions (snake_case, t_from / t_to) so the switch to the
+  official schema is template work. Published by provider-sim (CC-005).
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:smss:interim:str-goaml:1.0.0"
+           targetNamespace="urn:smss:interim:str-goaml:1.0.0"
+           elementFormDefault="qualified"
+           version="1.0.0">
+
+  <xs:element name="report" type="reportType"/>
+
+  <xs:simpleType name="formatVersionType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="1.0.0"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="moneyType">
+    <xs:annotation><xs:documentation>TZS amount, two decimals (NUMERIC(18,2)).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\d{1,16}\.\d{2}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="nidaType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\d{20}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="text255">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="255"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="transmodeCode">
+    <xs:annotation><xs:documentation>How the funds moved.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="CASH"/>
+      <xs:enumeration value="MOBILE_MONEY"/>
+      <xs:enumeration value="BANK_TRANSFER"/>
+      <xs:enumeration value="CHEQUE"/>
+      <xs:enumeration value="OTHER"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="fundsCode">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="LOAN_DISBURSEMENT"/>
+      <xs:enumeration value="LOAN_REPAYMENT"/>
+      <xs:enumeration value="SAVINGS"/>
+      <xs:enumeration value="OTHER"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="reportType">
+    <xs:sequence>
+      <xs:element name="rentity_id" type="text255"/>
+      <xs:element name="rentity_branch" type="text255" minOccurs="0"/>
+      <xs:element name="submission_code">
+        <xs:simpleType>
+          <xs:restriction base="xs:string"><xs:enumeration value="E"/></xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="report_code">
+        <xs:simpleType>
+          <xs:restriction base="xs:string"><xs:enumeration value="STR"/></xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="entity_reference" type="text255">
+        <xs:annotation><xs:documentation>The MFI's own STR reference (aml case / STR id).</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="submission_date" type="xs:dateTime"/>
+      <xs:element name="currency_code_local">
+        <xs:simpleType>
+          <xs:restriction base="xs:string"><xs:enumeration value="TZS"/></xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="reporting_person" type="reportingPersonType"/>
+      <xs:element name="reason" type="xs:string"/>
+      <xs:element name="action" type="xs:string" minOccurs="0"/>
+      <xs:element name="transaction" type="transactionType" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="involved_parties" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="party" type="partyType" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="report_indicators">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="indicator" type="text255" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="formatVersion" type="formatVersionType" use="required"/>
+    <xs:attribute name="simulated" type="xs:boolean" use="required" fixed="true"/>
+  </xs:complexType>
+
+  <xs:complexType name="reportingPersonType">
+    <xs:sequence>
+      <xs:element name="first_name" type="text255"/>
+      <xs:element name="last_name" type="text255"/>
+      <xs:element name="title" type="text255" minOccurs="0"/>
+      <xs:element name="email" type="text255" minOccurs="0"/>
+      <xs:element name="phone" type="text255" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="personType">
+    <xs:sequence>
+      <xs:element name="gender" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:string"><xs:enumeration value="M"/><xs:enumeration value="F"/></xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="first_name" type="text255"/>
+      <xs:element name="middle_name" type="text255" minOccurs="0"/>
+      <xs:element name="last_name" type="text255"/>
+      <xs:element name="birthdate" type="xs:date" minOccurs="0"/>
+      <xs:element name="id_number" type="nidaType" minOccurs="0"/>
+      <xs:element name="nationality1" type="text255" minOccurs="0"/>
+      <xs:element name="phone" type="text255" minOccurs="0"/>
+      <xs:element name="address" type="text255" minOccurs="0"/>
+      <xs:element name="occupation" type="text255" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="accountType">
+    <xs:sequence>
+      <xs:element name="institution_name" type="text255"/>
+      <xs:element name="institution_code" type="text255" minOccurs="0"/>
+      <xs:element name="account" type="text255"/>
+      <xs:element name="account_name" type="text255" minOccurs="0"/>
+      <xs:element name="currency_code" type="text255" minOccurs="0"/>
+      <xs:element name="signatory" type="personType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="partyEndType">
+    <xs:sequence>
+      <xs:element name="funds_code" type="fundsCode"/>
+      <xs:choice>
+        <xs:element name="person" type="personType"/>
+        <xs:element name="account" type="accountType"/>
+      </xs:choice>
+      <xs:element name="country" type="text255" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="my_client" type="xs:boolean" default="false"/>
+  </xs:complexType>
+
+  <xs:complexType name="transactionType">
+    <xs:sequence>
+      <xs:element name="transactionnumber" type="text255"/>
+      <xs:element name="internal_ref_number" type="text255" minOccurs="0"/>
+      <xs:element name="transaction_description" type="xs:string" minOccurs="0"/>
+      <xs:element name="date_transaction" type="xs:dateTime"/>
+      <xs:element name="value_date" type="xs:date" minOccurs="0"/>
+      <xs:element name="transmode_code" type="transmodeCode"/>
+      <xs:element name="amount_local" type="moneyType"/>
+      <xs:element name="t_from" type="partyEndType"/>
+      <xs:element name="t_to" type="partyEndType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="partyType">
+    <xs:sequence>
+      <xs:element name="role" type="text255"/>
+      <xs:choice>
+        <xs:element name="person" type="personType"/>
+        <xs:element name="account" type="accountType"/>
+      </xs:choice>
+      <xs:element name="significance" type="xs:integer" minOccurs="0"/>
+      <xs:element name="comments" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

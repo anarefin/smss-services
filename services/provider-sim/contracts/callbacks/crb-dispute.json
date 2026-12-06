@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/crb-dispute.json",
+  "title": "SIM-CRB dispute raised by the bureau",
+  "description": "A dispute about a reported facility (FR-CMP-023); answer with POST /disputes/{disputeNumber}/resolution. Sent by SIM-CRB (port CreditBureauFile) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-CRB",
+  "x-port": "CreditBureauFile",
+  "type": "object",
+  "required": [
+    "disputeNumber",
+    "institutionCode",
+    "subject",
+    "accountNumber",
+    "disputeType",
+    "raisedOn"
+  ],
+  "properties": {
+    "disputeNumber": {
+      "type": "string"
+    },
+    "institutionCode": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "idNumber"
+      ],
+      "properties": {
+        "idNumber": {
+          "type": "string",
+          "pattern": "^\\d{20}$"
+        },
+        "fullName": {
+          "type": "string"
+        }
+      }
+    },
+    "accountNumber": {
+      "type": "string",
+      "description": "Facility reference as reported."
+    },
+    "disputeType": {
+      "type": "string",
+      "enum": [
+        "INCORRECT_BALANCE",
+        "NOT_MY_ACCOUNT",
+        "INCORRECT_STATUS",
+        "INCORRECT_PERSONAL_DATA",
+        "PAID_NOT_UPDATED",
+        "OTHER"
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "raisedOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "bureauResponseDueOn": {
+      "type": "string",
+      "format": "date",
+      "description": "The bureau's own due date (configuration); SMSS runs its own BR-CMP-002 clock."
+    }
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/bank-transfer-status.json",
+  "title": "SIM-BANK credit transfer final status",
+  "description": "Final status of POST /payments: ACSC settled or RJCT with an ISO 20022 reason. Sent by SIM-BANK (port Payout) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-BANK",
+  "x-port": "Payout",
+  "type": "object",
+  "required": [
+    "paymentId",
+    "endToEndId",
+    "transactionStatus",
+    "debtorAccount",
+    "amount",
+    "currency",
+    "statusDateTime"
+  ],
+  "properties": {
+    "paymentId": {
+      "type": "string"
+    },
+    "endToEndId": {
+      "type": "string"
+    },
+    "instructionId": {
+      "type": "string"
+    },
+    "transactionStatus": {
+      "type": "string",
+      "enum": [
+        "ACSC",
+        "RJCT"
+      ]
+    },
+    "statusReasonCode": {
+      "type": "string"
+    },
+    "statusReasonText": {
+      "type": "string"
+    },
+    "debtorAccount": {
+      "type": "string",
+      "description": "Paying MFI account."
+    },
+    "creditorAccount": {
+      "type": "string"
+    },
+    "paymentRoute": {
+      "type": "string",
+      "enum": [
+        "TIPS",
+        "EFT",
+        "INTERNAL"
+      ]
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^\\d{1,16}\\.\\d{2}$",
+      "description": "TZS, two decimals (NUMERIC(18,2))."
+    },
+    "currency": {
+      "const": "TZS"
+    },
+    "valueDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "settlementDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "bankReference": {
+      "type": "string"
+    },
+    "statusDateTime": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "if": {
+    "properties": {
+      "transactionStatus": {
+        "const": "ACSC"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "valueDate",
+      "bankReference"
+    ]
+  }
+}

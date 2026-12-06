@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/ins-claim-decision.json",
+  "title": "SIM-INS claim decision",
+  "description": "Insurer's decision from the console or an auto-approve rule. Proceeds of APPROVED / PARTIALLY_APPROVED are paid as a SIM-BANK credit (its own bank-credit-notification follows). Sent by SIM-INS (port Insurance) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-INS",
+  "x-port": "Insurance",
+  "type": "object",
+  "required": [
+    "claimNumber",
+    "policyNumber",
+    "decision",
+    "claimAmount",
+    "decidedOn"
+  ],
+  "properties": {
+    "claimNumber": {
+      "type": "string"
+    },
+    "claimantReference": {
+      "type": "string"
+    },
+    "policyNumber": {
+      "type": "string"
+    },
+    "certificateNo": {
+      "type": "string"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "APPROVED",
+        "PARTIALLY_APPROVED",
+        "REJECTED"
+      ]
+    },
+    "claimAmount": {
+      "type": "string",
+      "pattern": "^\\d{1,16}\\.\\d{2}$",
+      "description": "TZS, two decimals (NUMERIC(18,2))."
+    },
+    "approvedAmount": {
+      "type": "string",
+      "pattern": "^\\d{1,16}\\.\\d{2}$",
+      "description": "TZS, two decimals (NUMERIC(18,2))."
+    },
+    "decisionReason": {
+      "type": "string"
+    },
+    "decidedOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "payment": {
+      "type": "object",
+      "required": [
+        "paymentReference",
+        "accountNumber",
+        "amount",
+        "valueDate"
+      ],
+      "properties": {
+        "paymentReference": {
+          "type": "string",
+          "description": "SIM-BANK entryReference."
+        },
+        "bankProfile": {
+          "type": "string"
+        },
+        "accountNumber": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "string",
+          "pattern": "^\\d{1,16}\\.\\d{2}$",
+          "description": "TZS, two decimals (NUMERIC(18,2))."
+        },
+        "valueDate": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "decision": {
+        "enum": [
+          "APPROVED",
+          "PARTIALLY_APPROVED"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "approvedAmount",
+      "payment"
+    ]
+  }
+}

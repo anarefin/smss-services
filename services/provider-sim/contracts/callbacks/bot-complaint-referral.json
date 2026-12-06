@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/bot-complaint-referral.json",
+  "title": "SIM-BOT complaint referral",
+  "description": "BoT refers a complaint to the MFI (FR-CMP-030 BoT referral channel); injected from the console. Sent by SIM-BOT (port RegulatorySubmission) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-BOT",
+  "x-port": "RegulatorySubmission",
+  "type": "object",
+  "required": [
+    "referralNo",
+    "institutionCode",
+    "referredAt",
+    "complainant",
+    "category",
+    "description"
+  ],
+  "properties": {
+    "referralNo": {
+      "type": "string"
+    },
+    "institutionCode": {
+      "type": "string"
+    },
+    "referredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "receivedByBotOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "complainant": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "msisdn": {
+          "type": "string",
+          "pattern": "^2557\\d{8}$"
+        }
+      }
+    },
+    "memberNationalId": {
+      "type": "string",
+      "pattern": "^\\d{20}$"
+    },
+    "loanReference": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    }
+  }
+}

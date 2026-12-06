@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/mm-ussd-push-result.json",
+  "title": "SIM-MM USSD push answer",
+  "description": "Answer of the simulated customer to POST /c2b/ussd-push. ResultCode 0 approved (a C2B confirmation follows), 1032 declined (PhoneNumber ending 2), 1037 no answer (ending 3). CallbackMetadata items on approval: Amount, ReceiptNumber, TransactionDate, PhoneNumber, BusinessShortCode, ValueDate. Sent by SIM-MM (port Collection) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-MM",
+  "x-port": "Collection",
+  "type": "object",
+  "required": [
+    "Body"
+  ],
+  "properties": {
+    "Body": {
+      "type": "object",
+      "required": [
+        "stkCallback"
+      ],
+      "properties": {
+        "stkCallback": {
+          "type": "object",
+          "required": [
+            "MerchantRequestID",
+            "CheckoutRequestID",
+            "ResultCode",
+            "ResultDesc"
+          ],
+          "properties": {
+            "MerchantRequestID": {
+              "type": "string"
+            },
+            "CheckoutRequestID": {
+              "type": "string"
+            },
+            "ResultCode": {
+              "type": "integer"
+            },
+            "ResultDesc": {
+              "type": "string"
+            },
+            "CallbackMetadata": {
+              "type": "object",
+              "required": [
+                "Item"
+              ],
+              "properties": {
+                "Item": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "Name",
+                      "Value"
+                    ],
+                    "properties": {
+                      "Name": {
+                        "type": "string"
+                      },
+                      "Value": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

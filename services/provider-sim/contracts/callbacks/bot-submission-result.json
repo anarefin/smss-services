@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/bot-submission-result.json",
+  "title": "SIM-BOT acknowledgement or rejection",
+  "description": "Result of POST /returns. §19.4: file name containing REJECT or a reject-next rule → REJECTED. Sent by SIM-BOT (port RegulatorySubmission) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-BOT",
+  "x-port": "RegulatorySubmission",
+  "type": "object",
+  "required": [
+    "submissionNo",
+    "fileName",
+    "returnCode",
+    "institutionCode",
+    "status",
+    "processedAt"
+  ],
+  "properties": {
+    "submissionNo": {
+      "type": "string"
+    },
+    "fileName": {
+      "type": "string"
+    },
+    "returnCode": {
+      "type": "string"
+    },
+    "reportingPeriod": {
+      "type": "string"
+    },
+    "institutionCode": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACKNOWLEDGED",
+        "REJECTED"
+      ]
+    },
+    "acknowledgementRef": {
+      "type": "string"
+    },
+    "rejectionReasonCode": {
+      "type": "string",
+      "enum": [
+        "STRUCTURE_INVALID",
+        "UNSUPPORTED_FORMAT_VERSION",
+        "TEMPLATE_UNKNOWN",
+        "PERIOD_MISMATCH",
+        "REJECTED_BY_REGULATOR"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "processedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "ACKNOWLEDGED"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "acknowledgementRef"
+    ]
+  },
+  "else": {
+    "required": [
+      "rejectionReasonCode"
+    ]
+  }
+}

@@ -1,0 +1,1341 @@
+# provider-sim simulated provider surface: SIM-MM mobile money (five profiles) (CC-005). OpenAPI 3.1, served by provider-sim,
+# called only by integration-hub. Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: SIM-MM mobile money (five profiles)
+  version: 1.0.0
+  summary: Simulated mobile-money B2C payout, status query, name lookup, USSD push, C2B and daily wallet statements (§19.3).
+  description: |-
+    Replaces INT-MM. Ports Payout, Collection, AccountNameLookup, StatementFetch. Profiles sim-mpesa, sim-mixx, sim-airtel, sim-halopesa, sim-azampesa share this surface and differ in finality rules.
+
+    **Finality rules per profile (SIM-010, configuration [Default], machine-readable in `components.x-finality-profiles`).** The five profiles differ on purpose so FR-SHR-043 meets different provider behaviour; every rule differs between at least two profiles.
+
+    | Profile | Final callback | Interim callback | Callback is settlement evidence | Status query | Reversal window | Settlement lag | Statement day cut-off (EAT) |
+    |---|---|---|---|---|---|---|---|
+    | sim-mpesa | `ResultCode` 0 Completed / non-zero Failed | no | yes | available | 24 h | T+0 | 00:00 |
+    | sim-mixx | second callback (`ResultType` 0); first is `ResultType` 1 Pending | yes | yes | available 60 s after acceptance (Pending before) | 72 h | T+1 | 00:00 |
+    | sim-airtel | `ResultCode` 0 / non-zero | no | yes | available | 6 h | T+0 | 18:00 |
+    | sim-halopesa | none: the callback is provisional; only a status query `Completed`/`Failed` or the statement settles | no | no | available | 7 days | T+1 | 00:00 |
+    | sim-azampesa | `ResultCode` 0 / non-zero | no | yes | **not available** (`501 SIM_OPERATION_NOT_SUPPORTED`); timeouts settle only from the statement | 48 h | T+2 | 21:00 |
+
+    Provider result codes (`ResultCode`, `ReasonCode`) are listed in `components.x-result-codes`.
+
+    - **Caller.** Only integration-hub (SIM-001). Every call carries the hub's Keycloak client-credentials JWT (`Authorization: Bearer`, D-14; anything else `403 SIM_CALLER_NOT_HUB`) and the per-MFI simulator credential of the hub's binding for this profile in `X-Sim-Api-Key` (the stand-in for the provider's own API key, basic auth or certificate). provider-sim resolves the MFI from that credential, never from the body (ticket provider-sim#02); how the credential generated at onboarding stage 2 reaches provider-sim is an open item (services/provider-sim/CONTRACTS.md).
+    - **Provider-shaped on purpose.** Field names, status values, reason codes, references and time formats are this provider's own, not the hub's port model, so the hub adapter does real mapping to the port and the provider-neutral outcome taxonomy (ACCEPTED, SUCCEEDED, FAILED with provider-neutral reason code, UNKNOWN, UNAVAILABLE; CONTRACTS-INDEX INT-001). The mapping notes in each operation are guidance for the adapter, not part of the provider surface.
+    - **Business results versus transport errors.** A business outcome (no record, failed payout, rejected file, declined push) is a normal 2xx response or callback carrying the provider's status and reason code, as a real provider answers. Transport-level refusals (auth, validation, idempotency, outage, simulated 5xx) are RFC 9457 `application/problem+json` with a stable `code` (`components.x-problem-codes`). A TIMEOUT outcome sends no response at all: the connection is held up to `sim.timeout.max-hold` ([Default] 30 s) and closed, while the operation still completes behind it (SIM-004).
+    - **Writes.** Every POST requires `Idempotency-Key` (UUID, §18.1): a replay returns the stored response with `Idempotent-Replayed: true`; another body is `409 IDEMPOTENCY_CONFLICT`. The provider's own reference is deduplicated as well (`409 SIM_DUPLICATE_REFERENCE`).
+    - **Outcomes.** Decided by the scenario engine (override → rule → profile default, SIM-003); §19.4 default triggers are named where they shape a response. Deterministic for the same seed, rules and inputs (SIM-005). Times come from the simulated clock (SIM-007).
+    - **Callbacks.** Asynchronous results are POSTed by provider-sim to the hub's callback endpoint for the binding (the only outbound call provider-sim makes, SIM-001; endpoint owned by integration-hub#01). Bodies are the JSON Schemas in `../callbacks/` (listed under `webhooks`), signed with HMAC-SHA256 per (MFI, profile); see `../callbacks/README.md`.
+    - **Absent in production.** provider-sim is never deployed to production (§19.8 step 5, INT-007); every record the hub creates from these surfaces carries `provider_mode = SIMULATED`.
+    - **Values.** Money as strings with two decimals (TZS, NUMERIC(18,2)), never JSON numbers, in every field named as an amount or balance.
+servers:
+- url: /providers/mm/{profile}
+  description: On provider-sim; one base path per mobile-money profile.
+  variables:
+    profile:
+      enum:
+      - sim-mpesa
+      - sim-mixx
+      - sim-airtel
+      - sim-halopesa
+      - sim-azampesa
+      default: sim-mpesa
+      description: SIM-MM profile; each has its own finality rules (SIM-010).
+security:
+- hubToken: []
+  simCredential: []
+tags:
+- name: Payout
+- name: Name lookup
+- name: Collection
+- name: Statement
+paths:
+  /b2c/payments:
+    post:
+      operationId: b2cPayment
+      summary: B2C payout to a wallet
+      tags:
+      - Payout
+      description: |-
+        Payout port. Synchronous acceptance; the result follows as `callbacks/mm-payout-result.json` per the profile's finality rules. Each succeeded payout is a debit in the simulator's own wallet ledger.
+
+        | §19.4 trigger (PartyB last three digits) | Outcome |
+        |---|---|
+        | 000–899 | succeeded; final callback after 2 s [Default] (profile `default_callback_delay`) |
+        | 901 / 902 | failed callback, `ResultCode` 2001 unregistered wallet / 2002 wallet limit exceeded |
+        | 903 | TIMEOUT, no callback; status query returns Completed after 10 minutes (simulated) |
+        | 904 | TIMEOUT, no callback; status query returns Failed |
+        | 905 | accepted, Pending for 24 hours, then Failed (`ResultCode` 2003 expired) |
+        | 906 / 907 | succeeded with a duplicate callback / with the callback arriving after a status query resolved |
+        | 908 | succeeded, then provider reversal one hour later (`callbacks/mm-reversal.json`) |
+        | 910 | succeeded, callback unsigned (hub rejects it; status query settles) |
+        | Amount above the MFI's simulated float | failed callback, `ResultCode` 1 insufficient funds; float never negative |
+
+        On sim-azampesa (no status query) 903/904 settle from the statement only; on sim-mixx every succeeded payout first sends a Pending interim callback.
+
+        Hub mapping guidance: `ResponseCode` 0 → ACCEPTED; final callback `ResultCode` 0 → SUCCEEDED (except sim-halopesa, where it stays ACCEPTED until a status query or statement), non-zero → FAILED with the provider code mapped; no response → UNKNOWN; 503 → UNAVAILABLE.
+
+        Stable problem codes: `SIM_DUPLICATE_REFERENCE`, `SIM_CREDENTIAL_MFI_MISMATCH`, `SIM_PROVIDER_ERROR`, `SIM_UNKNOWN_PROFILE`, `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - SIM_DUPLICATE_REFERENCE
+      - SIM_CREDENTIAL_MFI_MISMATCH
+      - SIM_PROVIDER_ERROR
+      - SIM_UNKNOWN_PROFILE
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - REQUEST_TOO_LARGE
+      - VALIDATION_FAILED
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/B2CPaymentRequest'
+      responses:
+        '200':
+          description: Accepted for processing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2CAcceptedResponse'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: 'Bad request: IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CREDENTIAL_MFI_MISMATCH, SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: 'Not found: SIM_UNKNOWN_PROFILE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: 'Conflict: SIM_DUPLICATE_REFERENCE, IDEMPOTENCY_CONFLICT.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: 'Too large: REQUEST_TOO_LARGE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: SIM_PROVIDER_ERROR, INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+  /transactions/status-query:
+    post:
+      operationId: transactionStatusQuery
+      summary: Transaction status query
+      tags:
+      - Payout
+      description: |-
+        Payout port status query by `TransactionID` or `OriginatorConversationID`. Availability depends on the profile (finality table). Answers from the simulator's own ledger, also after a dropped callback; a query may resolve before a LATE_CALLBACK (§19.4 907). Hub mapping: Completed → SUCCEEDED, Failed → FAILED, Pending → ACCEPTED, Reversed → reversal evidence, NotFound → FAILED only after the profile's acceptance window (else UNKNOWN).
+
+        Stable problem codes: `SIM_CREDENTIAL_MFI_MISMATCH`, `SIM_PROVIDER_ERROR`, `SIM_UNKNOWN_PROFILE`, `SIM_OPERATION_NOT_SUPPORTED`, `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - SIM_CREDENTIAL_MFI_MISMATCH
+      - SIM_PROVIDER_ERROR
+      - SIM_UNKNOWN_PROFILE
+      - SIM_OPERATION_NOT_SUPPORTED
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - REQUEST_TOO_LARGE
+      - VALIDATION_FAILED
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionStatusRequest'
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionStatusResponse'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: 'Bad request: IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CREDENTIAL_MFI_MISMATCH, SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: 'Not found: SIM_UNKNOWN_PROFILE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: 'Conflict: IDEMPOTENCY_CONFLICT.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: 'Too large: REQUEST_TOO_LARGE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: SIM_PROVIDER_ERROR, INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '501':
+          description: 'Not implemented by this provider profile: SIM_OPERATION_NOT_SUPPORTED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+  /accounts/name-lookup:
+    post:
+      operationId: accountNameLookup
+      summary: Registered name of a wallet
+      tags:
+      - Name lookup
+      description: |-
+        AccountNameLookup port. Returns the wallet registry name. §19.4: MSISDN last three digits 909 → the registered name differs from the member name (process A, E4); unregistered wallet → `ResultCode` 2001.
+
+        Stable problem codes: `SIM_DUPLICATE_REFERENCE`, `SIM_PROVIDER_ERROR`, `SIM_UNKNOWN_PROFILE`, `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - SIM_DUPLICATE_REFERENCE
+      - SIM_PROVIDER_ERROR
+      - SIM_UNKNOWN_PROFILE
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - REQUEST_TOO_LARGE
+      - VALIDATION_FAILED
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameLookupRequest'
+      responses:
+        '200':
+          description: Lookup result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NameLookupResponse'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: 'Bad request: IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: 'Not found: SIM_UNKNOWN_PROFILE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: 'Conflict: SIM_DUPLICATE_REFERENCE, IDEMPOTENCY_CONFLICT.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: 'Too large: REQUEST_TOO_LARGE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: SIM_PROVIDER_ERROR, INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+  /c2b/ussd-push:
+    post:
+      operationId: ussdPush
+      summary: USSD (STK) push payment request
+      tags:
+      - Collection
+      description: |-
+        Collection port. Asks the simulated customer to approve a payment to the MFI's short code; the answer comes as `callbacks/mm-ussd-push-result.json` and, when approved, a C2B confirmation (`callbacks/mm-c2b-confirmation.json`). §19.4: PhoneNumber ending 2 → customer declines (`ResultCode` 1032); ending 3 → no answer (`ResultCode` 1037 timeout); any other ending approves.
+
+        Stable problem codes: `SIM_DUPLICATE_REFERENCE`, `SIM_CREDENTIAL_MFI_MISMATCH`, `SIM_PROVIDER_ERROR`, `SIM_UNKNOWN_PROFILE`, `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - SIM_DUPLICATE_REFERENCE
+      - SIM_CREDENTIAL_MFI_MISMATCH
+      - SIM_PROVIDER_ERROR
+      - SIM_UNKNOWN_PROFILE
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - REQUEST_TOO_LARGE
+      - VALIDATION_FAILED
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UssdPushRequest'
+      responses:
+        '200':
+          description: Push sent to the customer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UssdPushAcceptedResponse'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: 'Bad request: IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CREDENTIAL_MFI_MISMATCH, SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: 'Not found: SIM_UNKNOWN_PROFILE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: 'Conflict: SIM_DUPLICATE_REFERENCE, IDEMPOTENCY_CONFLICT.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: 'Too large: REQUEST_TOO_LARGE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: SIM_PROVIDER_ERROR, INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+  /statements:
+    get:
+      operationId: walletStatement
+      summary: Daily wallet statement
+      tags:
+      - Statement
+      description: |-
+        StatementFetch port. Generated only from the simulator's own wallet ledger (SIM-002): a payout recorded as succeeded is a line even if its callback was dropped. Day boundaries follow the profile's statement cut-off; `ValueDate` follows its settlement lag. Options from rules (duplicate line, unmatched line, delayed one day). CSV has the same columns as `Lines`.
+
+        Stable problem codes: `SIM_CREDENTIAL_MFI_MISMATCH`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_STATEMENT_NOT_READY`, `NOT_ACCEPTABLE`, `SIM_CALLER_NOT_HUB`, `SIM_CREDENTIAL_INVALID`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+      x-callers:
+      - integration-hub (client-credentials) + X-Sim-Api-Key
+      x-problem-codes:
+      - SIM_CREDENTIAL_MFI_MISMATCH
+      - SIM_UNKNOWN_PROFILE
+      - SIM_UNKNOWN_ACCOUNT
+      - SIM_STATEMENT_NOT_READY
+      - NOT_ACCEPTABLE
+      - SIM_CALLER_NOT_HUB
+      - SIM_CREDENTIAL_INVALID
+      - SIM_OUTAGE_ACTIVE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      - VALIDATION_FAILED
+      parameters:
+      - name: ShortCode
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: ^\d{5,7}$
+      - name: Date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+          examples:
+          - '2026-12-05'
+      responses:
+        '200':
+          description: Statement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletStatement'
+            text/csv:
+              schema:
+                type: string
+                contentMediaType: text/csv
+        '400':
+          description: 'Bad request: VALIDATION_FAILED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: 'Unauthenticated: SIM_CREDENTIAL_INVALID, UNAUTHENTICATED.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: 'Forbidden: SIM_CREDENTIAL_MFI_MISMATCH, SIM_CALLER_NOT_HUB, FORBIDDEN.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: 'Not found: SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '406':
+          description: 'Not acceptable: NOT_ACCEPTABLE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: 'Conflict: SIM_STATEMENT_NOT_READY.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: 'Internal error: INTERNAL_ERROR.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: 'Service unavailable: SIM_OUTAGE_ACTIVE.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            RetryAfter:
+              $ref: '#/components/headers/RetryAfter'
+webhooks:
+  mm-payout-result:
+    post:
+      operationId: callback_mm_payout_result
+      summary: B2C payout result
+      description: |-
+        After POST /b2c/payments; interim (sim-mixx) and final per finality rules.
+
+        Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - name: X-Sim-Callback-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+      - name: X-Sim-Profile
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Provider profile that sent the callback, e.g. sim-mpesa.
+      - name: X-Sim-Credential-Id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Id (never the secret) of the per-MFI credential of the binding; tells the hub which MFI.
+      - name: X-Sim-Timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^\d{10}$
+        description: Unix seconds (simulated clock) used in the signature; absent on an UNSIGNED callback.
+      - name: X-Sim-Signature
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+        description: '`sha256=` + lower-case hex HMAC-SHA256(secret of (MFI, profile), X-Sim-Timestamp + "." + raw body).
+          Absent on an UNSIGNED callback (§19.4 trigger 910), wrong on a MALFORMED one.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../callbacks/mm-payout-result.json
+      responses:
+        2XX:
+          description: Acknowledged by the hub.
+        default:
+          description: Not acknowledged; retried. The hub answers problem+json.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  mm-c2b-confirmation:
+    post:
+      operationId: callback_mm_c2b_confirmation
+      summary: C2B payment confirmation
+      description: |-
+        Console-triggered C2B payment or approved USSD push.
+
+        Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - name: X-Sim-Callback-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+      - name: X-Sim-Profile
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Provider profile that sent the callback, e.g. sim-mpesa.
+      - name: X-Sim-Credential-Id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Id (never the secret) of the per-MFI credential of the binding; tells the hub which MFI.
+      - name: X-Sim-Timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^\d{10}$
+        description: Unix seconds (simulated clock) used in the signature; absent on an UNSIGNED callback.
+      - name: X-Sim-Signature
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+        description: '`sha256=` + lower-case hex HMAC-SHA256(secret of (MFI, profile), X-Sim-Timestamp + "." + raw body).
+          Absent on an UNSIGNED callback (§19.4 trigger 910), wrong on a MALFORMED one.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../callbacks/mm-c2b-confirmation.json
+      responses:
+        2XX:
+          description: Acknowledged by the hub.
+        default:
+          description: Not acknowledged; retried. The hub answers problem+json.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  mm-ussd-push-result:
+    post:
+      operationId: callback_mm_ussd_push_result
+      summary: USSD push answer
+      description: |-
+        After POST /c2b/ussd-push.
+
+        Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - name: X-Sim-Callback-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+      - name: X-Sim-Profile
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Provider profile that sent the callback, e.g. sim-mpesa.
+      - name: X-Sim-Credential-Id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Id (never the secret) of the per-MFI credential of the binding; tells the hub which MFI.
+      - name: X-Sim-Timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^\d{10}$
+        description: Unix seconds (simulated clock) used in the signature; absent on an UNSIGNED callback.
+      - name: X-Sim-Signature
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+        description: '`sha256=` + lower-case hex HMAC-SHA256(secret of (MFI, profile), X-Sim-Timestamp + "." + raw body).
+          Absent on an UNSIGNED callback (§19.4 trigger 910), wrong on a MALFORMED one.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../callbacks/mm-ussd-push-result.json
+      responses:
+        2XX:
+          description: Acknowledged by the hub.
+        default:
+          description: Not acknowledged; retried. The hub answers problem+json.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  mm-reversal:
+    post:
+      operationId: callback_mm_reversal
+      summary: Provider reversal
+      description: |-
+        §19.4 trigger 908 or console POST /mm/{profile}/reversals.
+
+        Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - name: X-Sim-Callback-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+      - name: X-Sim-Profile
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Provider profile that sent the callback, e.g. sim-mpesa.
+      - name: X-Sim-Credential-Id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Id (never the secret) of the per-MFI credential of the binding; tells the hub which MFI.
+      - name: X-Sim-Timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^\d{10}$
+        description: Unix seconds (simulated clock) used in the signature; absent on an UNSIGNED callback.
+      - name: X-Sim-Signature
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+        description: '`sha256=` + lower-case hex HMAC-SHA256(secret of (MFI, profile), X-Sim-Timestamp + "." + raw body).
+          Absent on an UNSIGNED callback (§19.4 trigger 910), wrong on a MALFORMED one.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../callbacks/mm-reversal.json
+      responses:
+        2XX:
+          description: Acknowledged by the hub.
+        default:
+          description: Not acknowledged; retried. The hub answers problem+json.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    hubToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: integration-hub Keycloak client-credentials token (D-14, SIM-001).
+    simCredential:
+      type: apiKey
+      in: header
+      name: X-Sim-Api-Key
+      description: Per-MFI, per-profile simulator credential presented by the hub's binding (FR-PLT-040, onboarding stage
+        2; provisioning is an open item).
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'UUID chosen by the caller, required on every state-changing POST and PATCH (§18.1, smss-chassis IdempotencyFilter).
+        A replay returns the stored response with Idempotent-Replayed: true; the same key with another body or principal gives
+        409 IDEMPOTENCY_CONFLICT. Kept 7 days [Default].'
+      schema:
+        type: string
+        format: uuid
+  headers:
+    IdempotentReplayed:
+      description: true when the response is a replay of a stored one.
+      schema:
+        type: string
+        enum:
+        - 'true'
+    RetryAfter:
+      description: 'Seconds until the caller may retry (outage windows: until the window ends).'
+      schema:
+        type: integer
+        minimum: 0
+  schemas:
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
+        omitted. Title and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
+        errors:
+          type: array
+          description: Bean-validation failures; never carries the rejected value.
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+    B2CPaymentRequest:
+      type: object
+      required:
+      - OriginatorConversationID
+      - CommandID
+      - Amount
+      - PartyA
+      - PartyB
+      properties:
+        OriginatorConversationID:
+          type: string
+          maxLength: 64
+          description: Caller's unique id; the provider deduplicates on it.
+        CommandID:
+          type: string
+          enum:
+          - BusinessPayment
+          - SalaryPayment
+          - PromotionPayment
+        Amount:
+          type: string
+          pattern: ^\d{1,16}\.\d{2}$
+          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+          examples:
+          - '184600.00'
+        Currency:
+          type: string
+          const: TZS
+        PartyA:
+          type: string
+          pattern: ^\d{5,7}$
+          description: MFI paybill / till / B2C short code.
+        PartyB:
+          type: string
+          pattern: ^2557\d{8}$
+          description: Synthetic MSISDN in the 2557 format, flagged as a test number (SIM-008).
+          examples:
+          - '255712345901'
+        Remarks:
+          type: string
+          maxLength: 100
+        Occasion:
+          type: string
+          maxLength: 100
+    B2CAcceptedResponse:
+      type: object
+      required:
+      - ConversationID
+      - OriginatorConversationID
+      - ResponseCode
+      - ResponseDescription
+      properties:
+        ConversationID:
+          type: string
+          description: Provider conversation id.
+        OriginatorConversationID:
+          type: string
+        ResponseCode:
+          type: string
+          const: '0'
+        ResponseDescription:
+          type: string
+    TransactionStatusRequest:
+      type: object
+      required:
+      - PartyA
+      anyOf:
+      - required:
+        - TransactionID
+      - required:
+        - OriginatorConversationID
+      properties:
+        TransactionID:
+          type: string
+        OriginatorConversationID:
+          type: string
+        PartyA:
+          type: string
+          pattern: ^\d{5,7}$
+          description: MFI paybill / till / B2C short code.
+    TransactionStatusResponse:
+      type: object
+      required:
+      - ResultCode
+      - ResultDesc
+      - TransactionStatus
+      properties:
+        ResultCode:
+          type: string
+          description: 0 query succeeded.
+        ResultDesc:
+          type: string
+        TransactionStatus:
+          type: string
+          enum:
+          - Completed
+          - Failed
+          - Pending
+          - Reversed
+          - NotFound
+        ReasonCode:
+          type: string
+          description: Provider failure code when Failed (see x-result-codes).
+        TransactionID:
+          type: string
+          description: Provider transaction id (receipt).
+        ConversationID:
+          type: string
+        OriginatorConversationID:
+          type: string
+        Amount:
+          type: string
+          pattern: ^\d{1,16}\.\d{2}$
+          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+          examples:
+          - '184600.00'
+        ReceiverParty:
+          type: string
+          description: MSISDN - registered name.
+        TransactionCompletedDateTime:
+          type: string
+          pattern: ^\d{14}$
+          description: YYYYMMDDHHmmss, EAT (simulated clock).
+        ValueDate:
+          type: string
+          format: date
+          examples:
+          - '2026-12-05'
+        ReversalTransactionID:
+          type: string
+    NameLookupRequest:
+      type: object
+      required:
+      - MSISDN
+      - RequestRef
+      properties:
+        MSISDN:
+          type: string
+          pattern: ^2557\d{8}$
+          description: Synthetic MSISDN in the 2557 format, flagged as a test number (SIM-008).
+          examples:
+          - '255712345901'
+        RequestRef:
+          type: string
+          maxLength: 40
+    NameLookupResponse:
+      type: object
+      required:
+      - ResultCode
+      - ResultDesc
+      - MSISDN
+      properties:
+        ResultCode:
+          type: string
+          enum:
+          - '0'
+          - '2001'
+        ResultDesc:
+          type: string
+        MSISDN:
+          type: string
+          pattern: ^2557\d{8}$
+          description: Synthetic MSISDN in the 2557 format, flagged as a test number (SIM-008).
+          examples:
+          - '255712345901'
+        FirstName:
+          type: string
+        MiddleName:
+          type: string
+        LastName:
+          type: string
+        AccountStatus:
+          type: string
+          enum:
+          - Active
+          - Suspended
+    UssdPushRequest:
+      type: object
+      required:
+      - BusinessShortCode
+      - PhoneNumber
+      - Amount
+      - AccountReference
+      - ThirdPartyReference
+      properties:
+        BusinessShortCode:
+          type: string
+          pattern: ^\d{5,7}$
+          description: MFI paybill / till / B2C short code.
+        PhoneNumber:
+          type: string
+          pattern: ^2557\d{8}$
+          description: Synthetic MSISDN in the 2557 format, flagged as a test number (SIM-008).
+          examples:
+          - '255712345901'
+        Amount:
+          type: string
+          pattern: ^\d{1,16}\.\d{2}$
+          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+          examples:
+          - '184600.00'
+        AccountReference:
+          type: string
+          maxLength: 40
+        TransactionDesc:
+          type: string
+          maxLength: 60
+        ThirdPartyReference:
+          type: string
+          maxLength: 64
+          description: Caller's unique id.
+    UssdPushAcceptedResponse:
+      type: object
+      required:
+      - MerchantRequestID
+      - CheckoutRequestID
+      - ResponseCode
+      properties:
+        MerchantRequestID:
+          type: string
+        CheckoutRequestID:
+          type: string
+        ResponseCode:
+          type: string
+          const: '0'
+        ResponseDescription:
+          type: string
+        CustomerMessage:
+          type: string
+    WalletStatement:
+      type: object
+      required:
+      - StatementId
+      - ShortCode
+      - StatementDate
+      - OpeningBalance
+      - ClosingBalance
+      - Lines
+      properties:
+        StatementId:
+          type: string
+        ShortCode:
+          type: string
+          pattern: ^\d{5,7}$
+          description: MFI paybill / till / B2C short code.
+        OrganisationName:
+          type: string
+        StatementDate:
+          type: string
+          format: date
+          examples:
+          - '2026-12-05'
+        OpeningBalance:
+          type: string
+          pattern: ^-?\d{1,16}\.\d{2}$
+          description: Signed TZS amount, two decimals, NUMERIC(18,2).
+        ClosingBalance:
+          type: string
+          pattern: ^-?\d{1,16}\.\d{2}$
+          description: Signed TZS amount, two decimals, NUMERIC(18,2).
+        TotalPaidIn:
+          type: string
+          pattern: ^\d{1,16}\.\d{2}$
+          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+          examples:
+          - '184600.00'
+        TotalWithdrawn:
+          type: string
+          pattern: ^\d{1,16}\.\d{2}$
+          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+          examples:
+          - '184600.00'
+        GeneratedAt:
+          type: string
+          pattern: ^\d{14}$
+          description: YYYYMMDDHHmmss, EAT (simulated clock).
+        Lines:
+          type: array
+          items:
+            type: object
+            required:
+            - ReceiptNo
+            - CompletionTime
+            - TransactionStatus
+            - Balance
+            - ValueDate
+            properties:
+              ReceiptNo:
+                type: string
+                description: Provider TransactionID.
+              CompletionTime:
+                type: string
+                pattern: ^\d{14}$
+                description: YYYYMMDDHHmmss, EAT (simulated clock).
+              InitiationTime:
+                type: string
+                pattern: ^\d{14}$
+                description: YYYYMMDDHHmmss, EAT (simulated clock).
+              Details:
+                type: string
+              ReasonType:
+                type: string
+                examples:
+                - Business Payment to Customer
+                - Pay Bill Online
+                - Reversal
+              TransactionStatus:
+                type: string
+                enum:
+                - Completed
+                - Reversed
+              PaidIn:
+                type: string
+                pattern: ^\d{1,16}\.\d{2}$
+                description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+                examples:
+                - '184600.00'
+              Withdrawn:
+                type: string
+                pattern: ^\d{1,16}\.\d{2}$
+                description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+                examples:
+                - '184600.00'
+              Balance:
+                type: string
+                pattern: ^-?\d{1,16}\.\d{2}$
+                description: Signed TZS amount, two decimals, NUMERIC(18,2).
+              OtherPartyInfo:
+                type: string
+              BillRefNumber:
+                type: string
+              LinkedTransactionID:
+                type: string
+              ValueDate:
+                type: string
+                format: date
+                examples:
+                - '2026-12-05'
+  x-problem-codes:
+    VALIDATION_FAILED:
+      status: 400
+      when: Bean validation, unreadable body, bad parameter or header (chassis).
+    IDEMPOTENCY_KEY_REQUIRED:
+      status: 400
+      when: POST/PATCH without a UUID Idempotency-Key (chassis).
+    IDEMPOTENCY_CONFLICT:
+      status: 409
+      when: Idempotency-Key reused with another method, path, query or body, or by another principal (chassis).
+    UNAUTHENTICATED:
+      status: 401
+      when: No or invalid bearer token (chassis).
+    FORBIDDEN:
+      status: 403
+      when: Token lacks the client or data scope (chassis).
+    NOT_FOUND:
+      status: 404
+      when: No such resource for the MFI in scope (chassis).
+    NOT_ACCEPTABLE:
+      status: 406
+      when: Accept names no media type the operation offers (chassis).
+    UNSUPPORTED_MEDIA_TYPE:
+      status: 415
+      when: Request content type not offered by the operation (chassis).
+    REQUEST_TOO_LARGE:
+      status: 413
+      when: Body over the request size cap (chassis).
+    RATE_LIMITED:
+      status: 429
+      when: APISIX or service rate limit; Retry-After set (chassis).
+    INTERNAL_ERROR:
+      status: 500
+      when: Unexpected; details only in the server log (chassis).
+    INVALID_PAGINATION:
+      status: 400
+      when: limit outside 1..500 or unreadable cursor (chassis).
+    SIM_CALLER_NOT_HUB:
+      status: 403
+      when: 'The bearer token is not integration-hub''s client-credentials token (SIM-001: provider-sim accepts provider-facing
+        calls only from the hub).'
+    SIM_CREDENTIAL_INVALID:
+      status: 401
+      when: X-Sim-Api-Key missing, unknown, revoked or issued for another profile; the simulated stand-in for the provider's
+        own credential check.
+    SIM_CREDENTIAL_MFI_MISMATCH:
+      status: 403
+      when: A field naming the account holder (short code, account, sender ID, institution code, policy) does not belong to
+        the MFI of the credential.
+    SIM_UNKNOWN_PROFILE:
+      status: 404
+      when: The profile in the base path is not configured in this environment.
+    SIM_UNKNOWN_ACCOUNT:
+      status: 404
+      when: The short code, account or list named does not exist at this provider.
+    SIM_DUPLICATE_REFERENCE:
+      status: 409
+      when: The provider-side reference (OriginatorConversationID, endToEndId, clientReference, fileName for the period) was
+        already used with different content; providers deduplicate on their own reference as well as on Idempotency-Key.
+    SIM_OPERATION_NOT_SUPPORTED:
+      status: 501
+      when: 'The profile''s finality rules have no such operation, e.g. a status query on a SIM-MM profile with `status_query:
+        NOT_AVAILABLE` (SIM-010).'
+    SIM_STATEMENT_NOT_READY:
+      status: 409
+      when: The statement day has not closed in simulated time, or the statement-delay option holds it back one day (§19.4).
+    SIM_OUTAGE_ACTIVE:
+      status: 503
+      when: An outage window is open for the profile (POST /outages); every call fails fast (SIM-004). Retry-After gives the
+        window end when known.
+    SIM_PROVIDER_UNAVAILABLE:
+      status: 503
+      when: Scenario outcome PROVIDER_UNAVAILABLE for this call (e.g. SIM-NIDA 9004, SIM-CRB 9012).
+    SIM_PROVIDER_ERROR:
+      status: 500
+      when: Scenario outcome HTTP_5XX; the status is the rule's http_status (500 to 599, default 500).
+  x-finality-profiles:
+    sim-mpesa:
+      final_callback_statuses:
+      - ResultCode 0 (Completed)
+      - any other ResultCode (Failed)
+      interim_callback: false
+      callback_is_evidence: true
+      status_query: AVAILABLE
+      reversal_window: PT24H
+      settlement_lag_days: 0
+      statement_cutoff_eat: 00:00
+    sim-mixx:
+      final_callback_statuses:
+      - ResultType 0 with ResultCode 0 or non-zero
+      interim_callback: true
+      callback_is_evidence: true
+      status_query: AVAILABLE_AFTER_DELAY
+      status_query_delay: PT60S
+      reversal_window: PT72H
+      settlement_lag_days: 1
+      statement_cutoff_eat: 00:00
+    sim-airtel:
+      final_callback_statuses:
+      - ResultCode 0 (Completed)
+      - any other ResultCode (Failed)
+      interim_callback: false
+      callback_is_evidence: true
+      status_query: AVAILABLE
+      reversal_window: PT6H
+      settlement_lag_days: 0
+      statement_cutoff_eat: '18:00'
+    sim-halopesa:
+      final_callback_statuses: []
+      interim_callback: false
+      callback_is_evidence: false
+      status_query: AVAILABLE
+      reversal_window: P7D
+      settlement_lag_days: 1
+      statement_cutoff_eat: 00:00
+    sim-azampesa:
+      final_callback_statuses:
+      - ResultCode 0 (Completed)
+      - any other ResultCode (Failed)
+      interim_callback: false
+      callback_is_evidence: true
+      status_query: NOT_AVAILABLE
+      reversal_window: PT48H
+      settlement_lag_days: 2
+      statement_cutoff_eat: '21:00'
+  x-result-codes:
+    '0': Success
+    '1': Insufficient funds in the MFI float
+    '2001': Unregistered wallet (payout 901; name lookup)
+    '2002': Wallet limit exceeded (payout 902)
+    '2003': Transaction expired after pending (payout 905)
+    '1032': Request cancelled by user (USSD push, ending 2)
+    '1037': Customer could not be reached / no answer (USSD push, ending 3)

@@ -1,0 +1,27 @@
+{
+  "formatId": "smss-interim-crb-monthly-file",
+  "formatVersion": "1.0.0",
+  "documentType": "REJECTION_FILE",
+  "submissionId": "CRBA-SUB-000017",
+  "sourceFileName": "MFI-T2-0042_SIM-CRB-A_2026-11.json",
+  "bureauCode": "SIM-CRB-A",
+  "institutionCode": "MFI-T2-0042",
+  "reportingPeriod": "2026-11",
+  "processedAt": "2026-12-02T05:10:00Z",
+  "fileRejected": false,
+  "rejectedCount": 1,
+  "rejected": [
+    {
+      "recordSeq": 7,
+      "accountNumber": "LN-000777",
+      "nationalId": "1990010112345",
+      "errors": [
+        {
+          "code": "INVALID_IDENTITY",
+          "field": "/borrower/nationalId",
+          "message": "nationalId must be 20 digits"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic example (SIM-008): no real person or account. -->
+<report xmlns="urn:smss:interim:str-goaml:1.0.0" formatVersion="1.0.0" simulated="true">
+  <rentity_id>MFI-T2-0042</rentity_id>
+  <submission_code>E</submission_code>
+  <report_code>STR</report_code>
+  <entity_reference>STR-2026-000031</entity_reference>
+  <submission_date>2026-12-05T08:00:00Z</submission_date>
+  <currency_code_local>TZS</currency_code_local>
+  <reporting_person>
+    <first_name>Asha</first_name>
+    <last_name>Mrisho</last_name>
+    <title>MLRO</title>
+  </reporting_person>
+  <reason>Repayment far above instalment shortly after disbursement.</reason>
+  <transaction>
+    <transactionnumber>QKJ7XH2M1A</transactionnumber>
+    <date_transaction>2026-11-20T10:15:00Z</date_transaction>
+    <value_date>2026-11-20</value_date>
+    <transmode_code>MOBILE_MONEY</transmode_code>
+    <amount_local>2500000.00</amount_local>
+    <t_from>
+      <funds_code>LOAN_REPAYMENT</funds_code>
+      <person>
+        <first_name>Juma</first_name>
+        <last_name>Kibwana</last_name>
+        <id_number>19850315123450000456</id_number>
+      </person>
+    </t_from>
+    <t_to my_client="true">
+      <funds_code>LOAN_REPAYMENT</funds_code>
+      <account>
+        <institution_name>Mfano Microfinance Ltd</institution_name>
+        <account>LN-000456</account>
+      </account>
+    </t_to>
+  </transaction>
+  <report_indicators>
+    <indicator>REPAYMENT_ABOVE_INSTALMENT</indicator>
+  </report_indicators>
+</report>

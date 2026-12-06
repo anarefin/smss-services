@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/mm-payout-result.json",
+  "title": "SIM-MM B2C payout result",
+  "description": "Interim (ResultType 1, sim-mixx only) or final (ResultType 0) result of POST /b2c/payments. Final status per the profile's finality rules (SIM-010): on sim-halopesa even ResultType 0 is provisional. ResultParameter keys: TransactionAmount, TransactionReceipt, ReceiverPartyPublicName, TransactionCompletedDateTime, B2CWorkingAccountAvailableFunds. Sent by SIM-MM (port Payout) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-MM",
+  "x-port": "Payout",
+  "type": "object",
+  "required": [
+    "Result"
+  ],
+  "properties": {
+    "Result": {
+      "type": "object",
+      "required": [
+        "ResultType",
+        "ResultCode",
+        "ResultDesc",
+        "OriginatorConversationID",
+        "ConversationID",
+        "ShortCode"
+      ],
+      "properties": {
+        "ResultType": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "description": "0 final, 1 interim (Pending)."
+        },
+        "ResultCode": {
+          "type": "string",
+          "description": "0 success; 1, 2001, 2002, 2003 failure codes (providers/mm.yaml components.x-result-codes)."
+        },
+        "ResultDesc": {
+          "type": "string"
+        },
+        "OriginatorConversationID": {
+          "type": "string"
+        },
+        "ConversationID": {
+          "type": "string"
+        },
+        "TransactionID": {
+          "type": "string",
+          "description": "Provider transaction id (receipt); present when the provider created a transaction."
+        },
+        "ShortCode": {
+          "type": "string",
+          "pattern": "^\\d{5,7}$",
+          "description": "Paying MFI B2C short code (PartyA)."
+        },
+        "ValueDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Settlement value date; present on a final success."
+        },
+        "ResultParameters": {
+          "type": "object",
+          "required": [
+            "ResultParameter"
+          ],
+          "properties": {
+            "ResultParameter": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "Key",
+                  "Value"
+                ],
+                "properties": {
+                  "Key": {
+                    "type": "string"
+                  },
+                  "Value": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "ResultType": {
+            "const": 0
+          },
+          "ResultCode": {
+            "const": "0"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "TransactionID",
+          "ValueDate"
+        ]
+      }
+    }
+  }
+}

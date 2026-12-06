@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/crb-file-result.json",
+  "title": "SIM-CRB data file validation result",
+  "description": "Result of POST /data-files after validation against the declared interim format version. Sent by SIM-CRB (port CreditBureauFile) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-CRB",
+  "x-port": "CreditBureauFile",
+  "type": "object",
+  "required": [
+    "submissionId",
+    "fileName",
+    "institutionCode",
+    "reportingPeriod",
+    "status",
+    "recordCount",
+    "acceptedCount",
+    "rejectedCount",
+    "processedAt"
+  ],
+  "properties": {
+    "submissionId": {
+      "type": "string"
+    },
+    "fileName": {
+      "type": "string"
+    },
+    "institutionCode": {
+      "type": "string"
+    },
+    "reportingPeriod": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    },
+    "formatVersion": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACCEPTED",
+        "PARTIALLY_ACCEPTED",
+        "REJECTED"
+      ]
+    },
+    "recordCount": {
+      "type": "integer"
+    },
+    "acceptedCount": {
+      "type": "integer"
+    },
+    "rejectedCount": {
+      "type": "integer"
+    },
+    "fileRejectionReason": {
+      "type": "string"
+    },
+    "acceptanceFile": {
+      "type": "string",
+      "description": "Path of GET /data-files/{id}/acceptance-file."
+    },
+    "rejectionFile": {
+      "type": "string",
+      "description": "Path of GET /data-files/{id}/rejection-file."
+    },
+    "processedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

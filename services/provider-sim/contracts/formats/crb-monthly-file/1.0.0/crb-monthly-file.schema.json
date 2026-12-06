@@ -1,0 +1,357 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/formats/crb-monthly-file/1.0.0/crb-monthly-file.schema.json",
+  "title": "SMSS interim CRB monthly data file (smss-interim-crb-monthly-file 1.0.0)",
+  "description": "Interim monthly credit data file (SIM-011, OI-12, FR-CMP-020): every existing and new facility as at month-end, per bureau. The compliance-reporting generator validates the whole document against this schema before submission (FR-CMP-021). SIM-CRB-A/B validate `$defs/envelope` for the file (failure rejects the whole file) and `$defs/record` for each row (failure lists the row in the rejection file, §19.4).",
+  "allOf": [
+    {
+      "$ref": "#/$defs/envelope"
+    },
+    {
+      "properties": {
+        "records": {
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": [
+        "formatId",
+        "formatVersion",
+        "documentType",
+        "header",
+        "records",
+        "trailer"
+      ],
+      "properties": {
+        "formatId": {
+          "const": "smss-interim-crb-monthly-file"
+        },
+        "formatVersion": {
+          "const": "1.0.0"
+        },
+        "documentType": {
+          "const": "DATA_FILE"
+        },
+        "header": {
+          "$ref": "#/$defs/header"
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "trailer": {
+          "$ref": "#/$defs/trailer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "header": {
+      "type": "object",
+      "required": [
+        "institutionCode",
+        "bureauCode",
+        "reportingPeriod",
+        "asAtDate",
+        "fileName",
+        "generatedAt",
+        "recordCount"
+      ],
+      "properties": {
+        "institutionCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "institutionName": {
+          "type": "string"
+        },
+        "bureauCode": {
+          "enum": [
+            "SIM-CRB-A",
+            "SIM-CRB-B"
+          ]
+        },
+        "reportingPeriod": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}$"
+        },
+        "asAtDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "recordCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "trailer": {
+      "type": "object",
+      "required": [
+        "recordCount",
+        "totalOutstanding"
+      ],
+      "properties": {
+        "recordCount": {
+          "type": "integer"
+        },
+        "totalOutstanding": {
+          "type": "string",
+          "pattern": "^\\d{1,16}\\.\\d{2}$",
+          "description": "TZS, two decimals (NUMERIC(18,2))."
+        }
+      },
+      "additionalProperties": false
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "recordSeq",
+        "borrower",
+        "facility"
+      ],
+      "properties": {
+        "recordSeq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "borrower": {
+          "type": "object",
+          "required": [
+            "idType",
+            "nationalId",
+            "surname",
+            "forenames",
+            "dateOfBirth",
+            "gender"
+          ],
+          "properties": {
+            "idType": {
+              "const": "NATIONAL_ID"
+            },
+            "nationalId": {
+              "type": "string",
+              "pattern": "^\\d{20}$"
+            },
+            "surname": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "forenames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "dateOfBirth": {
+              "type": "string",
+              "format": "date"
+            },
+            "gender": {
+              "enum": [
+                "M",
+                "F"
+              ]
+            },
+            "msisdn": {
+              "type": "string",
+              "pattern": "^2557\\d{8}$"
+            },
+            "region": {
+              "type": "string"
+            },
+            "district": {
+              "type": "string"
+            },
+            "ward": {
+              "type": "string"
+            },
+            "physicalAddress": {
+              "type": "string"
+            },
+            "occupation": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Borrower identification (reg. 35(6) fields). A row failing these identity checks goes to the rejection file (§19.4)."
+        },
+        "facility": {
+          "type": "object",
+          "required": [
+            "accountNumber",
+            "productType",
+            "disbursementDate",
+            "maturityDate",
+            "currency",
+            "disbursedAmount",
+            "instalmentAmount",
+            "instalmentFrequency",
+            "numberOfInstalments",
+            "totalOutstanding",
+            "arrearsAmount",
+            "daysPastDue",
+            "classification",
+            "accountStatus"
+          ],
+          "properties": {
+            "accountNumber": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "groupReference": {
+              "type": "string"
+            },
+            "productType": {
+              "enum": [
+                "INDIVIDUAL_LOAN",
+                "GROUP_LOAN",
+                "SALARY_LOAN",
+                "OTHER"
+              ]
+            },
+            "disbursementDate": {
+              "type": "string",
+              "format": "date"
+            },
+            "maturityDate": {
+              "type": "string",
+              "format": "date"
+            },
+            "currency": {
+              "const": "TZS"
+            },
+            "disbursedAmount": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "instalmentAmount": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "instalmentFrequency": {
+              "enum": [
+                "WEEKLY",
+                "FORTNIGHTLY",
+                "MONTHLY"
+              ]
+            },
+            "numberOfInstalments": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "outstandingPrincipal": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "outstandingInterest": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "totalOutstanding": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "arrearsAmount": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "daysPastDue": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classification": {
+              "enum": [
+                "CURRENT",
+                "ESPECIALLY_MENTIONED",
+                "SUBSTANDARD",
+                "DOUBTFUL",
+                "LOSS"
+              ]
+            },
+            "accountStatus": {
+              "enum": [
+                "ACTIVE",
+                "CLOSED",
+                "WRITTEN_OFF",
+                "RESTRUCTURED"
+              ]
+            },
+            "statusChangeDate": {
+              "type": "string",
+              "format": "date"
+            },
+            "lastPaymentDate": {
+              "type": "string",
+              "format": "date"
+            },
+            "lastPaymentAmount": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            },
+            "writtenOffAmount": {
+              "type": "string",
+              "pattern": "^\\d{1,16}\\.\\d{2}$",
+              "description": "TZS, two decimals (NUMERIC(18,2))."
+            }
+          },
+          "additionalProperties": false
+        },
+        "guarantors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "fullName",
+              "guaranteeType"
+            ],
+            "properties": {
+              "nationalId": {
+                "type": "string",
+                "pattern": "^\\d{20}$"
+              },
+              "fullName": {
+                "type": "string"
+              },
+              "msisdn": {
+                "type": "string",
+                "pattern": "^2557\\d{8}$"
+              },
+              "guaranteeType": {
+                "enum": [
+                  "INDIVIDUAL",
+                  "GROUP"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

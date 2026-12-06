@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/provider-sim/callbacks/list-update.json",
+  "title": "SIM-LIST new list version",
+  "description": "A new sanctions or PEP list version was published; fetch it from the path given. Sent by SIM-LIST (port ScreeningLists) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "x-simulator": "SIM-LIST",
+  "x-port": "ScreeningLists",
+  "type": "object",
+  "required": [
+    "listId",
+    "listType",
+    "version",
+    "publishedAt",
+    "fetchPath"
+  ],
+  "properties": {
+    "listId": {
+      "type": "string"
+    },
+    "listType": {
+      "type": "string",
+      "enum": [
+        "SANCTIONS",
+        "PEP"
+      ]
+    },
+    "version": {
+      "type": "integer"
+    },
+    "previousVersion": {
+      "type": "integer"
+    },
+    "publishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "entryCount": {
+      "type": "integer"
+    },
+    "added": {
+      "type": "integer"
+    },
+    "removed": {
+      "type": "integer"
+    },
+    "fetchPath": {
+      "type": "string",
+      "examples": [
+        "/providers/lists/lists/un-consolidated/versions/4"
+      ]
+    }
+  }
+}

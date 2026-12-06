@@ -1,0 +1,36 @@
+{
+  "formatId": "smss-interim-bot-returns",
+  "formatVersion": "1.0.0",
+  "documentType": "RETURN",
+  "header": {
+    "institutionCode": "MFI-T2-0042",
+    "institutionName": "Mfano Microfinance Ltd",
+    "returnCode": "MSP2-PORTFOLIO",
+    "templateVersion": "2026.1",
+    "frequency": "MONTHLY",
+    "periodStart": "2026-11-01",
+    "periodEnd": "2026-11-30",
+    "currency": "TZS",
+    "generatedAt": "2026-12-03T06:00:00Z",
+    "preparedBy": "compliance-officer",
+    "approvedBy": "designated-officer",
+    "approvedAt": "2026-12-04T09:00:00Z",
+    "simulated": true
+  },
+  "sheets": [
+    {
+      "sheetCode": "S1",
+      "sheetName": "Loan portfolio",
+      "lines": [
+        {
+          "lineCode": "1.1",
+          "label": "Gross loan portfolio",
+          "values": {
+            "amount": "184600.00",
+            "count": "12"
+          }
+        }
+      ]
+    }
+  ]
+}
