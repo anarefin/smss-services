@@ -23,6 +23,8 @@ Lint runs in `./gradlew build` (each JVM module's own `lintContracts` over its `
 
 **Published:** smss-loan-math — `libs/smss-loan-math/contracts/public-api.md` (library API and conventions, artifact `com.smss:smss-loan-math`, signature baseline `public-api.txt`), `golden-vectors.json` (golden-vector bundle, also downloadable as `com.smss:smss-loan-math:<version>:golden-vectors@json`, D-17) and its JSON Schema `golden-vectors.schema.json` — CC-002.
 
+**Published:** institution-iam — `services/institution-iam/contracts/openapi.yaml` (OpenAPI 3.1, base path `/api/institution-iam/v1`, problem-code catalogue `components.x-problem-codes`), `events/BranchDayOpened.json`, `events/BranchDayClosed.json`, `events/BranchDayProvisionallyClosed.json`, `events/DeviceEnrolled.json`, `events/DeviceBlocked.json`, `events/CentreChanged.json`, `events/PortfolioTransferred.json`, `events/TaskDecided.json`, `events/MfiStatusChanged.json` (G3), `events/TenantPlacementChanged.json` (CR #1), `reporting-view.yaml` (D-09) — CC-003.
+
 ### 18.2 Key endpoints
 
 | Service              | Method and path                                                                          | Purpose                                                                                         |
@@ -138,6 +140,13 @@ calls follow 18.1 (idempotency key, problem+json errors).
 | institution-iam | POST /devices/enrolment-codes; POST /devices:register; POST /devices/{id}:block | DFA device identity, binding, revocation | web-workspace, dfa-mobile | D-11 |
 | institution-iam | POST /tasks; GET /tasks/inbox; POST /tasks/{id}:decide | Generic maker-checker tasks and the single inbox | all business services, web-workspace | D-24 |
 | institution-iam | POST /portfolio-transfers; POST /portfolio-transfers/{id}:ack | Start a transfer; owners acknowledge it was applied | web-workspace; customer-origination, loan-servicing, collections | D-22 |
+| institution-iam | GET /tenant-directory/{mfiId}; GET /tenant-directory?min_level=&service=; GET /tenant-directory/{mfiId}/placement-history | Tenant directory: status, posting_allowed and placement per MFI for the calling service; list of placements | smss-chassis (every service's tenant resolver and MFI status cache) | CC-003 (FR-PLT-003, FR-PLT-010, CR #1, CR #12, G3) |
+| institution-iam | POST /mfi-register/imports; GET /mfi-register/entries; POST /mfis; GET /mfis; POST /mfis/{mfiId}:suspend, :lift-suspension; /mfis/{mfiId}/onboarding…, /opening-balance-certificate…, /takeovers, /exit…, /tenancy-moves | MFI register, admission, onboarding and certification, suspension, take-over, exit, tenancy move | web-workspace (SSE screens) | CC-003 (FR-PLT-001–004, FR-PLT-013, FR-PLT-020–022, FR-PLT-030–032) |
+| institution-iam | GET /reference-data/{table}; GET /calendar/holidays; GET /calendar/working-days/{date}; GET /calendar/roll | Platform reference data, holiday calendar, working-day check and due-date roll | every service, web-workspace | CC-003 (FR-PLT-014, FR-INS-020, FR-INS-021) |
+| institution-iam | /profile; /regions; /branches (+ :relocate, :close, /closures); /centres; /staff (+ :deactivate); /devices; /governance/…; /lending-policies (+ /in-force); /bot-submissions (+ :submit, :record-decision) | Institution profile, organisation tree, staff, devices, governance and lending policy registers, BoT submissions (cursor-paginated lists, G8) | web-workspace; services reading the org tree or policy in force | CC-003 (FR-INS-001–004, FR-INS-010–013) |
+| institution-iam | GET /branch-days; GET /branch-days/{date}; POST /branch-days/{date}:reopen; GET /branch-day-exceptions | Branch-day reads, reopen, carried exceptions | web-workspace, finance | CC-003 (FR-INS-030–035) |
+| institution-iam | GET /tasks; GET /tasks/{id}; GET/POST /delegations; POST /delegations/{id}:revoke; GET /portfolio-transfers… | Task search and delegation; transfer reads | every business service, web-workspace | CC-003 (FR-SHR-030, FR-SHR-031, FR-INS-004) |
+| institution-iam | GET /access-reviews…; GET /usage-statements…; GET/POST /usage-pricing | Quarterly access review; monthly usage statement and pricing | web-workspace | CC-003 (FR-SHR-024, FR-PLT-040, D-23) |
 | collections | GET /branch-days/{branchId}/{date}/close-readiness | Close-check data for branch-day close | institution-iam | D-20 |
 | collections | GET /officers/{id}/pending-sync | Whether an officer's device has unsynced items | institution-iam | D-22 |
 
@@ -190,6 +199,8 @@ calls follow 18.1 (idempotency key, problem+json errors).
 | institution.CentreChanged | institution-iam | collections, customer-origination | centre, branch, officer, meeting schedule | D-12 |
 | institution.PortfolioTransferred | institution-iam | customer-origination, loan-servicing, collections | transfer id, centres, from/to officer and branch, effective date | D-22 |
 | institution.TaskDecided | institution-iam | customer-origination, loan-servicing, collections, finance, compliance-reporting, aml, rule-engine | task, business key, decision, approver, comment | D-24 |
+| institution.MfiStatusChanged | institution-iam | every service (via the smss-chassis MFI status guard, smss-chassis#17) | status (active / suspended / under_management / read_only / exited), lifecycle status, posting_allowed, effective time, reason code — schema `institution-iam/events/MfiStatusChanged.json` | CC-003 (G3) |
+| institution.TenantPlacementChanged | institution-iam | every service (via the smss-chassis tenant directory cache) | level, cluster, database, schema suffix, per-service schemas, effective from, reason — schema `institution-iam/events/TenantPlacementChanged.json` | CC-003 (CR #1, FR-PLT-013) |
 | rule.RuleVersionApproved | rule-engine | collections | rule key, version, effective from | D-12 |
 | documents.TemplatePublished | documents | collections | template, language, version | D-12 |
 | exception.Raised / exception.Resolved | any service (via smss-chassis) | exceptions-recon | type, severity, source service and record, owner role, SLA — schemas `smss-chassis/events/ExceptionRaised.json`, `ExceptionResolved.json` | D-04 |

@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/institution-iam/events/BranchDayProvisionallyClosed.json",
+  "title": "institution.BranchDayProvisionallyClosed (version 1)",
+  "description": "Emitted when an independent approver provisionally closes a branch day (FR-INS-033, FR-INS-035). Critical carried exceptions block month-end close. Consumers: finance, collections. Envelope: source institution-iam, aggregate_id = branch-day id; mfi_id is the envelope's (platform-issued UUIDv7, FR-PLT-004) and is not repeated in the payload. Consumers ignore unknown payload fields.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "institution.BranchDayProvisionallyClosed"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "institution-iam"
+        },
+        "payload": {
+          "$ref": "#/$defs/payload"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "money": {
+      "type": "string",
+      "pattern": "^-?[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount as a decimal string, NUMERIC(18,2); never a JSON number."
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "user_id"
+      ],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "description": "Keycloak user id (sub)."
+        },
+        "staff_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "carried_exception": {
+      "type": "object",
+      "required": [
+        "exception_id",
+        "classification",
+        "type",
+        "owner",
+        "critical",
+        "raised_on",
+        "source_service"
+      ],
+      "properties": {
+        "exception_id": {
+          "$ref": "#/$defs/uuid",
+          "description": "Branch-day exception id (institution-iam)."
+        },
+        "exceptions_recon_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "classification": {
+          "type": "string",
+          "enum": [
+            "financial",
+            "operational"
+          ],
+          "description": "FR-INS-032."
+        },
+        "type": {
+          "type": "string",
+          "description": "For example custody_difference, device_not_synced, pending_approval."
+        },
+        "amount": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/actor"
+        },
+        "critical": {
+          "type": "boolean",
+          "description": "Blocks month-end close (FR-INS-033)."
+        },
+        "raised_on": {
+          "type": "string",
+          "format": "date"
+        },
+        "age_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_service": {
+          "type": "string"
+        },
+        "source_record_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "branch_id",
+        "business_date",
+        "approved_by",
+        "approved_at",
+        "vault_count",
+        "carried_exceptions",
+        "blocks_month_end_close"
+      ],
+      "properties": {
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "business_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Branch business date; equals the envelope value_date."
+        },
+        "requested_by": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approved_by": {
+          "$ref": "#/$defs/actor"
+        },
+        "approved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "vault_count": {
+          "$ref": "#/$defs/money"
+        },
+        "carried_exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/carried_exception"
+          }
+        },
+        "blocks_month_end_close": {
+          "type": "boolean",
+          "description": "True when any carried exception is critical."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,292 @@
+# institution-iam reporting view (D-09, CC-003).
+#
+# The stable column list compliance-reporting's projector may read through row-level CDC (cdc-relay#09).
+# Columns not listed here never leave the service. Backward-compatible only: columns and tables may be
+# added; removing, renaming or retyping one needs a new view_version under CONTRACT-CHANGES.md rule 4,
+# with the old version served until the projector has moved.
+#
+# Types are PostgreSQL types. Money columns are NUMERIC(18,2) in TZS. Every MFI-scoped table carries
+# mfi_id (platform-issued UUIDv7, FR-PLT-004) and is replicated into RLS-protected tables. Global
+# tables (G1) have no mfi_id and are readable by every tenant.
+view:
+  package: institution-iam
+  schema: institution_iam
+  view_version: 1
+  compatibility: backward-compatible
+
+tables:
+  - name: mfi
+    scope: global
+    description: Admitted MFIs and their lifecycle (FR-PLT-002, FR-PLT-003). Platform-level; the projector partitions by mfi_id.
+    primary_key: [mfi_id]
+    columns:
+      - {name: mfi_id, type: uuid, nullable: false, description: Platform-issued UUIDv7}
+      - {name: licence_no, type: text, nullable: false}
+      - {name: legal_name, type: text, nullable: false}
+      - {name: provider_type, type: text, nullable: false}
+      - {name: jurisdiction_profile, type: text, nullable: false}
+      - {name: tenancy_level, type: smallint, nullable: false}
+      - {name: lifecycle_status, type: text, nullable: false, description: "admitted, configuring, migrating, certified, live, suspended, exiting, exited"}
+      - {name: status, type: text, nullable: false, description: "active, suspended, under_management, read_only, exited (G3)"}
+      - {name: posting_allowed, type: boolean, nullable: false}
+      - {name: bot_register_ref, type: text, nullable: true}
+      - {name: admitted_at, type: timestamptz, nullable: false}
+      - {name: certified_at, type: timestamptz, nullable: true}
+      - {name: status_effective_at, type: timestamptz, nullable: false}
+
+  - name: mfi_profile
+    scope: tenant
+    description: MFI licence profile (FR-INS-001).
+    primary_key: [mfi_id]
+    columns:
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: legal_name, type: text, nullable: false}
+      - {name: trading_name, type: text, nullable: false}
+      - {name: provider_type, type: text, nullable: false}
+      - {name: licence_no, type: text, nullable: false}
+      - {name: licence_date, type: date, nullable: false}
+      - {name: tin, type: text, nullable: false}
+      - {name: registered_region, type: text, nullable: true}
+      - {name: registered_district, type: text, nullable: true}
+      - {name: base_currency, type: char(3), nullable: false}
+      - {name: jurisdiction_profile, type: text, nullable: false}
+      - {name: minimum_capital, type: "numeric(18,2)", nullable: false}
+      - {name: minimum_capital_rule_key, type: text, nullable: true}
+      - {name: minimum_capital_rule_version, type: integer, nullable: true}
+      - {name: minimum_capital_override_letter_ref, type: text, nullable: true}
+
+  - name: region_unit
+    scope: tenant
+    description: Optional organisational regions (FR-INS-002).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: code, type: text, nullable: false}
+      - {name: name, type: text, nullable: false}
+      - {name: status, type: text, nullable: false}
+
+  - name: branch
+    scope: tenant
+    description: Branches (FR-INS-002, FR-INS-003).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: region_id, type: uuid, nullable: true}
+      - {name: code, type: text, nullable: false}
+      - {name: name, type: text, nullable: false}
+      - {name: address_region, type: text, nullable: true}
+      - {name: address_district, type: text, nullable: true}
+      - {name: gps_latitude, type: "numeric(10,7)", nullable: true}
+      - {name: gps_longitude, type: "numeric(10,7)", nullable: true}
+      - {name: status, type: text, nullable: false, description: "open, closed"}
+      - {name: bot_approval_ref, type: text, nullable: false}
+      - {name: opened_on, type: date, nullable: false}
+      - {name: closed_on, type: date, nullable: true}
+
+  - name: centre
+    scope: tenant
+    description: Centres with meeting schedule and officer (FR-INS-002, D-12).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: code, type: text, nullable: false}
+      - {name: name, type: text, nullable: false}
+      - {name: officer_staff_id, type: uuid, nullable: false}
+      - {name: meeting_day, type: text, nullable: false}
+      - {name: meeting_time, type: time, nullable: false}
+      - {name: meeting_frequency, type: text, nullable: false}
+      - {name: status, type: text, nullable: false}
+
+  - name: staff
+    scope: tenant
+    description: Staff records (FR-INS-010). NIDA numbers are not published in the view.
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: full_name, type: text, nullable: false}
+      - {name: nationality, type: char(2), nullable: false}
+      - {name: role, type: text, nullable: false}
+      - {name: branch_id, type: uuid, nullable: true}
+      - {name: start_date, type: date, nullable: false}
+      - {name: end_date, type: date, nullable: true}
+      - {name: status, type: text, nullable: false}
+      - {name: bot_approval_ref, type: text, nullable: true}
+
+  - name: governance_person
+    scope: tenant
+    description: Board, CEO, significant shareholders, internal auditor (FR-INS-011).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: role, type: text, nullable: false}
+      - {name: full_name, type: text, nullable: false}
+      - {name: nationality, type: char(2), nullable: false}
+      - {name: shareholding_percent, type: "numeric(7,4)", nullable: true}
+      - {name: appointed_on, type: date, nullable: false}
+      - {name: ended_on, type: date, nullable: true}
+      - {name: bot_approval_ref, type: text, nullable: true}
+
+  - name: auditor_engagement
+    scope: tenant
+    description: External auditor engagements (FR-INS-011, BR-INS-005).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: firm_name, type: text, nullable: false}
+      - {name: financial_year, type: integer, nullable: false}
+      - {name: appointed_on, type: date, nullable: false}
+      - {name: consecutive_year, type: integer, nullable: false}
+
+  - name: lending_policy
+    scope: tenant
+    description: Lending policy versions (FR-INS-012). Parameters stay in the API; the view carries the version facts.
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: version_no, type: integer, nullable: false}
+      - {name: board_approval_date, type: date, nullable: false}
+      - {name: bot_approval_ref, type: text, nullable: false}
+      - {name: effective_date, type: date, nullable: false}
+      - {name: next_review_due, type: date, nullable: false}
+      - {name: next_review_rule_key, type: text, nullable: false}
+      - {name: next_review_rule_version, type: integer, nullable: false}
+
+  - name: bot_submission
+    scope: tenant
+    description: Regulatory change submissions (FR-INS-013).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: type, type: text, nullable: false}
+      - {name: status, type: text, nullable: false}
+      - {name: submission_date, type: date, nullable: true}
+      - {name: bot_reference, type: text, nullable: true}
+      - {name: decision, type: text, nullable: true}
+      - {name: decision_date, type: date, nullable: true}
+
+  - name: branch_day
+    scope: tenant
+    description: Branch days (§6.4, FR-INS-030..035).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: business_date, type: date, nullable: false}
+      - {name: status, type: text, nullable: false, description: "open, closed, provisionally_closed, reopened"}
+      - {name: opening_vault_cash, type: "numeric(18,2)", nullable: false}
+      - {name: vault_count, type: "numeric(18,2)", nullable: true}
+      - {name: opened_by, type: text, nullable: false}
+      - {name: opened_at, type: timestamptz, nullable: false}
+      - {name: closed_by, type: text, nullable: true}
+      - {name: closed_at, type: timestamptz, nullable: true}
+      - {name: approver_id, type: text, nullable: true}
+      - {name: reopened_at, type: timestamptz, nullable: true}
+
+  - name: branch_day_exception
+    scope: tenant
+    description: Exceptions found at close and carried forward (FR-INS-032, FR-INS-033).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: branch_day_id, type: uuid, nullable: false}
+      - {name: classification, type: text, nullable: false, description: "financial, operational"}
+      - {name: type, type: text, nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: true}
+      - {name: owner_user_id, type: text, nullable: true}
+      - {name: critical, type: boolean, nullable: false}
+      - {name: raised_on, type: date, nullable: false}
+      - {name: resolved_on, type: date, nullable: true}
+      - {name: source_service, type: text, nullable: false}
+
+  - name: portfolio_transfer
+    scope: tenant
+    description: Dated portfolio transfers (FR-INS-004, D-22).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: from_officer_staff_id, type: uuid, nullable: false}
+      - {name: to_officer_staff_id, type: uuid, nullable: false}
+      - {name: from_branch_id, type: uuid, nullable: false}
+      - {name: to_branch_id, type: uuid, nullable: false}
+      - {name: effective_date, type: date, nullable: false}
+      - {name: status, type: text, nullable: false}
+
+  - name: approval_task
+    scope: tenant
+    description: Maker-checker approval tasks (D-24, FR-SHR-031).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: type, type: text, nullable: false}
+      - {name: source_service, type: text, nullable: false}
+      - {name: business_key, type: text, nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: true}
+      - {name: priority, type: text, nullable: false}
+      - {name: status, type: text, nullable: false}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: sla_due_at, type: timestamptz, nullable: false}
+      - {name: decided_at, type: timestamptz, nullable: true}
+      - {name: decision, type: text, nullable: true}
+
+  - name: dfa_device
+    scope: tenant
+    description: DFA device register (D-11). Public keys are not published in the view.
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: staff_id, type: uuid, nullable: false}
+      - {name: status, type: text, nullable: false}
+      - {name: app_version, type: text, nullable: false}
+      - {name: enrolled_at, type: timestamptz, nullable: false}
+      - {name: blocked_at, type: timestamptz, nullable: true}
+      - {name: block_reason, type: text, nullable: true}
+
+  - name: usage_statement_line
+    scope: tenant
+    description: Monthly usage statement lines (FR-PLT-040, D-23).
+    primary_key: [mfi_id, month, meter, tariff_profile]
+    columns:
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: month, type: char(7), nullable: false, description: YYYY-MM}
+      - {name: meter, type: text, nullable: false}
+      - {name: tariff_profile, type: text, nullable: false, description: "'-' when the meter is not a provider call"}
+      - {name: quantity, type: "numeric(20,4)", nullable: false}
+      - {name: unit_price, type: "numeric(18,2)", nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: pricing_version, type: integer, nullable: false}
+      - {name: status, type: text, nullable: false, description: "provisional, final"}
+
+  - name: holiday
+    scope: global
+    description: Gazetted public holidays, Mainland and Zanzibar (FR-INS-020). G1 global table, no mfi_id.
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: date, type: date, nullable: false}
+      - {name: name, type: text, nullable: false}
+      - {name: jurisdiction, type: text, nullable: false}
+      - {name: active, type: boolean, nullable: false}
+
+  - name: branch_closure
+    scope: tenant
+    description: Branch-level closures (FR-INS-020).
+    primary_key: [id]
+    columns:
+      - {name: id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: date, type: date, nullable: false}

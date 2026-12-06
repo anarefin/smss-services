@@ -31,6 +31,7 @@ The single record of every **published** contract change and of which consuming 
 | CC-000 | 2026-12-05 | loan-servicing | `loan.RepaymentAllocated` — `services/loan-servicing/contracts/events/RepaymentAllocated.json` | ADDITIVE | 1.0 → 1.1 | EXAMPLE | EXAMPLE |
 | CC-001 | 2026-12-05 | smss-chassis | smss-chassis public API 0.1.0 (`libs/smss-chassis/contracts/public-api.md`, `public-api.txt`) + §18.3 envelope, `exception.Raised`, `exception.Resolved`, `platform.UsageReported` — `libs/smss-chassis/contracts/events/*.json` | ADDITIVE | — → 0.1.0 / schemas v1 | smss-chassis#01, D-16, D-30, D-04, D-23 | PROPOSED |
 | CC-002 | 2026-12-05 | smss-loan-math | smss-loan-math public API 0.1.0 (`libs/smss-loan-math/contracts/public-api.md`, `public-api.txt`) + golden-vector bundle `libs/smss-loan-math/contracts/golden-vectors.json` and schema `golden-vectors.schema.json` | ADDITIVE | — → 0.1.0 / bundle 0.1.0 | smss-loan-math#01, §15, D-17, D-32 | PROPOSED |
+| CC-003 | 2026-12-06 | institution-iam | institution-iam API v1 (`services/institution-iam/contracts/openapi.yaml`) + events `institution.BranchDayOpened`, `BranchDayClosed`, `BranchDayProvisionallyClosed`, `DeviceEnrolled`, `DeviceBlocked`, `CentreChanged`, `PortfolioTransferred`, `TaskDecided`, `MfiStatusChanged`, `TenantPlacementChanged` — `services/institution-iam/contracts/events/*.json` + `reporting-view.yaml` | ADDITIVE | — → API 1.0.0 / schemas v1 / view 1 | institution-iam#01, CR #1, CR #12, D-09, D-11, D-12, D-18, D-20, D-22, D-23, D-24, G3, G8 | PROPOSED |
 
 ## Changes
 
@@ -110,3 +111,29 @@ The single record of every **published** contract change and of which consuming 
 - [ ] finance: PENDING — — —
 - [ ] loan-servicing: PENDING — — —
 - [ ] migration-service: PENDING — — —
+
+### CC-003 — Publish the institution-iam contract (OpenAPI, events, reporting view)
+
+- **Owner:** institution-iam
+- **Contract file(s):** `services/institution-iam/contracts/openapi.yaml`, `services/institution-iam/contracts/events/BranchDayOpened.json`, `events/BranchDayClosed.json`, `events/BranchDayProvisionallyClosed.json`, `events/DeviceEnrolled.json`, `events/DeviceBlocked.json`, `events/CentreChanged.json`, `events/PortfolioTransferred.json`, `events/TaskDecided.json`, `events/MfiStatusChanged.json`, `events/TenantPlacementChanged.json`, `services/institution-iam/contracts/reporting-view.yaml`
+- **Kind / version:** ADDITIVE (first publication), API `/api/institution-iam/v1` 1.0.0, event schemas version 1, reporting view version 1
+- **Source:** institution-iam#01 / CR #1, CR #12 / D-09, D-11, D-12, D-18, D-20, D-22, D-23, D-24 / proposals G3, G8
+- **Contract MR:** `contracts/institution-iam/CC-003-publish-institution-iam` (!—)
+- **What changed:** first institution-iam contract. OpenAPI 3.1 for the §18.2 branch-day endpoints (open, close, provisional-close) plus reopen; the decision endpoints (bulk imports with dry-run/commit, D-18; device enrolment codes, register, block, D-11; approval tasks create, inbox, decide, D-24; portfolio transfer start and ack, D-22); and the endpoints derived from SPEC.md: MFI register import and search, admission, tenant directory (status, posting_allowed and per-service placement per mfi_id, list of placements with `min_level`, placement history), onboarding stage progress and opening-balance certificate, suspension / take-over / exit / tenancy move, reference data, holiday calendar, working-day check and due-date roll, MFI profile, regions / branches / centres, staff, governance and lending-policy registers, BoT submissions, access review, usage statements and pricing, with cursor-paginated list/search endpoints. Every POST/PATCH requires `Idempotency-Key`; errors are RFC 9457 problem+json with stable codes (catalogue `components.x-problem-codes`, including FINANCIAL_EXCEPTION_OPEN, MFI_SUSPENDED, MFI_READ_ONLY, POSTING_NOT_ALLOWED); money is a decimal string; `mfi_id` is a read-only platform-issued UUIDv7. Ten event schemas in the §18.3 envelope, including `institution.MfiStatusChanged` (G3) and `institution.TenantPlacementChanged` (CR #1). Reporting view with the stable column list of the `institution_iam` tables (D-09). No reopen event is published (open item in `services/institution-iam/CONTRACTS.md`).
+- **What consumers must do:** code and stub against the published files. smss-chassis binds `TenantDirectory` to `GET /tenant-directory/{mfiId}` and `placements()` to `GET /tenant-directory?min_level=2`, invalidates on `institution.TenantPlacementChanged`, and feeds the MFI status guard (smss-chassis#17) from `institution.MfiStatusChanged`. finance and collections consume the branch-day events; collections the device, centre and transfer events; customer-origination, loan-servicing and collections apply `PortfolioTransferred` and call `:ack`; services that raise approvals call `POST /tasks` and consume `TaskDecided`; migration-service promotes through `POST /imports/{entity}`; web-workspace and dfa-mobile use the screen and device endpoints; compliance-reporting and cdc-relay read only the columns in `reporting-view.yaml`. Mark `N/A` with a reason if unused.
+- **Old version removal (BREAKING only):** n/a
+
+**Consumer adoption**
+
+- [ ] aml: PENDING — — —
+- [ ] cdc-relay: PENDING — — —
+- [ ] collections: PENDING — — —
+- [ ] compliance-reporting: PENDING — — —
+- [ ] customer-origination: PENDING — — —
+- [ ] dfa-mobile: PENDING — — —
+- [ ] finance: PENDING — — —
+- [ ] loan-servicing: PENDING — — —
+- [ ] migration-service: PENDING — — —
+- [ ] rule-engine: PENDING — — —
+- [ ] smss-chassis: PENDING — — —
+- [ ] web-workspace: PENDING — — —
