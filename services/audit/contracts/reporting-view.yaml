@@ -12,8 +12,10 @@
 # visibility_class is replicated so the reporting store can apply the same role filtering as audit
 # (bot-examiner / external-auditor do not see AML_RESTRICTED, [Default]); a reporting consumer that
 # cannot filter by role must exclude AML_RESTRICTED rows. A consumer that shows data to a role with hidden
-# classes must also drop audit_record.seq and record_hash and audit_daily_root.record_count for that role:
-# they reveal where hidden records sit in the chain (same omission as the audit API, CC-004).
+# classes must also drop audit_record.seq and record_hash and audit_daily_root.record_count, root_hash,
+# previous_root_hash and worm_object_key for that role (and any WORM object digest, should a later view
+# version add one): they reveal where hidden records sit in the chain, and with the published chain
+# algorithm a day root lets the role detect that hidden records exist (same omission as the audit API, CC-004).
 # record_id is unique across all tenants (audit refuses a second row for the same record_id under any mfi_id).
 # Rows are append-only: audit_record and audit_daily_root rows are never updated or deleted, except
 # audit_daily_root.verification_status / last_verified_at, which follow the latest verification run.

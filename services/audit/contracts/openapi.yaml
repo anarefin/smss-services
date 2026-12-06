@@ -34,11 +34,14 @@ info:
       cases). Because the chain covers every class, chain positions and counts would show gaps where hidden records
       sit, so for a caller whose role has any hidden class audit also leaves out: `seq`, `previous_record_hash` and
       `record_hash` in `AuditRecordView` (search, record read, JSONL export) and the same CSV columns;
-      `record_count` and `worm.object_sha256` in `DailyRoot` (the WORM object body contains the count, so its digest
-      would reveal it); `records_checked` and `first_broken_seq` in `Verification`. Such a caller still sees the day's
-      `root_hash`, `previous_root_hash`, the WORM object reference and every verification result: audit verifies over
-      the full chain on the server. Such a caller cannot recompute the chain offline from its filtered export (see
-      open items in `services/audit/CONTRACTS.md`).
+      `record_count` in `DailyRoot`; `records_checked` and `first_broken_seq` in `Verification`. Because the chain algorithm is
+      published, a day's root would let such a caller recompute the chain from the records it sees and learn from a
+      mismatch that hidden records exist, so audit also leaves out every chain commitment for such a caller:
+      `root_hash`, `previous_root_hash` and the whole `worm` reference in `DailyRoot`; `root_hash`,
+      `previous_root_hash` and `worm_object_key` in each export manifest day (`ManifestDay`); `computed_root_hash` and
+      `stored_root_hash` in `Verification`. Such a caller sees only each day, its sealed status and the verification
+      status and result: it relies on audit's server-side verification over the full chain and cannot verify
+      integrity independently (see open items in `services/audit/CONTRACTS.md`).
 
     - **Writes.** `POST /audit-records`, `POST /exports` and `POST /root-hashes/{partitionDate}/verifications`
       require `Idempotency-Key`; on `POST /audit-records` it must equal the record's `record_id`
@@ -303,7 +306,8 @@ paths:
         filters and format in `context`) in the same transaction as the job. The finished file is stored through the
         documents service (audit#05) and the job then carries `document_id`; the manifest lists the root hashes and
         server-side verification results of every day the export covers. A caller who sees every class can recompute
-        the chain from the export; a caller whose role has hidden classes gets no chain fields and relies on audit's
+        the chain from the export; for a caller whose role has hidden classes the manifest days carry no root hash,
+        previous root hash or WORM object key, the file has no chain fields, and the caller relies on audit's
         server-side verification (see API description and open items). An export larger than
         `audit.export.max-records` ([Default] 1 000 000, configurable) is refused with `422 EXPORT_TOO_LARGE`.
 
@@ -458,7 +462,8 @@ paths:
       - Export
       description: |-
         Status of one export; when `COMPLETED`, `document_id`, `file_sha256`, `record_count` and the manifest of root
-        hashes for the days covered. Another MFI's export, or another user's for roles that see only their own, is
+        hashes for the days covered (for a caller whose role has any hidden visibility class, each manifest day
+        carries only `partition_date`, `sealed` and `verification_status`). Another MFI's export, or another user's for roles that see only their own, is
         `404 NOT_FOUND`.
 
         Requirements: FR-SHR-072, FR-SHR-071.
@@ -505,7 +510,8 @@ paths:
       description: |-
         One row per sealed daily partition of the caller's MFI between `from_date` and `to_date` (inclusive, at most
         `audit.search.max-range-days`, [Default] 366), newest first. The current, unsealed day is not listed. For a
-        caller whose role has any hidden visibility class, `record_count` and `worm.object_sha256` are left out.
+        caller whose role has any hidden visibility class, `record_count`, `root_hash`, `previous_root_hash` and the
+        whole `worm` reference are left out.
 
         Used by the web-workspace audit integrity view (web-workspace#19, G8).
 
@@ -575,7 +581,8 @@ paths:
       description: |-
         The sealed partition of the caller's MFI for `partitionDate` (EAT). A day not yet sealed is
         `409 PARTITION_NOT_SEALED`; a day before the MFI's first partition is `404 NOT_FOUND`. For a caller whose role
-        has any hidden visibility class, `record_count` and `worm.object_sha256` are left out.
+        has any hidden visibility class, `record_count`, `root_hash`, `previous_root_hash` and the whole `worm`
+        reference are left out.
 
         Requirements: FR-SHR-071.
 
@@ -632,7 +639,7 @@ paths:
 
         Only `internal-auditor` may start a run. The read-only roles (`bot-examiner`, `external-auditor`) and
         `sse-operator` get `403 AUDIT_ROLE_REQUIRED`; they read the results with `GET .../verifications` and
-        `GET /root-hashes/{partitionDate}`.
+        `GET /root-hashes/{partitionDate}` (without the root hashes if their role has a hidden visibility class).
 
         Requirements: FR-SHR-071.
 
@@ -682,7 +689,8 @@ paths:
       - Root hashes
       description: |-
         Every verification run of the day (scheduled and on request), newest first. For a caller whose role has any
-        hidden visibility class, `records_checked` and `first_broken_seq` are left out of each run.
+        hidden visibility class, `records_checked`, `first_broken_seq`, `computed_root_hash` and `stored_root_hash` are
+        left out of each run.
 
         Requirements: FR-SHR-071.
 
@@ -1224,7 +1232,8 @@ components:
         root_hashes:
           type: array
           description: Manifest, set when COMPLETED; one entry per sealed day the export's range touches. Days not yet sealed
-            are listed with sealed false.
+            are listed with sealed false. For a caller whose role has any hidden visibility class, each day carries no
+            root hash, previous root hash or WORM object key (see ManifestDay).
           items:
             $ref: '#/components/schemas/ManifestDay'
         failure_code:
@@ -1234,6 +1243,9 @@ components:
           description: Stable code when FAILED (e.g. EXPORT_TOO_LARGE, INTERNAL_ERROR).
     ManifestDay:
       type: object
+      description: One day of an export manifest. For a caller whose role has any hidden visibility class, root_hash,
+        previous_root_hash and worm_object_key are left out (tipping-off); partition_date, sealed and
+        verification_status are always returned.
       required:
       - partition_date
       - sealed
@@ -1246,14 +1258,17 @@ components:
           oneOf:
           - $ref: '#/components/schemas/Sha256Hex'
           - type: 'null'
+          description: Null when not sealed. Left out for roles with hidden visibility classes.
         previous_root_hash:
           oneOf:
           - $ref: '#/components/schemas/Sha256Hex'
           - type: 'null'
+          description: Null when not sealed. Left out for roles with hidden visibility classes.
         worm_object_key:
           type:
           - string
           - 'null'
+          description: Null when not sealed. Left out for roles with hidden visibility classes.
         verification_status:
           $ref: '#/components/schemas/VerificationStatus'
     WormObjectRef:
@@ -1278,21 +1293,19 @@ components:
         object_sha256:
           $ref: '#/components/schemas/Sha256Hex'
           description: Digest of the WORM object body, which is the canonical JSON of {mfi_id, partition_date, record_count,
-            previous_root_hash, root_hash, algorithm, sealed_at}. Left out for roles with hidden visibility classes (every
-            other member of the body is known to them, so the digest would reveal record_count).
+            previous_root_hash, root_hash, algorithm, sealed_at}. Never reaches roles with hidden visibility classes (the
+            whole worm reference is left out for them).
     DailyRoot:
       type: object
-      description: One sealed day. For a caller whose role has any hidden visibility class, record_count and
-        worm.object_sha256 are left out (tipping-off); root_hash, previous_root_hash, the WORM reference and the
-        verification status are always returned.
+      description: One sealed day. For a caller whose role has any hidden visibility class, record_count, root_hash,
+        previous_root_hash and the whole worm reference are left out (tipping-off; with the published algorithm a root
+        would let the caller detect hidden records); the day, sealed_at and the verification status are always
+        returned. Required for every other caller.
       required:
       - mfi_id
       - partition_date
       - algorithm
-      - root_hash
-      - previous_root_hash
       - sealed_at
-      - worm
       - verification_status
       properties:
         mfi_id:
@@ -1309,13 +1322,18 @@ components:
             with hidden visibility classes.
         root_hash:
           $ref: '#/components/schemas/Sha256Hex'
+          description: The day's root hash. Always present for roles that see every visibility class; left out for
+            roles with hidden visibility classes.
         previous_root_hash:
           $ref: '#/components/schemas/Sha256Hex'
-          description: Root hash of the previous day (64 zeros on the MFI's first day).
+          description: Root hash of the previous day (64 zeros on the MFI's first day). Always present for roles that
+            see every visibility class; left out for roles with hidden visibility classes.
         sealed_at:
           $ref: '#/components/schemas/Timestamp'
         worm:
           $ref: '#/components/schemas/WormObjectRef'
+          description: Always present for roles that see every visibility class; left out as a whole for roles with
+            hidden visibility classes.
         verification_status:
           $ref: '#/components/schemas/VerificationStatus'
           description: Result of the latest verification run.
@@ -1326,8 +1344,9 @@ components:
     Verification:
       type: object
       description: One verification run, always over the full chain of the day (every visibility class) on the server.
-        For a caller whose role has any hidden visibility class, records_checked and first_broken_seq are left out
-        (tipping-off); the result and the root hashes are always returned.
+        For a caller whose role has any hidden visibility class, records_checked, first_broken_seq,
+        computed_root_hash and stored_root_hash are left out (tipping-off); the day, the result and the trigger are
+        always returned. computed_root_hash and stored_root_hash are present for every other caller.
       required:
       - verification_id
       - mfi_id
@@ -1335,8 +1354,6 @@ components:
       - result
       - trigger
       - verified_at
-      - computed_root_hash
-      - stored_root_hash
       properties:
         verification_id:
           $ref: '#/components/schemas/Uuid'
@@ -1360,11 +1377,13 @@ components:
           description: Records in the recomputed chain (all classes). Left out for roles with hidden visibility classes.
         computed_root_hash:
           $ref: '#/components/schemas/Sha256Hex'
+          description: Root recomputed over the full chain. Left out for roles with hidden visibility classes.
         stored_root_hash:
           oneOf:
           - $ref: '#/components/schemas/Sha256Hex'
           - type: 'null'
-          description: Root hash read from the WORM object; null when WORM_OBJECT_MISSING.
+          description: Root hash read from the WORM object; null when WORM_OBJECT_MISSING. Left out for roles with
+            hidden visibility classes.
         previous_root_matches:
           type: boolean
           description: The day's previous_root_hash equals the previous day's WORM root.
