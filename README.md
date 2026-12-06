@@ -6,7 +6,7 @@ Split of the **SMSS SRS v1.0-mock (Simulated Integrations Edition)** (26 section
 1. This folder is the skeleton of the GitLab monorepo (D-33). Developers start Claude Code in a package directory; see `CLAUDE-CODE-TEAM-GUIDE.md`.
 2. Each session loads the root `CLAUDE.md` and the package `CLAUDE.md` (which imports `AGENTS.md`), then reads `SHARED-CORE.md`, `DECISIONS.md`, `CONTRACTS.md` and `SPEC.md` as needed.
 3. **First task for every agent:** publish its own contracts (OpenAPI + event JSON Schemas + reporting view) under `<pkg-dir>/contracts/`, including the additions in `DECISIONS.md`.
-4. Contracts are the gate. A service can't start its skeleton (ticket `#02`) until its own `#01` contract and the contracts its tickets depend on have merged to `main`. After that, packages build in parallel against contracts and stubs. The waves below show when real integration becomes possible; the current next steps are under [Status and next steps](#status-and-next-steps-as-of-2026-12-05).
+4. Contracts are the gate. A service can't start its skeleton (ticket `#02`) until its own `#01` contract and the contracts its tickets depend on have merged to `main`. After that, packages build in parallel against contracts and stubs. The waves below show when real integration becomes possible; the current next steps are under [Status and next steps](#status-and-next-steps-as-of-2026-12-06).
 
 ## Folder layout
 ```
@@ -74,17 +74,22 @@ Wave 2  customer-origination ─> payment-tracker ─> loan-servicing ─> finan
 Wave 3  sector-reports, migration-service, qa-e2e (suites A–D, month-end, onboarding, isolation)
 ```
 
-### Status and next steps (as of 2026-12-05)
+### Status and next steps (as of 2026-12-06)
 
 From here the work goes **one service at a time**. Each service is built through its own `/implement-spec` runs and is finished before the next one starts. [docs/agents/implement-spec.md](docs/agents/implement-spec.md) covers how the skill runs; `scripts/service-status.sh <service>` shows which tickets are READY or BLOCKED; `.scratch/INDEX.md` is the blocker graph.
 
 **Where we are.**
-- smss-loan-math is done.
-- platform-compose and smss-chassis are done except for 8 tickets:
-  - platform-compose #06 and #07 are ready now;
-  - platform-compose #09 waits for qa-e2e;
-  - smss-chassis #09, #11, #12, #15 and #17 wait for the audit, provider-sim and institution-iam contracts.
-- No other service has started.
+- 30 of 343 tickets are done.
+- smss-loan-math is done (10/10).
+- smss-chassis is done except #09, #11, #12, #15 and #17, which wait for the audit, provider-sim and institution-iam contracts.
+- platform-compose #01–#08 are done, so Phase A1 is complete. #09 (CI pipeline) waits for qa-e2e. #10–#14 are new `needs-triage` tickets: `minimal`/`core` profiles, safe stack reset, layering check gate, layered-jar images and operator runbook.
+- No service has published a contract or started code yet.
+
+**Where to start.**
+1. Merge `improve-project-structure` into `main`, so every later branch starts from the current docs and `scripts/check-scope.sh`.
+2. Start Phase A at row **A2**: run `/implement-spec institution-iam`. It runs ticket #01 in contract mode. That contract blocks 52 tickets and smss-chassis #17.
+3. Then run A3 (audit) and A4 (provider-sim). Together with A2 they unblock the smss-chassis remainder (B1). After that, go on down the Phase A list in merge order.
+4. Optional side track: triage platform-compose #10–#14. #10 and #11 help most on the 16 GB Docker budget.
 
 **Why contracts come first.** Almost every cross-service blocker in the ticket graph points at another service's `#01 Publish the … contract` ticket. With all contracts published, each service in the order below can go from skeleton to done in one pass, using stubs behind the `client` layer for anything not built yet. Without them, any service stalls after a ticket or two.
 
@@ -93,7 +98,7 @@ For each row, run `/implement-spec <service>`. While `#01` is open the skill is 
 
 | # | Service | Run | Why here |
 |---|---|---|---|
-| A1 | platform-compose | #06 backups/PITR, #07 status page | Already unblocked; qa-e2e #13 needs #06 |
+| A1 | platform-compose | #06 backups/PITR, #07 status page | **Done**; qa-e2e #13 needed #06 |
 | A2 | institution-iam | contract | Blocks 52 tickets and chassis #17 |
 | A3 | audit | contract | Unblocks chassis #09 (audit outbox) |
 | A4 | provider-sim | contract | Unblocks chassis #11 (simulated clock) |
