@@ -20,6 +20,8 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 case "$BRANCH" in
   contracts/*/*) MODE="contract"; PKG="$(echo "$BRANCH" | cut -d/ -f2)" ;;
   main|master)   echo "finish-service: on $BRANCH; nothing to finish" >&2; exit 1 ;;
+  root/*)        echo "finish-service: $BRANCH is a cross-cutting root branch, not a service run." >&2
+                 echo "                Run scripts/check-scope.sh and the affected builds by hand." >&2; exit 1 ;;
   */*)           MODE="service";  PKG="${BRANCH%%/*}" ;;
   *)             echo "finish-service: unexpected branch '$BRANCH'" >&2; exit 1 ;;
 esac

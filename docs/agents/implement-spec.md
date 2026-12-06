@@ -8,9 +8,9 @@ You orchestrate. The developer answers questions, reviews the result and pushes.
 - **One service.** In a service run, edit only:
   - the service's directory, including its tickets in `<pkg-dir>/issues/` but not `<pkg-dir>/contracts/` or `CONTRACTS.md`;
   - its own `- [ ] <service>:` lines in `CONTRACT-CHANGES.md`;
-  - new rows in `contracts/CHANGE-REQUESTS.md`.
+  - new rows in `contracts/CHANGE-REQUESTS.md` with this service as *Requested by*. Never edit an existing row.
 
-  A contract run edits a different set; see *Contract mode*.
+  A contract run edits a different set; see *Contract mode*. `scripts/check-scope.sh` and the pre-push hook reject anything else.
 - Never edit `.scratch/INDEX.md`, another package's files or tickets, the root `CLAUDE.md`, `settings.gradle.kts`, `deploy/docker-compose.yml` or `DECISIONS.md`.
 - **Precedence:** `DECISIONS.md`, then `<service-dir>/SPEC.md`, then `SHARED-CORE.md`. Also follow `<service-dir>/CLAUDE.md`, its `AGENTS.md`, and the root `CLAUDE.md` non-negotiables.
 - **Missing contract piece:** add a row to `contracts/CHANGE-REQUESTS.md`, put a stub behind an interface in the `client` layer, and carry on. Never invent an endpoint, event or field, and never change another package.
@@ -90,7 +90,8 @@ The branch is `contracts/<service>/CC-NNN-publish-<service>`. Implement **ticket
   - `<pkg-dir>/contracts/`;
   - `<service-dir>/CONTRACTS.md`;
   - `contracts/CONTRACTS-INDEX.md`;
-  - `CONTRACT-CHANGES.md`: a summary row and a `### CC-NNN` section copied from the CC-000 format, with one `PENDING` line per consumer. Take the consumers from `CONTRACTS-INDEX.md` and the ticket;
+  - `CONTRACT-CHANGES.md`: a summary row and a `### CC-NNN` section copied from the CC-000 format, with one `PENDING` line per consumer. Take the consumers from `CONTRACTS-INDEX.md` and the ticket. Don't change any other existing line;
+  - `contracts/CHANGE-REQUESTS.md`: only the *Status* (`RESOLVED: CC-NNN`) and *MR* cells of rows whose *Owner* is this service, for the requests this CC answers;
   - `<pkg-dir>/issues/`.
 - Write no service code.
 - Close #01, commit, and run `scripts/finish-service.sh`.

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Blocks a push whose branch changes files outside its package scope (scripts/check-scope.sh).
+# Enabled by: git config core.hooksPath .githooks   (scripts/start-service.sh sets it).
+# Bypass for a deliberate cross-cutting change: SCOPE_CHECK_SKIP=1 git push ...
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+BASE="origin/main"; git rev-parse --verify -q "$BASE" >/dev/null || BASE="main"
+STATUS=0
+
+# stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per pushed ref.
+# The local ref can be "HEAD" or a sha (git push origin HEAD), so the rules are chosen by the
+# remote branch name, which is the name the branch will carry on the server.
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  [ -z "${local_sha//0/}" ] && continue                                                # deletion (all zeros)
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac                              # tags etc.
+  name="${remote_ref#refs/heads/}"
+  echo "pre-push: scope check for $name (vs $BASE)"
+  "$ROOT/scripts/check-scope.sh" "$BASE" "$local_sha" "$name" || STATUS=1
+done
+
+if [ "$STATUS" != 0 ]; then
+  echo "pre-push: push blocked. Fix the scope (developer-guide.md §A/§G), or for a deliberate" >&2
+  echo "          cross-cutting change use a root/<topic> branch or SCOPE_CHECK_SKIP=1." >&2
+fi
+exit "$STATUS"

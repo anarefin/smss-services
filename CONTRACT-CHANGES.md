@@ -13,6 +13,7 @@ The single record of every **published** contract change and of which consuming 
    - The **owner** service adds the summary row and the `### CC-NNN` section, in a contract branch `contracts/<owner>/CC-NNN-short-name` that merges to `main` before any code that depends on it.
    - A **consumer** service changes **only its own checklist line** (`- [ ] <service>: …`) in its own service branch. It never edits another line, the summary row or the description.
    - The owner (or you, as orchestrator) sets the summary `Status` to `ADOPTED` once every consumer line is `DONE` or `N/A`.
+   - A contract branch may add its own section and summary row, and change only summary rows it owns. Every other existing line is append-only for it. `scripts/check-scope.sh` and the `.githooks/pre-push` hook enforce this.
 4. **Compatibility:**
    - The default is `ADDITIVE`: new optional fields or new endpoints/events. Consumers must ignore unknown fields.
    - `BREAKING` means a removed or renamed field, a changed type or meaning, or a removed endpoint. It needs a new version (a `/v2/...` path or an event `schemaVersion` bump). The owner serves old and new versions side by side until every consumer is `DONE`. Removing the old version is a separate `DEPRECATION` CC.
