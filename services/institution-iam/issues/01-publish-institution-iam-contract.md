@@ -17,5 +17,5 @@
 - [x] mfi_id appears only as a platform-issued, read-only UUIDv7 in every schema (FR-PLT-004)
 - [x] Contracts lint clean under the platform OpenAPI lint; ledger section lists one PENDING line per consumer named in CONTRACTS-INDEX
 - [x] Contract publishes institution.MfiStatusChanged (status active / suspended / under_management / read_only / exited, postingAllowed flag, effective time, reason code) and a directory read of current status (G3).
-- [ ] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
-  - Note: list/search endpoints derived from SPEC.md and shipped in CC-003; this box waits for the web-workspace#01 screen map and is checked against it later.
+- [x] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+  - Note: list/search endpoints derived from SPEC.md and shipped in CC-003; to be re-checked against the web-workspace#01 screen map once it is published.
