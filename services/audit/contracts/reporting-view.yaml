@@ -11,7 +11,10 @@
 # records carry the configured platform tenant id) and is replicated into RLS-protected tables.
 # visibility_class is replicated so the reporting store can apply the same role filtering as audit
 # (bot-examiner / external-auditor do not see AML_RESTRICTED, [Default]); a reporting consumer that
-# cannot filter by role must exclude AML_RESTRICTED rows.
+# cannot filter by role must exclude AML_RESTRICTED rows. A consumer that shows data to a role with hidden
+# classes must also drop audit_record.seq and record_hash and audit_daily_root.record_count for that role:
+# they reveal where hidden records sit in the chain (same omission as the audit API, CC-004).
+# record_id is unique across all tenants (audit refuses a second row for the same record_id under any mfi_id).
 # Rows are append-only: audit_record and audit_daily_root rows are never updated or deleted, except
 # audit_daily_root.verification_status / last_verified_at, which follow the latest verification run.
 view:
@@ -24,9 +27,9 @@ tables:
   - name: audit_record
     scope: tenant
     description: Append-only audit log entries (FR-SHR-070), one row per record, chained per MFI and day (FR-SHR-071).
-    primary_key: [mfi_id, record_id]
+    primary_key: [record_id]
     columns:
-      - {name: record_id, type: uuid, nullable: false}
+      - {name: record_id, type: uuid, nullable: false, description: Unique across all tenants}
       - {name: mfi_id, type: uuid, nullable: false}
       - {name: scope, type: text, nullable: false, description: "TENANT, PLATFORM"}
       - {name: partition_date, type: date, nullable: false, description: EAT day of received_at}

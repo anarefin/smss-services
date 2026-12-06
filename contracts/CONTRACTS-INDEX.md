@@ -130,10 +130,10 @@ calls follow 18.1 (idempotency key, problem+json errors).
 |---|---|---|---|---|
 | aml | POST /aml/screenings; GET /aml/members/{id}/risk | Synchronous CDD screening and risk rating (FR-MEM-005) | customer-origination | D-02 |
 | aml | GET /aml/members/{id}/eligibility-flag | Neutral refer_to_mlro flag for repeat-loan eligibility | customer-origination | D-21 |
-| audit | POST /audit-records | Delivery endpoint for audit_outbox records | cdc-relay | D-03 |
+| audit | POST /audit-records | Delivery endpoint for audit_outbox records; `Idempotency-Key` = `record_id` (unique across tenants) | cdc-relay | D-03 |
 | audit | GET /audit-records?occurred_from&occurred_to&actor_id&action&entity_type&entity_id&source_service…; GET /audit-records/{recordId} | Cursor-paginated audit search for the token's MFI; AML_RESTRICTED records hidden from bot-examiner / external-auditor [Default] (G8) | web-workspace (internal-auditor, bot-examiner, external-auditor) | CC-004 (FR-SHR-072) |
 | audit | POST /exports; GET /exports; GET /exports/{exportId} | Audit export (CSV or JSONL) with root-hash manifest, stored through documents | web-workspace | CC-004 (FR-SHR-072) |
-| audit | GET /root-hashes; GET /root-hashes/{date}; POST/GET /root-hashes/{date}/verifications | Daily root hash, previous hash, WORM reference and verification result per MFI and day | web-workspace | CC-004 (FR-SHR-071) |
+| audit | GET /root-hashes; GET /root-hashes/{date}; POST/GET /root-hashes/{date}/verifications | Daily root hash, previous hash, WORM reference and verification result per MFI and day; starting a verification is internal-auditor only | web-workspace | CC-004 (FR-SHR-071) |
 | exceptions-recon | POST /exceptions; GET /exceptions?...; POST /exceptions/{id}:assign, :resolve | Raise (relay dead-letters, sync callers), list and work exceptions | cdc-relay, web-workspace | D-04 |
 | payment-tracker | POST /payments/inbound | Inbound C2B and bank credits from the hub | integration-hub | D-05 |
 | payment-tracker | POST /payments/{ptxId}/evidence | Payout callbacks and status-query results from the hub | integration-hub | D-05 |

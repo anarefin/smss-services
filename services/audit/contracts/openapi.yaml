@@ -17,23 +17,34 @@ info:
       `mfi_id`, which must equal the delivery envelope's `mfi_id` (`422 AUDIT_MFI_MISMATCH`); see open items in
       `services/audit/CONTRACTS.md` (audit#03).
 
-    - **Who may read.** Search, record reads, exports and root hashes are open to `internal-auditor` (whole MFI,
+    - **Who may read.** Search, record reads, exports and root-hash reads are open to `internal-auditor` (whole MFI,
       read-only), `bot-examiner` and `external-auditor` (time-boxed guest tokens issued for the MFI, FR-SHR-072 and
-      SHARED-CORE §3.1). Any other role gets `403 AUDIT_ROLE_REQUIRED`. `sse-operator` (token without `mfi_id`) acts
-      only on the platform tenant (records with `scope: PLATFORM`); it never sees MFI records. Role-to-endpoint
-      mapping is configuration ([Default] as stated here).
+      SHARED-CORE §3.1). Any other role gets `403 AUDIT_ROLE_REQUIRED`. Running a verification
+      (`POST /root-hashes/{partitionDate}/verifications`) is open to `internal-auditor` only; the read-only guest
+      roles get `403 AUDIT_ROLE_REQUIRED`, and audit's own scheduler runs the nightly verification in-process.
+      `sse-operator` (token without `mfi_id`) may read only the platform tenant (records with `scope: PLATFORM`); it
+      never sees MFI records. This `sse-operator` access is a proposal beyond audit#05 and needs sign-off (see open
+      items in `services/audit/CONTRACTS.md`). Role-to-endpoint mapping is configuration ([Default] as stated here).
 
     - **Visibility classes (tipping-off).** Every record carries `visibility_class` (`STANDARD`, `AML_RESTRICTED`).
       Roles listed in configuration `audit.visibility.hidden-classes` do not see records of the hidden classes in
       search, record read or export: they are silently left out (a direct read is `404 NOT_FOUND`), and nothing in a
       response reveals that they exist. [Default], configurable: `bot-examiner` and `external-auditor` do not see
       `AML_RESTRICTED`; `internal-auditor` sees every class (SHARED-CORE §3.2 gives the internal auditor R (M) on AML
-      cases).
+      cases). Because the chain covers every class, chain positions and counts would show gaps where hidden records
+      sit, so for a caller whose role has any hidden class audit also leaves out: `seq`, `previous_record_hash` and
+      `record_hash` in `AuditRecordView` (search, record read, JSONL export) and the same CSV columns;
+      `record_count` and `worm.object_sha256` in `DailyRoot` (the WORM object body contains the count, so its digest
+      would reveal it); `records_checked` and `first_broken_seq` in `Verification`. Such a caller still sees the day's
+      `root_hash`, `previous_root_hash`, the WORM object reference and every verification result: audit verifies over
+      the full chain on the server. Such a caller cannot recompute the chain offline from its filtered export (see
+      open items in `services/audit/CONTRACTS.md`).
 
-    - **Writes.** `POST /exports` and `POST /root-hashes/{partitionDate}/verifications` require `Idempotency-Key`.
-      `POST /audit-records` and `POST /events` are relay deliveries, idempotent by `record_id` / `event_id` (the
-      envelope `event_id`), and do not need the header. Nothing in this API updates or deletes an audit record: there
-      is no PUT, PATCH or DELETE (FR-SHR-070).
+    - **Writes.** `POST /audit-records`, `POST /exports` and `POST /root-hashes/{partitionDate}/verifications`
+      require `Idempotency-Key`; on `POST /audit-records` it must equal the record's `record_id`
+      (`422 IDEMPOTENCY_KEY_MISMATCH`). `POST /events` is the smss-chassis inbox, idempotent by the envelope
+      `event_id`, and does not need the header. Nothing in this API updates or deletes an audit record: there is no
+      PUT, PATCH or DELETE (FR-SHR-070).
 
     - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
       `components.x-problem-codes` and each operation lists its codes in `x-problem-codes`.
@@ -88,21 +99,32 @@ paths:
 
         - The tenant is the payload `mfi_id`; it must equal the envelope `mfi_id`, else `422 AUDIT_MFI_MISMATCH` (no
           record is stored). The record is stored under that tenant with RLS.
-        - Idempotent by `record_id` (= envelope `event_id`): a redelivery with the same content returns `200` with the
-          stored receipt and `Idempotent-Replayed: true`, and nothing is appended; the same `record_id` with different
-          content is `409 AUDIT_RECORD_CONFLICT` (the stored record is kept, and an exception is raised for the
-          producing service). Content is compared on the canonical JSON of the payload.
+        - `Idempotency-Key` is required (`400 IDEMPOTENCY_KEY_REQUIRED` when missing) and must equal the payload
+          `record_id` (= envelope `event_id`); if it differs the delivery is refused with
+          `422 IDEMPOTENCY_KEY_MISMATCH` and nothing is stored. The record id is the key: the duplicate check below
+          is the idempotency check, there is no separate key store.
+        - Idempotent by `record_id`, which is unique across all tenants: a redelivery with the same content returns
+          `200` with the stored receipt and `Idempotent-Replayed: true`, and nothing is appended; the same
+          `record_id` with different content is `409 AUDIT_RECORD_CONFLICT` (the stored record is kept, and an
+          exception is raised for the producing service). The same `record_id` under a different `mfi_id` is also
+          `409 AUDIT_RECORD_CONFLICT`, never a second row (one unique index on `record_id` over all tenants).
+        - Content is compared on the canonical JSON (RFC 8785) of the payload **as received**, before audit applies
+          its own rules (for example forcing `visibility_class` `AML_RESTRICTED` on records whose `source_service` is
+          `aml`); audit keeps the SHA-256 of the received canonical payload for this check (internal, not exposed).
+          So a normal redelivery is never a `409`.
         - `2xx` is returned only after the record is committed to the chain, so the relay retries anything else.
-        - `Idempotency-Key` is not required (the record id is the key); if sent it must equal `record_id`.
 
         Requirements: FR-SHR-070, D-03.
 
-        Stable problem codes: `VALIDATION_FAILED`, `AUDIT_MFI_MISMATCH`, `AUDIT_RECORD_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `REQUEST_TOO_LARGE`, `INTERNAL_ERROR`.
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_MISMATCH`,
+        `AUDIT_MFI_MISMATCH`, `AUDIT_RECORD_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `REQUEST_TOO_LARGE`,
+        `INTERNAL_ERROR`.
       x-callers:
       - cdc-relay
       x-problem-codes:
       - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_KEY_MISMATCH
       - AUDIT_MFI_MISMATCH
       - AUDIT_RECORD_CONFLICT
       - UNAUTHENTICATED
@@ -112,8 +134,8 @@ paths:
       parameters:
       - name: Idempotency-Key
         in: header
-        required: false
-        description: Optional; if present it must equal the payload record_id (else 400 VALIDATION_FAILED).
+        required: true
+        description: Required; must equal the payload record_id (= envelope event_id), else 422 IDEMPOTENCY_KEY_MISMATCH.
         schema:
           type: string
           format: uuid
@@ -163,7 +185,8 @@ paths:
         `record_id` desc). `occurred_from` and `occurred_to` are required; the range may not exceed
         `audit.search.max-range-days` ([Default] 366 days, configurable), else `400 SEARCH_RANGE_TOO_WIDE`. Every other
         filter is optional and combined with AND; repeating `action` means any of them. Records of classes hidden from
-        the caller's role are left out without trace (see API description). Personal data in `before`, `after` and
+        the caller's role are left out without trace, and for such a role every item comes without `seq`,
+        `previous_record_hash` and `record_hash` (see API description). Personal data in `before`, `after` and
         `context` is as masked by the producer's chassis (FR-SHR-091). Running a search is not itself audited; opening
         a record is not either (the audit log is the record); exports are.
 
@@ -232,7 +255,9 @@ paths:
       - Search
       description: |-
         One record of the caller's MFI, with `partition_date`, `seq`, `record_hash` and `previous_record_hash`. A record
-        of another MFI, or of a class hidden from the caller's role, is `404 NOT_FOUND`.
+        of another MFI, or of a class hidden from the caller's role, is `404 NOT_FOUND`. For a caller whose role has
+        any hidden visibility class, `seq`, `record_hash` and `previous_record_hash` are left out (they would show
+        where hidden records sit in the chain).
 
         Requirements: FR-SHR-071, FR-SHR-072.
 
@@ -276,8 +301,10 @@ paths:
         same visibility rules for the requesting role) in `CSV` or `JSONL`. Returns `202` with the export job; poll
         `GET /exports/{exportId}`. The export writes its own audit record (action `EXPORT`, entity_type `audit_export`,
         filters and format in `context`) in the same transaction as the job. The finished file is stored through the
-        documents service (audit#05) and the job then carries `document_id`; the manifest lists the root hashes of
-        every day the export covers so the examiner can check integrity. An export larger than
+        documents service (audit#05) and the job then carries `document_id`; the manifest lists the root hashes and
+        server-side verification results of every day the export covers. A caller who sees every class can recompute
+        the chain from the export; a caller whose role has hidden classes gets no chain fields and relies on audit's
+        server-side verification (see API description and open items). An export larger than
         `audit.export.max-records` ([Default] 1 000 000, configurable) is refused with `422 EXPORT_TOO_LARGE`.
 
         File layout: `CSV` (RFC 4180, UTF-8, header row) with one row per record and the columns `record_id`,
@@ -286,7 +313,14 @@ paths:
         `actor_client_id`, `actor_on_behalf_of`, `support_access_grant_id`, `entity_type`, `entity_id`, `before`,
         `after`, `context` (each a JSON string), `ip_address`, `device_id`, `user_agent`, `visibility_class`,
         `correlation_id`, `record_hash`, `previous_record_hash`; `JSONL` with one `AuditRecordView` per line. Order:
-        `partition_date`, `seq`.
+        `partition_date`, then `seq` (for a role with hidden classes the same order, without the `seq`,
+        `record_hash` and `previous_record_hash` columns or members).
+
+        CSV injection (OWASP): every CSV cell whose value starts with `=`, `+`, `-`, `@`, tab (0x09) or carriage
+        return (0x0D) is prefixed with a single quote (`'`) before RFC 4180 quoting. This applies to every free-text
+        column, including the JSON-string columns `before`, `after` and `context` and the producer-supplied
+        `action_detail`, `actor_username`, `actor_roles`, `entity_type`, `entity_id`, `user_agent`, `device_id`,
+        `ip_address` and `correlation_id`. JSONL is not changed (values stay exact JSON).
 
         Used by the web-workspace audit search screen (web-workspace#19, G8).
 
@@ -470,7 +504,8 @@ paths:
       - Root hashes
       description: |-
         One row per sealed daily partition of the caller's MFI between `from_date` and `to_date` (inclusive, at most
-        `audit.search.max-range-days`, [Default] 366), newest first. The current, unsealed day is not listed.
+        `audit.search.max-range-days`, [Default] 366), newest first. The current, unsealed day is not listed. For a
+        caller whose role has any hidden visibility class, `record_count` and `worm.object_sha256` are left out.
 
         Used by the web-workspace audit integrity view (web-workspace#19, G8).
 
@@ -539,7 +574,8 @@ paths:
       - Root hashes
       description: |-
         The sealed partition of the caller's MFI for `partitionDate` (EAT). A day not yet sealed is
-        `409 PARTITION_NOT_SEALED`; a day before the MFI's first partition is `404 NOT_FOUND`.
+        `409 PARTITION_NOT_SEALED`; a day before the MFI's first partition is `404 NOT_FOUND`. For a caller whose role
+        has any hidden visibility class, `record_count` and `worm.object_sha256` are left out.
 
         Requirements: FR-SHR-071.
 
@@ -591,7 +627,12 @@ paths:
         the root match; `BROKEN` when any differ (the first failing `seq` is reported, and audit raises
         `exception.Raised` `AUDIT_CHAIN_BROKEN`, D-04); `WORM_OBJECT_MISSING` when the WORM object cannot be read.
         Synchronous; returns `201` with the result. The run is stored and audited. A scheduled job verifies every day
-        as well ([Default] the previous day each night, configurable).
+        as well ([Default] the previous day each night, configurable); it runs the same verification in-process, not
+        through this endpoint, and is the only verifier of platform-tenant days.
+
+        Only `internal-auditor` may start a run. The read-only roles (`bot-examiner`, `external-auditor`) and
+        `sse-operator` get `403 AUDIT_ROLE_REQUIRED`; they read the results with `GET .../verifications` and
+        `GET /root-hashes/{partitionDate}`.
 
         Requirements: FR-SHR-071.
 
@@ -599,9 +640,6 @@ paths:
         `UNAUTHENTICATED`, `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `NOT_FOUND`, `PARTITION_NOT_SEALED`, `INTERNAL_ERROR`.
       x-callers:
       - internal-auditor
-      - bot-examiner
-      - external-auditor
-      - sse-operator (platform tenant only)
       x-problem-codes:
       - VALIDATION_FAILED
       - IDEMPOTENCY_KEY_REQUIRED
@@ -643,7 +681,8 @@ paths:
       tags:
       - Root hashes
       description: |-
-        Every verification run of the day (scheduled and on request), newest first.
+        Every verification run of the day (scheduled and on request), newest first. For a caller whose role has any
+        hidden visibility class, `records_checked` and `first_broken_seq` are left out of each run.
 
         Requirements: FR-SHR-071.
 
@@ -927,7 +966,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetail'
     Unprocessable:
-      description: 'See the operation''s x-problem-codes: AUDIT_MFI_MISMATCH, EXPORT_TOO_LARGE.'
+      description: 'See the operation''s x-problem-codes: AUDIT_MFI_MISMATCH, IDEMPOTENCY_KEY_MISMATCH, EXPORT_TOO_LARGE.'
       content:
         application/problem+json:
           schema:
@@ -966,32 +1005,15 @@ components:
       pattern: ^[0-9a-f]{64}$
       description: SHA-256 digest, lower-case hex.
     AuditAction:
-      type: string
-      enum:
-      - LOGIN
-      - LOGIN_FAILED
-      - SENSITIVE_VIEW
-      - CREATE
-      - UPDATE
-      - APPROVAL
-      - REJECTION
-      - EXPORT
-      - CONFIGURATION_CHANGE
-      - SUPPORT_ACCESS
-      - DFA_SYNC
-      description: FR-SHR-070 vocabulary; see events/AuditRecord.json.
+      $ref: ./events/AuditRecord.json#/$defs/AuditAction
     ActorType:
-      type: string
-      enum:
-      - USER
-      - SERVICE
-      - SYSTEM
-      - ANONYMOUS
+      $ref: ./events/AuditRecord.json#/$defs/ActorType
     VisibilityClass:
-      type: string
-      enum:
-      - STANDARD
-      - AML_RESTRICTED
+      $ref: ./events/AuditRecord.json#/$defs/VisibilityClass
+    Scope:
+      $ref: ./events/AuditRecord.json#/$defs/Scope
+    Actor:
+      $ref: ./events/AuditRecord.json#/$defs/Actor
     ExportFormat:
       type: string
       enum:
@@ -1012,7 +1034,19 @@ components:
       - VERIFIED
       - BROKEN
       - WORM_OBJECT_MISSING
-      description: NOT_VERIFIED only on a sealed day no run has checked yet.
+      description: The latest VerificationResult of the day, or NOT_VERIFIED on a sealed day no run has checked yet.
+    VerificationResult:
+      type: string
+      enum:
+      - VERIFIED
+      - BROKEN
+      - WORM_OBJECT_MISSING
+      description: Outcome of one verification run (see POST /root-hashes/{partitionDate}/verifications).
+    VerificationTrigger:
+      type: string
+      enum:
+      - SCHEDULED
+      - ON_REQUEST
     AppendReceipt:
       type: object
       required:
@@ -1036,128 +1070,42 @@ components:
           $ref: '#/components/schemas/Sha256Hex'
         received_at:
           $ref: '#/components/schemas/Timestamp'
-    Actor:
-      type: object
-      required:
-      - type
-      - roles
-      properties:
-        type:
-          $ref: '#/components/schemas/ActorType'
-        user_id:
-          type:
-          - string
-          - 'null'
-        username:
-          type:
-          - string
-          - 'null'
-        roles:
-          type: array
-          items:
-            type: string
-        client_id:
-          type:
-          - string
-          - 'null'
-        on_behalf_of:
-          type:
-          - string
-          - 'null'
-        support_access_grant_id:
-          type:
-          - string
-          - 'null'
     AuditRecordView:
-      type: object
-      description: A stored audit record as returned by search, record read and JSONL export. Fields are those of the
-        delivered payload (events/AuditRecord.json) plus the chain fields set by audit. Never changes once stored.
-      required:
-      - record_id
-      - mfi_id
-      - scope
-      - source_service
-      - occurred_at
-      - received_at
-      - partition_date
-      - seq
-      - action
-      - actor
-      - entity_type
-      - entity_id
-      - before
-      - after
-      - visibility_class
-      - record_hash
-      - previous_record_hash
-      properties:
-        record_id:
-          $ref: '#/components/schemas/Uuid'
-        mfi_id:
-          $ref: '#/components/schemas/MfiId'
-        scope:
-          type: string
-          enum:
-          - TENANT
-          - PLATFORM
-        source_service:
-          type: string
-        occurred_at:
-          $ref: '#/components/schemas/Timestamp'
-        received_at:
-          $ref: '#/components/schemas/Timestamp'
-          description: When audit appended the record (chassis clock).
-        partition_date:
-          $ref: '#/components/schemas/Date'
-        seq:
-          type: integer
-          minimum: 1
-          description: Position in the day's chain for this MFI, gapless from 1.
-        action:
-          $ref: '#/components/schemas/AuditAction'
-        action_detail:
-          type:
-          - string
-          - 'null'
-        actor:
-          $ref: '#/components/schemas/Actor'
-        entity_type:
-          type: string
-        entity_id:
-          type: string
-        before:
-          type: object
-          description: Changed fields before the change (masked by the producer).
-        after:
-          type: object
-          description: Changed fields after the change (masked by the producer).
-        ip_address:
-          type:
-          - string
-          - 'null'
-        device_id:
-          type:
-          - string
-          - 'null'
-        user_agent:
-          type:
-          - string
-          - 'null'
-        visibility_class:
-          $ref: '#/components/schemas/VisibilityClass'
-        context:
-          type:
-          - object
-          - 'null'
-        correlation_id:
-          type:
-          - string
-          - 'null'
-          description: Envelope correlation_id of the delivery.
-        record_hash:
-          $ref: '#/components/schemas/Sha256Hex'
-        previous_record_hash:
-          $ref: '#/components/schemas/Sha256Hex'
+      description: 'A stored audit record as returned by search, record read and JSONL export: the delivered payload
+        (events/AuditRecord.json `$defs/payload`, the single definition of the record fields and enums) plus the fields
+        set by audit. `visibility_class` is the stored class (after audit forces AML_RESTRICTED on records from aml).
+        Never changes once stored. Role-dependent omission (tipping-off): for a caller whose role has any hidden
+        visibility class (`audit.visibility.hidden-classes`, [Default] bot-examiner and external-auditor), `seq`,
+        `previous_record_hash` and `record_hash` are left out, because they would show where hidden records sit in
+        the chain; such a caller relies on the server-side verification.'
+      allOf:
+      - $ref: ./events/AuditRecord.json#/$defs/payload
+      - type: object
+        required:
+        - received_at
+        - partition_date
+        properties:
+          received_at:
+            $ref: '#/components/schemas/Timestamp'
+            description: When audit appended the record (chassis clock).
+          partition_date:
+            $ref: '#/components/schemas/Date'
+          seq:
+            type: integer
+            minimum: 1
+            description: Position in the day's chain for this MFI, gapless from 1. Left out for roles with hidden
+              visibility classes.
+          correlation_id:
+            type:
+            - string
+            - 'null'
+            description: Envelope correlation_id of the delivery.
+          record_hash:
+            $ref: '#/components/schemas/Sha256Hex'
+            description: Left out for roles with hidden visibility classes.
+          previous_record_hash:
+            $ref: '#/components/schemas/Sha256Hex'
+            description: Left out for roles with hidden visibility classes.
     SearchFilters:
       type: object
       description: The search filters as an object (same meaning and limits as the GET /audit-records query parameters).
@@ -1330,14 +1278,17 @@ components:
         object_sha256:
           $ref: '#/components/schemas/Sha256Hex'
           description: Digest of the WORM object body, which is the canonical JSON of {mfi_id, partition_date, record_count,
-            previous_root_hash, root_hash, algorithm, sealed_at}.
+            previous_root_hash, root_hash, algorithm, sealed_at}. Left out for roles with hidden visibility classes (every
+            other member of the body is known to them, so the digest would reveal record_count).
     DailyRoot:
       type: object
+      description: One sealed day. For a caller whose role has any hidden visibility class, record_count and
+        worm.object_sha256 are left out (tipping-off); root_hash, previous_root_hash, the WORM reference and the
+        verification status are always returned.
       required:
       - mfi_id
       - partition_date
       - algorithm
-      - record_count
       - root_hash
       - previous_root_hash
       - sealed_at
@@ -1354,7 +1305,8 @@ components:
         record_count:
           type: integer
           minimum: 0
-          description: Records in the partition (all visibility classes; the root covers them all).
+          description: Records in the partition (all visibility classes; the root covers them all). Left out for roles
+            with hidden visibility classes.
         root_hash:
           $ref: '#/components/schemas/Sha256Hex'
         previous_root_hash:
@@ -1373,6 +1325,9 @@ components:
           - type: 'null'
     Verification:
       type: object
+      description: One verification run, always over the full chain of the day (every visibility class) on the server.
+        For a caller whose role has any hidden visibility class, records_checked and first_broken_seq are left out
+        (tipping-off); the result and the root hashes are always returned.
       required:
       - verification_id
       - mfi_id
@@ -1380,7 +1335,6 @@ components:
       - result
       - trigger
       - verified_at
-      - records_checked
       - computed_root_hash
       - stored_root_hash
       properties:
@@ -1391,16 +1345,9 @@ components:
         partition_date:
           $ref: '#/components/schemas/Date'
         result:
-          type: string
-          enum:
-          - VERIFIED
-          - BROKEN
-          - WORM_OBJECT_MISSING
+          $ref: '#/components/schemas/VerificationResult'
         trigger:
-          type: string
-          enum:
-          - SCHEDULED
-          - ON_REQUEST
+          $ref: '#/components/schemas/VerificationTrigger'
         requested_by:
           oneOf:
           - $ref: '#/components/schemas/Actor'
@@ -1410,6 +1357,7 @@ components:
         records_checked:
           type: integer
           minimum: 0
+          description: Records in the recomputed chain (all classes). Left out for roles with hidden visibility classes.
         computed_root_hash:
           $ref: '#/components/schemas/Sha256Hex'
         stored_root_hash:
@@ -1425,7 +1373,7 @@ components:
           - integer
           - 'null'
           description: With BROKEN, the first seq whose recomputed hash differs; null when the difference is only in the
-            root or the previous-day link.
+            root or the previous-day link. Left out for roles with hidden visibility classes.
         exception_id:
           type:
           - string
@@ -1524,15 +1472,20 @@ components:
       when: Unexpected; details only in the server log (chassis).
     AUDIT_ROLE_REQUIRED:
       status: 403
-      when: The caller holds none of the roles configured for audit search, export and root hashes ([Default]
-        internal-auditor, bot-examiner, external-auditor; sse-operator for the platform tenant) (FR-SHR-072).
+      when: The caller holds none of the roles configured for the operation ([Default] search, export and root-hash
+        reads internal-auditor, bot-examiner, external-auditor, and sse-operator for the platform tenant; starting a
+        verification internal-auditor only) (FR-SHR-071, FR-SHR-072).
     AUDIT_MFI_MISMATCH:
       status: 422
       when: The record's mfi_id differs from the delivery envelope's mfi_id; nothing is stored (D-03, audit#03).
     AUDIT_RECORD_CONFLICT:
       status: 409
-      when: A record with this record_id is already stored with different content; the stored record is kept
-        (FR-SHR-070).
+      when: A record with this record_id is already stored (under any tenant) with different content as received, or under
+        another mfi_id; the stored record is kept and no second row is written (FR-SHR-070).
+    IDEMPOTENCY_KEY_MISMATCH:
+      status: 422
+      when: On POST /audit-records the Idempotency-Key header differs from the payload record_id; nothing is stored
+        (D-03).
     SEARCH_RANGE_TOO_WIDE:
       status: 400
       when: The date range exceeds audit.search.max-range-days ([Default] 366), or from is after to.

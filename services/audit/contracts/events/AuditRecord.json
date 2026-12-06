@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/audit/events/AuditRecord.json",
   "title": "audit.RecordWritten (version 1): one audit record",
-  "description": "One audit record (FR-SHR-070, D-03), written by the smss-chassis audit writer (AuditWriter, smss-chassis#09) into the producing service's audit_outbox table in the same transaction as the change, view, export or login it records, and delivered unchanged by cdc-relay to audit POST /api/audit/v1/audit-records (cdc-relay#07). The delivery body is the §18.3 envelope with this payload. Envelope rules for audit records: event_type audit.RecordWritten, event_version 1; event_id = payload.record_id (the idempotency key: a redelivery of the same record_id with the same content is a no-op, the same record_id with other content is refused with AUDIT_RECORD_CONFLICT); mfi_id = payload.mfi_id (a mismatch is refused with AUDIT_MFI_MISMATCH); source = payload.source_service; occurred_at = payload.occurred_at; aggregate_id = payload.entity_id; aggregate_seq = the audit_outbox row sequence (informational, audit does not order by it: the hash chain is built in audit's own append order); value_date null; correlation_id = the request id or ptx id that caused the action, or null. Values in before/after are already masked by the chassis (Masker.maskAudit, FR-SHR-091) before they reach the outbox; audit stores them as received. audit ignores unknown payload fields (they are not stored); a new field becomes stored only by a later CC.",
+  "description": "One audit record (FR-SHR-070, D-03), written by the smss-chassis audit writer (AuditWriter, smss-chassis#09) into the producing service's audit_outbox table in the same transaction as the change, view, export or login it records, and delivered unchanged by cdc-relay to audit POST /api/audit/v1/audit-records (cdc-relay#07). The delivery body is the §18.3 envelope with this payload. Envelope rules for audit records: event_type audit.RecordWritten, event_version 1; event_id = payload.record_id (the idempotency key, also sent as the Idempotency-Key header of the delivery; record_id is unique across all tenants: a redelivery of the same record_id with the same content is a no-op, the same record_id with other content, or under another mfi_id, is refused with AUDIT_RECORD_CONFLICT and never stored twice; content is compared on the payload as received, before audit applies its own rules such as forcing AML_RESTRICTED on records from aml, so a normal redelivery is never a conflict); mfi_id = payload.mfi_id (a mismatch is refused with AUDIT_MFI_MISMATCH); source = payload.source_service; occurred_at = payload.occurred_at; aggregate_id = payload.entity_id; aggregate_seq = the audit_outbox row sequence (informational, audit does not order by it: the hash chain is built in audit's own append order); value_date null; correlation_id = the request id or ptx id that caused the action, or null. Values in before/after are already masked by the chassis (Masker.maskAudit, FR-SHR-091) before they reach the outbox; audit stores them as received. audit ignores unknown payload fields (they are not stored); a new field becomes stored only by a later CC.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -36,7 +36,7 @@
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
       "description": "Tenant the record belongs to: the platform-issued UUIDv7 of the MFI (FR-PLT-004), taken by the chassis writer from the tenant context, never from a request body. Records with no MFI (scope PLATFORM) carry the configured platform tenant id (`audit.platform-mfi-id`, [Default] 00000000-0000-7000-8000-000000000000); see services/audit/CONTRACTS.md, open items."
     },
-    "action": {
+    "AuditAction": {
       "type": "string",
       "enum": [
         "LOGIN",
@@ -53,7 +53,7 @@
       ],
       "description": "FR-SHR-070 vocabulary: login, failed login, sensitive view (data view of a sensitive screen), create, update, approval, rejection, export, configuration change, support access, DFA sync. Producers: LOGIN / LOGIN_FAILED from the Keycloak event listener configured by institution-iam; SENSITIVE_VIEW and EXPORT from web-workspace BFF and the exporting service; DFA_SYNC from the service that accepts the sync (collections); the rest from the service owning the entity (D-03). There is no DELETE: financial records are reversed, not deleted; a reversal is CREATE of the reversal (or APPROVAL of it) and UPDATE of the reversed record's status."
     },
-    "visibilityClass": {
+    "VisibilityClass": {
       "type": "string",
       "enum": [
         "STANDARD",
@@ -62,7 +62,25 @@
       "default": "STANDARD",
       "description": "Who may see the record in audit search and export. AML_RESTRICTED: records about AML alerts, cases, screening reviews and STR filing (tipping-off). Set by the producer: aml writes AML_RESTRICTED for its case and STR records, web-workspace for views of AML screens. In addition audit treats every record with source_service aml as AML_RESTRICTED whatever the declared class ([Default], configurable). Which roles may not see which classes is configuration in audit ([Default]: bot-examiner and external-auditor do not see AML_RESTRICTED)."
     },
-    "actor": {
+    "ActorType": {
+      "type": "string",
+      "enum": [
+        "USER",
+        "SERVICE",
+        "SYSTEM",
+        "ANONYMOUS"
+      ],
+      "description": "USER: a person (token sub). SERVICE: a client-credentials caller acting on its own account (azp). SYSTEM: a scheduled job or workflow of the producing service with no caller. ANONYMOUS: no authenticated subject (e.g. LOGIN_FAILED for an unknown username)."
+    },
+    "Scope": {
+      "type": "string",
+      "enum": [
+        "TENANT",
+        "PLATFORM"
+      ],
+      "description": "TENANT: the record belongs to the MFI in mfi_id. PLATFORM: no MFI applies (SSE user actions on platform data, failed logins that resolve to no MFI); mfi_id is then the platform tenant id."
+    },
+    "Actor": {
       "type": "object",
       "description": "Who acted, taken by the chassis writer from the verified token (CallerIdentities), never from the client body.",
       "required": [
@@ -70,14 +88,7 @@
       ],
       "properties": {
         "type": {
-          "type": "string",
-          "enum": [
-            "USER",
-            "SERVICE",
-            "SYSTEM",
-            "ANONYMOUS"
-          ],
-          "description": "USER: a person (token sub). SERVICE: a client-credentials caller acting on its own account (azp). SYSTEM: a scheduled job or workflow of the producing service with no caller. ANONYMOUS: no authenticated subject (e.g. LOGIN_FAILED for an unknown username)."
+          "$ref": "#/$defs/ActorType"
         },
         "user_id": {
           "type": [
@@ -154,18 +165,13 @@
       "properties": {
         "record_id": {
           "$ref": "#/$defs/uuid",
-          "description": "UUIDv7 chosen by the chassis writer; equal to envelope event_id; audit's idempotency key."
+          "description": "UUIDv7 chosen by the chassis writer; equal to envelope event_id and to the delivery's Idempotency-Key header; audit's idempotency key, unique across all tenants."
         },
         "mfi_id": {
           "$ref": "#/$defs/mfiId"
         },
         "scope": {
-          "type": "string",
-          "enum": [
-            "TENANT",
-            "PLATFORM"
-          ],
-          "description": "TENANT: the record belongs to the MFI in mfi_id. PLATFORM: no MFI applies (SSE user actions on platform data, failed logins that resolve to no MFI); mfi_id is then the platform tenant id."
+          "$ref": "#/$defs/Scope"
         },
         "source_service": {
           "type": "string",
@@ -178,7 +184,7 @@
           "description": "When the action happened, UTC with offset, from the chassis clock (SIM-007); equal to envelope occurred_at."
         },
         "action": {
-          "$ref": "#/$defs/action"
+          "$ref": "#/$defs/AuditAction"
         },
         "action_detail": {
           "type": [
@@ -235,12 +241,15 @@
           "description": "Browser or app user agent, or null."
         },
         "visibility_class": {
-          "$ref": "#/$defs/visibilityClass"
+          "$ref": "#/$defs/VisibilityClass"
         },
         "context": {
           "type": "object",
           "maxProperties": 50,
           "description": "Optional extra facts about the action that are not field changes, e.g. the filters and format of an EXPORT, the reason and end time of a SUPPORT_ACCESS grant, the batch id and item count of a DFA_SYNC, the failure reason code of a LOGIN_FAILED, rule_key and rule_version of a decision. Masked like before/after; never secrets or tokens."
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
         }
       }
     }

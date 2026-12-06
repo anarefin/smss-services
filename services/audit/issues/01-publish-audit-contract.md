@@ -13,5 +13,5 @@
 - [x] Search uses cursor pagination and explicit filters; export is a state-changing call with Idempotency-Key.
 - [x] Reporting view published (D-09).
 - [x] CONTRACTS-INDEX row and CC ledger section with PENDING lines for smss-chassis, cdc-relay, institution-iam and web-workspace.
-- [x] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
-  - Note: list/search endpoints derived from SPEC.md and web-workspace#19 and shipped in CC-004; to be re-checked against the web-workspace#01 screen map once it is published.
+- [ ] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+  - Note: not met as written. The web-workspace#01 screen map is not yet published; the list/search endpoints in CC-004 were derived from SPEC.md and web-workspace#19. Tick this once they are checked against the published screen map.
