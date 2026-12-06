@@ -12,7 +12,13 @@ info:
     - **Tenancy.** MFI-scoped endpoints take the tenant from the token''s `mfi_id` claim, never from the body (FR-PLT-004,
     FR-PLT-010). `mfi_id` is a platform-issued, read-only UUIDv7 in every schema. Endpoints under `/mfis/{mfiId}`, `/mfi-register`,
     `/tenant-directory`, `/reference-data`, `/calendar/holidays` and `/usage-pricing` are platform-level (SSE operators or
-    services).
+    services). Where a `/mfis/{mfiId}…` operation or an `mfi_id` query parameter is also open to an MFI role, the mfiId must
+    equal the token''s `mfi_id` unless the caller holds sse-operator; otherwise `404 MFI_SCOPE_MISMATCH`, so other tenants''
+    MFIs are not disclosed. Such operations list MFI_SCOPE_MISMATCH in `x-problem-codes`.
+
+    - **Approval tasks (D-24).** `maker` comes from the authenticated token (for service callers, the on-behalf-of user claim,
+    accepted only from trusted service clients); `required_permission` and approval limits come from the server-side task
+    registry keyed by (source_service, type); `deep_link` must be a relative path.
 
     - **Writes.** Every POST/PATCH requires `Idempotency-Key`; PATCH uses `application/merge-patch+json` with `If-Match`.
     Read-only fields (`readOnly`) are ignored on input; an `mfi_id` in a request body is refused with MFI_ID_NOT_ACCEPTED.
@@ -96,10 +102,13 @@ paths:
               properties:
                 file:
                   type: string
-                  contentMediaType: text/csv
-                  description: BoT register file (CSV or XLSX).
+                  description: BoT register file, CSV (text/csv) or XLSX (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet);
+                    see encoding.
                 source_date:
                   $ref: '#/components/schemas/Date'
+            encoding:
+              file:
+                contentType: text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
       responses:
         '201':
           description: Created.
@@ -415,7 +424,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       responses:
@@ -535,7 +545,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - name: service
@@ -585,7 +596,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - name: service
@@ -627,13 +639,15 @@ paths:
       summary: Onboarding stage progress
       tags:
       - Onboarding and certification
-      description: 'Stages Admit, Configure, Migrate, Certify, Go live with owner, checklist and gate (§5.3).
+      description: 'Stages Admit, Configure, Migrate, Certify, Go live with owner, checklist and gate (§5.3). Tenant scope:
+        for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter) must equal the token''s
+        mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
 
 
         Requirements: FR-SHR-030.
 
 
-        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.'
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - sse-operator
       - mfi-admin
@@ -642,12 +656,14 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       responses:
@@ -673,11 +689,15 @@ paths:
       summary: Complete a checklist item
       tags:
       - Onboarding and certification
-      description: 'Requirements: FR-SHR-030.
+      description: 'Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter)
+        must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
+
+
+        Requirements: FR-SHR-030.
 
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `INTERNAL_ERROR`.'
+        `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - sse-operator
       - mfi-admin
@@ -690,12 +710,14 @@ paths:
       - FORBIDDEN
       - NOT_FOUND
       - INVALID_TRANSITION
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - name: stage
@@ -746,14 +768,17 @@ paths:
       tags:
       - Onboarding and certification
       description: 'Moves to the next stage only when its gate is passed; the directory lifecycle status follows (admitted
-        → configuring → migrating → certified → live).
+        → configuring → migrating → certified → live). Tenant scope: for a caller without the sse-operator role, the mfiId
+        in the path (or the mfi_id query parameter) must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH,
+        so other tenants'' MFIs are not disclosed.
 
 
         Requirements: FR-SHR-030, FR-PLT-020, FR-PLT-022.
 
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `NOT_FOUND`, `ONBOARDING_GATE_NOT_MET`, `SEGREGATED_LIABILITY_SHORTFALL`, `INVALID_TRANSITION`, `INTERNAL_ERROR`.'
+        `FORBIDDEN`, `NOT_FOUND`, `ONBOARDING_GATE_NOT_MET`, `SEGREGATED_LIABILITY_SHORTFALL`, `INVALID_TRANSITION`, `MFI_SCOPE_MISMATCH`,
+        `INTERNAL_ERROR`.'
       x-callers:
       - sse-operator
       - mfi-admin
@@ -767,12 +792,14 @@ paths:
       - ONBOARDING_GATE_NOT_MET
       - SEGREGATED_LIABILITY_SHORTFALL
       - INVALID_TRANSITION
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -815,10 +842,14 @@ paths:
       summary: Get the opening-balance certificate
       tags:
       - Onboarding and certification
-      description: 'Requirements: FR-PLT-021.
+      description: 'Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter)
+        must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
 
 
-        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.'
+        Requirements: FR-PLT-021.
+
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - sse-operator
       - mfi-finance-lead
@@ -827,12 +858,14 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       responses:
@@ -858,11 +891,15 @@ paths:
       summary: Record a segregated-liability shortfall remediation
       tags:
       - Onboarding and certification
-      description: 'Requirements: FR-PLT-020.
+      description: 'Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter)
+        must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
+
+
+        Requirements: FR-PLT-020.
 
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `NOT_FOUND`, `CERTIFICATE_ALREADY_ISSUED`, `INTERNAL_ERROR`.'
+        `FORBIDDEN`, `NOT_FOUND`, `CERTIFICATE_ALREADY_ISSUED`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - sse-operator
       - mfi-finance-lead
@@ -874,12 +911,14 @@ paths:
       - FORBIDDEN
       - NOT_FOUND
       - CERTIFICATE_ALREADY_ISSUED
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -918,13 +957,16 @@ paths:
       tags:
       - Onboarding and certification
       description: 'Generates the PDF through documents, stores it immutably and sets posting_allowed=true (emits institution.MfiStatusChanged).
+        Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter) must
+        equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
 
 
         Requirements: FR-PLT-021, FR-PLT-022.
 
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `NOT_FOUND`, `MFA_REQUIRED`, `SEGREGATED_LIABILITY_SHORTFALL`, `CERTIFICATE_ALREADY_ISSUED`, `INTERNAL_ERROR`.'
+        `FORBIDDEN`, `NOT_FOUND`, `MFA_REQUIRED`, `SEGREGATED_LIABILITY_SHORTFALL`, `CERTIFICATE_ALREADY_ISSUED`, `MFI_SCOPE_MISMATCH`,
+        `INTERNAL_ERROR`.'
       x-callers:
       - mfi-finance-lead
       x-problem-codes:
@@ -937,12 +979,14 @@ paths:
       - MFA_REQUIRED
       - SEGREGATED_LIABILITY_SHORTFALL
       - CERTIFICATE_ALREADY_ISSUED
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1009,7 +1053,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1068,7 +1113,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1132,7 +1178,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1188,7 +1235,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/Limit'
@@ -1247,7 +1295,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1284,10 +1333,14 @@ paths:
       summary: Get exit progress and export manifest
       tags:
       - Suspension, take-over, exit and tenancy moves
-      description: 'Requirements: FR-PLT-032.
+      description: 'Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter)
+        must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
 
 
-        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.'
+        Requirements: FR-PLT-032.
+
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - sse-operator
       - mfi-admin
@@ -1296,12 +1349,14 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       responses:
@@ -1327,11 +1382,15 @@ paths:
       summary: MFI confirms receipt of the export
       tags:
       - Suspension, take-over, exit and tenancy moves
-      description: 'Requirements: FR-PLT-032.
+      description: 'Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter)
+        must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
+
+
+        Requirements: FR-PLT-032.
 
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `INTERNAL_ERROR`.'
+        `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - mfi-admin
       x-problem-codes:
@@ -1342,12 +1401,14 @@ paths:
       - FORBIDDEN
       - NOT_FOUND
       - INVALID_TRANSITION
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1416,7 +1477,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -1470,7 +1532,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - $ref: '#/components/parameters/Limit'
@@ -1521,7 +1584,8 @@ paths:
       - name: mfiId
         in: path
         required: true
-        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004).
+        description: Platform-issued mfi_id (UUIDv7, FR-PLT-004). For a tenant (MFI) caller it must equal the token's mfi_id
+          unless the caller holds sse-operator (MFI_SCOPE_MISMATCH, 404).
         schema:
           $ref: '#/components/schemas/MfiId'
       - name: moveId
@@ -5280,14 +5344,18 @@ paths:
       tags:
       - Approval tasks
       description: 'Starts the MakerChecker workflow (id from business_key). The same business_key returns the existing task
-        with 200 and starts nothing.
+        with 200 and starts nothing. The maker is taken from the authenticated token (sub); a service caller passes the on-behalf-of
+        user claim, which is accepted only from trusted service clients (otherwise FORBIDDEN). required_permission and approval
+        limits are looked up in the server-side task registry keyed by (source_service, type), where source_service is the
+        caller''s client id (TASK_TYPE_NOT_REGISTERED if absent); the request cannot set them. deep_link must be a relative
+        web-workspace path and is validated by the server.
 
 
         Requirements: D-24, FR-SHR-030.
 
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
-        `FORBIDDEN`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `INTERNAL_ERROR`.'
+        `FORBIDDEN`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `TASK_TYPE_NOT_REGISTERED`, `INTERNAL_ERROR`.'
       x-callers:
       - every business service
       - web-workspace
@@ -5299,6 +5367,7 @@ paths:
       - FORBIDDEN
       - MFI_ID_NOT_ACCEPTED
       - MFI_READ_ONLY
+      - TASK_TYPE_NOT_REGISTERED
       - INTERNAL_ERROR
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -5326,6 +5395,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
         '500':
           $ref: '#/components/responses/InternalError'
     get:
@@ -6137,13 +6208,16 @@ paths:
       summary: List monthly usage statements
       tags:
       - Usage
-      description: 'An MFI user sees its own MFI''s statements; an SSE user may filter by mfi_id.
+      description: 'An MFI user sees its own MFI''s statements; an SSE user may filter by mfi_id. Tenant scope: for a caller
+        without the sse-operator role, the mfiId in the path (or the mfi_id query parameter) must equal the token''s mfi_id
+        claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
 
 
         Requirements: FR-PLT-040, D-23.
 
 
-        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_PAGINATION`, `INTERNAL_ERROR`.'
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_PAGINATION`, `MFI_SCOPE_MISMATCH`,
+        `INTERNAL_ERROR`.'
       x-callers:
       - mfi-admin
       - sse-operator
@@ -6152,6 +6226,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - INVALID_PAGINATION
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: mfi_id
@@ -6196,6 +6271,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
   /usage-statements/{month}:
@@ -6204,10 +6281,14 @@ paths:
       summary: Get a monthly usage statement
       tags:
       - Usage
-      description: 'Requirements: FR-PLT-040.
+      description: 'Tenant scope: for a caller without the sse-operator role, the mfiId in the path (or the mfi_id query parameter)
+        must equal the token''s mfi_id claim; otherwise 404 MFI_SCOPE_MISMATCH, so other tenants'' MFIs are not disclosed.
 
 
-        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.'
+        Requirements: FR-PLT-040.
+
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`, `INTERNAL_ERROR`.'
       x-callers:
       - mfi-admin
       - sse-operator
@@ -6216,6 +6297,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_SCOPE_MISMATCH
       - INTERNAL_ERROR
       parameters:
       - name: month
@@ -7731,6 +7813,39 @@ components:
           $ref: '#/components/schemas/Date'
         reason:
           type: string
+    BranchImportRow:
+      allOf:
+      - $ref: '#/components/schemas/BranchOpenRequest'
+      - type: object
+        properties:
+          external_ref:
+            type:
+            - string
+            - 'null'
+            description: Source-system reference, echoed in the ImportReport row.
+      description: 'Row of POST /imports/branches: a branch open request (with BoT approval) plus external_ref.'
+    CentreImportRow:
+      allOf:
+      - $ref: '#/components/schemas/Centre'
+      - type: object
+        properties:
+          external_ref:
+            type:
+            - string
+            - 'null'
+            description: Source-system reference, echoed in the ImportReport row.
+      description: 'Row of POST /imports/centres: a centre create request plus external_ref.'
+    StaffImportRow:
+      allOf:
+      - $ref: '#/components/schemas/Staff'
+      - type: object
+        properties:
+          external_ref:
+            type:
+            - string
+            - 'null'
+            description: Source-system reference, echoed in the ImportReport row.
+      description: 'Row of POST /imports/staff: a staff create request plus external_ref.'
     ImportRequest:
       type: object
       required:
@@ -7740,8 +7855,12 @@ components:
         rows:
           type: array
           items:
-            type: object
-          description: Rows in the shape of Branch (with BotApproval), Centre or Staff, by {entity}; each may carry an external_ref.
+            oneOf:
+            - $ref: '#/components/schemas/BranchImportRow'
+            - $ref: '#/components/schemas/CentreImportRow'
+            - $ref: '#/components/schemas/StaffImportRow'
+          description: 'Rows of the schema selected by the {entity} path parameter (branches: BranchImportRow, centres: CentreImportRow,
+            staff: StaffImportRow); rows of another shape are rejected per row.'
         source:
           type: string
           description: Migration batch reference.
@@ -8425,13 +8544,12 @@ components:
           minLength: 1
     Task:
       type: object
-      description: Generic maker-checker approval task (D-24, FR-SHR-031).
+      description: Generic maker-checker approval task (D-24, FR-SHR-031). maker, required_permission and source_service are
+        server-set (readOnly) and ignored on input.
       required:
       - type
       - business_key
       - summary
-      - required_permission
-      - maker
       - sla_due_at
       - priority
       - deep_link
@@ -8457,10 +8575,19 @@ components:
           oneOf:
           - $ref: '#/components/schemas/Money'
           - type: 'null'
+          description: 'Amount the task decides on, if any. Approval limits and thresholds are not taken from the request:
+            they come from the server-side task registry and the rule engine.'
         required_permission:
           type: string
+          description: Permission an approver must hold. Set by the server from the task registry keyed by (source_service,
+            type), never from the request (D-24).
+          readOnly: true
         maker:
-          $ref: '#/components/schemas/ActorRef'
+          allOf:
+          - $ref: '#/components/schemas/ActorRef'
+          description: Who made the request. Set by the server from the authenticated token (sub); for service callers, from
+            the on-behalf-of user claim, accepted only from trusted service clients. Never taken from the request body (FR-SHR-001).
+          readOnly: true
         branch_id:
           oneOf:
           - $ref: '#/components/schemas/Uuid'
@@ -8476,7 +8603,10 @@ components:
           - urgent
         deep_link:
           type: string
-          description: Relative web-workspace link.
+          description: Relative web-workspace path (no scheme, host or protocol-relative //). The server validates it against
+            the pattern and refuses anything else with VALIDATION_FAILED.
+          pattern: ^/(?!/)[A-Za-z0-9/_\-?=&.%]*$
+          maxLength: 512
         status:
           type: string
           enum:
@@ -8907,6 +9037,14 @@ components:
     DELEGATE_ROLE_TOO_LOW:
       status: 422
       when: An out-of-office delegate must hold the same or a higher role (FR-SHR-031).
+    MFI_SCOPE_MISMATCH:
+      status: 404
+      when: The mfiId in the path or query is not the token's mfi_id and the caller does not hold sse-operator. Returned as
+        404 so other tenants' MFIs are not disclosed.
+    TASK_TYPE_NOT_REGISTERED:
+      status: 422
+      when: No approval-task registry entry exists for (source_service, type); the registry supplies required_permission and
+        approval limits (D-24).
     TRANSFER_ACK_NOT_EXPECTED:
       status: 409
       when: The acknowledging service is not one of customer-origination, loan-servicing, collections, or the transfer is

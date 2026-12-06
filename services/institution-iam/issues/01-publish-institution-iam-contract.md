@@ -15,6 +15,7 @@
 - [x] Event JSON Schemas published for institution.BranchDayOpened, BranchDayClosed, BranchDayProvisionallyClosed, DeviceEnrolled, DeviceBlocked, CentreChanged, PortfolioTransferred, TaskDecided, each in the §18.3 envelope with the key payload from CONTRACTS.md
 - [x] Reporting view published with a stable column list for the institution tables (D-09)
 - [x] mfi_id appears only as a platform-issued, read-only UUIDv7 in every schema (FR-PLT-004)
-- [x] Contracts lint clean under the platform OpenAPI lint; ledger section lists one PENDING line per consumer named in CONTRACTS-INDEX (CC-003: 12 consumers)
-- [x] Contract publishes institution.MfiStatusChanged (status active / suspended / under_management / read_only / exited, postingAllowed flag, effective time, reason code) and a directory read of current status (G3). Also publishes institution.TenantPlacementChanged and the directory list of placements (CR #1, CR #12).
-- [x] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8). Note: the web-workspace#01 screen map is not published yet, so the list/search endpoints are derived from SPEC.md (one cursor-paginated list per register); further screen needs come by change request and a later CC.
+- [x] Contracts lint clean under the platform OpenAPI lint; ledger section lists one PENDING line per consumer named in CONTRACTS-INDEX
+- [x] Contract publishes institution.MfiStatusChanged (status active / suspended / under_management / read_only / exited, postingAllowed flag, effective time, reason code) and a directory read of current status (G3).
+- [ ] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+  - Note: list/search endpoints derived from SPEC.md and shipped in CC-003; this box waits for the web-workspace#01 screen map and is checked against it later.

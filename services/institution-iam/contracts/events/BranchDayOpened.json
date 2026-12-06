@@ -57,6 +57,80 @@
         }
       }
     },
+    "carried_exception": {
+      "type": "object",
+      "required": [
+        "exception_id",
+        "classification",
+        "type",
+        "owner",
+        "critical",
+        "raised_on",
+        "source_service"
+      ],
+      "properties": {
+        "exception_id": {
+          "$ref": "#/$defs/uuid",
+          "description": "Branch-day exception id (institution-iam)."
+        },
+        "exceptions_recon_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "classification": {
+          "type": "string",
+          "enum": [
+            "financial",
+            "operational"
+          ],
+          "description": "FR-INS-032."
+        },
+        "type": {
+          "type": "string",
+          "description": "For example custody_difference, device_not_synced, pending_approval."
+        },
+        "amount": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/actor"
+        },
+        "critical": {
+          "type": "boolean",
+          "description": "Blocks month-end close (FR-INS-033)."
+        },
+        "raised_on": {
+          "type": "string",
+          "format": "date"
+        },
+        "age_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_service": {
+          "type": "string"
+        },
+        "source_record_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "payload": {
       "type": "object",
       "required": [
@@ -66,7 +140,8 @@
         "opened_by",
         "opened_at",
         "previous_business_date",
-        "previous_status"
+        "previous_status",
+        "carried_exceptions"
       ],
       "properties": {
         "branch_id": {
@@ -111,6 +186,13 @@
             "provisionally_closed",
             null
           ]
+        },
+        "carried_exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/carried_exception"
+          },
+          "description": "Open branch-day exceptions carried into the new day (from the previous day's close or provisional close); empty when none."
         }
       }
     }
