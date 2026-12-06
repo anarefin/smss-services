@@ -16,7 +16,7 @@ Mandatory end-to-end scenario suites A–D plus restructure, month-end and onboa
 
 ## Where you work
 - Code: `tests/e2e/` in the Gradle (Kotlin DSL) repository (D-15). Do not edit other packages' directories.
-- Contracts you own: `contracts/qa-e2e/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
+- Contracts you own: `tests/e2e/contracts/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
 - Contracts you consume: read-only. Every gap found at split time is already closed in DECISIONS.md. If something is still missing or wrong, write a change request in `../../contracts/CHANGE-REQUESTS.md` naming the owner; do not work around it.
 
 ## Out of scope – do not implement

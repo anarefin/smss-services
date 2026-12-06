@@ -39,7 +39,7 @@ class ContractsLintTest {
 
     private fun lib(vararg contracts: Pair<String, String>) = Fixture().apply {
         module("libs/demo-lib", "plugins { id(\"smss.library\") }\nversion = \"1.0.0\"")
-        contracts.forEach { (name, body) -> file("contracts/demo-lib/$name", body) }
+        contracts.forEach { (name, body) -> file("libs/demo-lib/contracts/$name", body) }
     }
 
     @Test
@@ -81,9 +81,9 @@ class ContractsLintTest {
     fun PC01_rootBuildLintsContractsOfNonJvmPackages() {
         val fx = Fixture().apply {
             file("build.gradle.kts", "plugins { id(\"smss.root\") }")
-            file("contracts/web-workspace/openapi.yaml", "openapi: 3.1.0\npaths: {}\n")
+            file("apps/web-workspace/contracts/openapi.yaml", "openapi: 3.1.0\npaths: {}\n")
         }
         val result = fx.fail("build")
-        assertTrue(result.output.contains("web-workspace/openapi.yaml"), result.output.takeLast(2000))
+        assertTrue(result.output.contains("apps/web-workspace/contracts/openapi.yaml"), result.output.takeLast(2000))
     }
 }

@@ -9,7 +9,7 @@ import java.lang.annotation.Target;
 /**
  * Marks a type as part of the smss-chassis public API and states its stability.
  * Every public type outside {@code com.smss.chassis.internal} carries it; the list is in
- * {@code contracts/smss-chassis/public-api.md}.
+ * {@code libs/smss-chassis/contracts/public-api.md}.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

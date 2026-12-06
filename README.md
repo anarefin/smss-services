@@ -5,7 +5,7 @@ Split of the **SMSS SRS v1.0-mock (Simulated Integrations Edition)** (26 section
 ## How to use this
 1. This folder is the skeleton of the GitLab monorepo (D-33). Developers start Claude Code in a package directory; see `CLAUDE-CODE-TEAM-GUIDE.md`.
 2. Each session loads the root `CLAUDE.md` and the package `CLAUDE.md` (which imports `AGENTS.md`), then reads `SHARED-CORE.md`, `DECISIONS.md`, `CONTRACTS.md` and `SPEC.md` as needed.
-3. **First task for every agent:** publish its own contracts (OpenAPI + event JSON Schemas + reporting view) under `contracts/<package>/`, including the additions in `DECISIONS.md`.
+3. **First task for every agent:** publish its own contracts (OpenAPI + event JSON Schemas + reporting view) under `<pkg-dir>/contracts/`, including the additions in `DECISIONS.md`.
 4. Contracts are the gate. A service can't start its skeleton (ticket `#02`) until its own `#01` contract and the contracts its tickets depend on have merged to `main`. After that, packages build in parallel against contracts and stubs. The waves below show when real integration becomes possible; the current next steps are under [Status and next steps](#status-and-next-steps-as-of-2026-12-05).
 
 ## Folder layout
@@ -89,7 +89,7 @@ From here the work goes **one service at a time**. Each service is built through
 **Why contracts come first.** Almost every cross-service blocker in the ticket graph points at another service's `#01 Publish the … contract` ticket. With all contracts published, each service in the order below can go from skeleton to done in one pass, using stubs behind the `client` layer for anything not built yet. Without them, any service stalls after a ticket or two.
 
 #### Phase A – publish every contract (short runs, one service at a time)
-For each row, run `/implement-spec <service>`. While `#01` is open the skill is in contract mode: it writes only `contracts/<service>/`, its `CONTRACTS.md`, `CONTRACTS-INDEX.md` and a `CC-NNN` ledger entry, with no service code. Merge each contract MR before starting the next row.
+For each row, run `/implement-spec <service>`. While `#01` is open the skill is in contract mode: it writes only `<pkg-dir>/contracts/`, its `CONTRACTS.md`, `CONTRACTS-INDEX.md` and a `CC-NNN` ledger entry, with no service code. Merge each contract MR before starting the next row.
 
 | # | Service | Run | Why here |
 |---|---|---|---|
@@ -164,7 +164,9 @@ services/<name>/                          one standalone Spring Boot app per ser
 apps/web-workspace/                       React + TypeScript SPA and Spring Boot BFF
 apps/dfa-android/                         separate Android Gradle build
 tests/e2e/                                Gradle test module (qa-e2e)
-contracts/<name>/                         OpenAPI, event JSON Schemas, reporting-view.yaml per owner
+<pkg-dir>/contracts/                      OpenAPI, event JSON Schemas, reporting-view.yaml of that owner
+<pkg-dir>/issues/                         that package's tickets (index: .scratch/INDEX.md)
+contracts/                                CONTRACTS-INDEX.md and CHANGE-REQUESTS.md (cross-package)
 ```
 Infrastructure containers: PostgreSQL (+ reporting PostgreSQL), Keycloak, Temporal + UI, APISIX + etcd, Vault, MinIO, ClamAV, Reposilite (Maven repo), OpenTelemetry collector, Prometheus, Grafana, Loki, Tempo. Services share no build module and no database schema; each can be rebuilt and redeployed alone with `docker compose up -d --build <service>`.
 

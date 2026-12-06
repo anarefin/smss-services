@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * The §18.3 event envelope (D-30). On the wire the field names are the SRS ones, listed in
- * {@link #WIRE_FIELDS} and in {@code contracts/smss-chassis/events/EventEnvelope.json}; the record
+ * {@link #WIRE_FIELDS} and in {@code libs/smss-chassis/contracts/events/EventEnvelope.json}; the record
  * components are their camelCase Java names in the same order.
  *
  * @param valueDate     business value date, or {@code null} when the event has none

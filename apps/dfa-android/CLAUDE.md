@@ -1,6 +1,6 @@
 # dfa-mobile – Claude Code instructions
 
-This directory is the **dfa-mobile** package (Channel (Android)). In a session for this package, change only files under `apps/dfa-android/` and, for contracts this package owns, `contracts/dfa-mobile/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **dfa-mobile** package (Channel (Android)). In a session for this package, change only files under `apps/dfa-android/`: its contracts live in `apps/dfa-android/contracts/` and its tickets in `apps/dfa-android/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

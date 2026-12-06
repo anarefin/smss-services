@@ -42,7 +42,7 @@ final class Bundle {
         }
     }
 
-    /** The bundle as published in contracts/smss-loan-math/ (the downloadable artifact's file). */
+    /** The bundle as published in libs/smss-loan-math/contracts/ (the downloadable artifact's file). */
     static JsonNode fromContracts() {
         return JSON.readTree(CONTRACTS.resolve("golden-vectors.json").toFile());
     }

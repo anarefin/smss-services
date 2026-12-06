@@ -1,6 +1,6 @@
 # compliance-reporting – Claude Code instructions
 
-This directory is the **compliance-reporting** package (Business service). In a session for this package, change only files under `services/compliance-reporting/` and, for contracts this package owns, `contracts/compliance-reporting/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **compliance-reporting** package (Business service). In a session for this package, change only files under `services/compliance-reporting/`: its contracts live in `services/compliance-reporting/contracts/` and its tickets in `services/compliance-reporting/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

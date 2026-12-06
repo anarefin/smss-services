@@ -29,8 +29,9 @@ import tools.jackson.databind.node.ObjectNode;
  * }</pre>
  *
  * <p>Schemas are read from the test classpath, never fetched (INT-005): a {@code $id} under
- * {@value #ID_PREFIX} resolves to {@code classpath:contracts/}, so put the repository's
- * {@code contracts/} directories on the test resources (for example {@code contracts/<owner>/...}).
+ * {@value #ID_PREFIX} resolves to {@code classpath:contracts/}, so put the
+ * owners' {@code <pkg-dir>/contracts/} directories on the test resources as {@code contracts/<owner>/...}
+ * (for example {@code services/loan-servicing/contracts/} as {@code contracts/loan-servicing/}).
  */
 public final class OutboxTestSupport {
 

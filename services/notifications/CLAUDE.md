@@ -1,6 +1,6 @@
 # notifications – Claude Code instructions
 
-This directory is the **notifications** package (Platform service). In a session for this package, change only files under `services/notifications/` and, for contracts this package owns, `contracts/notifications/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **notifications** package (Platform service). In a session for this package, change only files under `services/notifications/`: its contracts live in `services/notifications/contracts/` and its tickets in `services/notifications/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

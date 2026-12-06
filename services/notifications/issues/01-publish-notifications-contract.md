@@ -2,7 +2,7 @@
 
 **Requirements:** None in SPEC.md (contract only; D-01)
 
-**What to build:** In a contracts/notifications CC branch, publish the list of events notifications subscribes to (§18.4 plus D-01, D-02, D-10, D-12, D-13 additions), an OpenAPI 3.1 file for template administration per event and language and for reading a notice's delivery status, and the reporting view. Producers can confirm their payloads carry what each notice needs.
+**What to build:** In a services/notifications/contracts CC branch, publish the list of events notifications subscribes to (§18.4 plus D-01, D-02, D-10, D-12, D-13 additions), an OpenAPI 3.1 file for template administration per event and language and for reading a notice's delivery status, and the reporting view. Producers can confirm their payloads carry what each notice needs.
 
 **Blocked by:** None (can start immediately)
 

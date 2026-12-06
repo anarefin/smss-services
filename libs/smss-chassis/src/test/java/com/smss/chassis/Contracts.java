@@ -11,7 +11,7 @@ import java.util.List;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Test helper: loads the published contracts/smss-chassis/ schemas from disk (no network). */
+/** Test helper: loads the published libs/smss-chassis/contracts/ schemas from disk (no network). */
 final class Contracts {
 
     static final String ID_PREFIX = "https://smss.local/contracts/smss-chassis/";

@@ -1,6 +1,6 @@
 # customer-origination – Claude Code instructions
 
-This directory is the **customer-origination** package (Business service). In a session for this package, change only files under `services/customer-origination/` and, for contracts this package owns, `contracts/customer-origination/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **customer-origination** package (Business service). In a session for this package, change only files under `services/customer-origination/`: its contracts live in `services/customer-origination/contracts/` and its tickets in `services/customer-origination/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

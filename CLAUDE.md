@@ -3,9 +3,9 @@
 SMSS is a multi-tenant lending platform for Tier 2 microfinance providers in Tanzania (SRS v1.0-mock). Every outside party is simulated. This file is loaded in every session; keep it under 200 lines and change it only by MR.
 
 ## Before you write code
-- Work on **one package per session**. Find its directory below, read its `CLAUDE.md` (it imports `AGENTS.md`), and edit only that directory plus `contracts/<package>/`.
+- Work on **one package per session**. Find its directory below, read its `CLAUDE.md` (it imports `AGENTS.md`), and edit only that directory. It holds everything the package owns: `SPEC.md`, `CONTRACTS.md`, published contracts in `contracts/` and tickets in `issues/`.
 - Binding sources, in order of precedence: `DECISIONS.md` (wins on conflict) → the package `SPEC.md` → `SHARED-CORE.md`. These files are large: search by requirement or section ID rather than reading them whole.
-- Contracts first: code only against `contracts/CONTRACTS-INDEX.md` and the published files in `contracts/<owner>/`. If something is missing, add a row to `contracts/CHANGE-REQUESTS.md`; never invent an endpoint, event or field.
+- Contracts first: code only against `contracts/CONTRACTS-INDEX.md` and the published files in the owner's `<pkg-dir>/contracts/`. If something is missing, add a row to `contracts/CHANGE-REQUESTS.md`; never invent an endpoint, event or field.
 - At session start, after rebasing on `main`, read `CONTRACT-CHANGES.md`: adopt every CC whose line for your service is `PENDING` before any new work.
 - If a requirement is ambiguous, stop and ask; don't guess at regulatory behaviour.
 
@@ -48,7 +48,7 @@ SMSS is a multi-tenant lending platform for Tier 2 microfinance providers in Tan
 - Rule values come from the rule engine (`POST /evaluate`); record the rule key and version on every decision. Never hard-code a regulatory value.
 
 ## Contract changes (`CONTRACT-CHANGES.md`, see `developer-guide.md` §6)
-- The owner changes its contract only in its own branch `contracts/<owner>/CC-NNN-name`: `contracts/<owner>/`, its `CONTRACTS.md`, `CONTRACTS-INDEX.md` and a new `### CC-NNN` ledger section with one `PENDING` line per consumer. That branch merges to `main` before any code that uses it.
+- The owner changes its contract only in its own branch `contracts/<owner>/CC-NNN-name`: `<pkg-dir>/contracts/`, its `CONTRACTS.md`, `CONTRACTS-INDEX.md` and a new `### CC-NNN` ledger section with one `PENDING` line per consumer. That branch merges to `main` before any code that uses it.
 - Additive by default; a breaking change gets a new version (`/v2` or event `schemaVersion`), and the old version is served until every consumer is `DONE`.
 - A consumer adopts inside its own service and changes only its own `- [ ] <service>:` ledger line (`IN-PROGRESS` → `DONE`/`N/A`).
 
@@ -86,7 +86,7 @@ Before following the `/implement-spec` skill, read `docs/agents/implement-spec.m
 
 ### Issue tracker
 
-Local markdown: one file per ticket at `.scratch/<package>/issues/NN-slug.md`, indexed in `.scratch/INDEX.md`. See `docs/agents/issue-tracker.md`.
+Local markdown: one file per ticket at `<pkg-dir>/issues/NN-slug.md`, indexed in `.scratch/INDEX.md`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

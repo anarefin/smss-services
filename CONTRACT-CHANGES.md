@@ -3,7 +3,7 @@
 The single record of every **published** contract change and of which consuming services have adopted it. Every agent session reads this file at start (see `developer-guide.md` §5–6). "Service" here means any unit in the root `CLAUDE.md` table, including the libraries, `deploy/`, the apps and `tests/e2e`.
 
 - Asking for a change is a different thing: a consumer that needs something new adds a row to `contracts/CHANGE-REQUESTS.md`. The owner turns that request into a CC here.
-- `contracts/CONTRACTS-INDEX.md` and `contracts/<owner>/` always show the **current** contract. This file shows **what changed, when, and who still has to adopt it**.
+- `contracts/CONTRACTS-INDEX.md` and `<pkg-dir>/contracts/` always show the **current** contract. This file shows **what changed, when, and who still has to adopt it**.
 
 ## Rules
 
@@ -27,9 +27,9 @@ The single record of every **published** contract change and of which consuming 
 
 | CC | Date | Owner | Contract (API / event + file) | Kind | Version | Source (CR #, D-xx, req ID) | Status |
 |---|---|---|---|---|---|---|---|
-| CC-000 | 2026-12-05 | loan-servicing | `loan.RepaymentAllocated` — `contracts/loan-servicing/events/RepaymentAllocated.json` | ADDITIVE | 1.0 → 1.1 | EXAMPLE | EXAMPLE |
-| CC-001 | 2026-12-05 | smss-chassis | smss-chassis public API 0.1.0 (`contracts/smss-chassis/public-api.md`, `public-api.txt`) + §18.3 envelope, `exception.Raised`, `exception.Resolved`, `platform.UsageReported` — `contracts/smss-chassis/events/*.json` | ADDITIVE | — → 0.1.0 / schemas v1 | smss-chassis#01, D-16, D-30, D-04, D-23 | PROPOSED |
-| CC-002 | 2026-12-05 | smss-loan-math | smss-loan-math public API 0.1.0 (`contracts/smss-loan-math/public-api.md`, `public-api.txt`) + golden-vector bundle `contracts/smss-loan-math/golden-vectors.json` and schema `golden-vectors.schema.json` | ADDITIVE | — → 0.1.0 / bundle 0.1.0 | smss-loan-math#01, §15, D-17, D-32 | PROPOSED |
+| CC-000 | 2026-12-05 | loan-servicing | `loan.RepaymentAllocated` — `services/loan-servicing/contracts/events/RepaymentAllocated.json` | ADDITIVE | 1.0 → 1.1 | EXAMPLE | EXAMPLE |
+| CC-001 | 2026-12-05 | smss-chassis | smss-chassis public API 0.1.0 (`libs/smss-chassis/contracts/public-api.md`, `public-api.txt`) + §18.3 envelope, `exception.Raised`, `exception.Resolved`, `platform.UsageReported` — `libs/smss-chassis/contracts/events/*.json` | ADDITIVE | — → 0.1.0 / schemas v1 | smss-chassis#01, D-16, D-30, D-04, D-23 | PROPOSED |
+| CC-002 | 2026-12-05 | smss-loan-math | smss-loan-math public API 0.1.0 (`libs/smss-loan-math/contracts/public-api.md`, `public-api.txt`) + golden-vector bundle `libs/smss-loan-math/contracts/golden-vectors.json` and schema `golden-vectors.schema.json` | ADDITIVE | — → 0.1.0 / bundle 0.1.0 | smss-loan-math#01, §15, D-17, D-32 | PROPOSED |
 
 ## Changes
 
@@ -40,7 +40,7 @@ The single record of every **published** contract change and of which consuming 
 > **This is a format example, not a real change.** Copy it for new entries; do not adopt it.
 
 - **Owner:** loan-servicing
-- **Contract file(s):** `contracts/loan-servicing/events/RepaymentAllocated.json`
+- **Contract file(s):** `services/loan-servicing/contracts/events/RepaymentAllocated.json`
 - **Kind / version:** ADDITIVE, schema 1.0 → 1.1
 - **Source:** CR #— / req FR-LSV-0xx
 - **Contract MR:** `contracts/loan-servicing/CC-000-penalty-portion` (!—)
@@ -59,7 +59,7 @@ The single record of every **published** contract change and of which consuming 
 ### CC-001 — Publish smss-chassis 0.1.0 public API and the envelope, exception and usage event schemas
 
 - **Owner:** smss-chassis
-- **Contract file(s):** `contracts/smss-chassis/public-api.md`, `contracts/smss-chassis/public-api.txt`, `contracts/smss-chassis/events/EventEnvelope.json`, `events/ExceptionRaised.json`, `events/ExceptionResolved.json`, `events/UsageReported.json`
+- **Contract file(s):** `libs/smss-chassis/contracts/public-api.md`, `libs/smss-chassis/contracts/public-api.txt`, `libs/smss-chassis/contracts/events/EventEnvelope.json`, `events/ExceptionRaised.json`, `events/ExceptionResolved.json`, `events/UsageReported.json`
 - **Kind / version:** ADDITIVE (first publication), artifact `com.smss:smss-chassis:0.1.0`, event schemas version 1
 - **Source:** smss-chassis#01 / D-16, D-30, D-04, D-23
 - **Contract MR:** `contracts/smss-chassis/CC-001-publish-smss-chassis` (!—)
@@ -92,7 +92,7 @@ The single record of every **published** contract change and of which consuming 
 ### CC-002 — Publish smss-loan-math 0.1.0 public API, conventions and golden-vector bundle
 
 - **Owner:** smss-loan-math
-- **Contract file(s):** `contracts/smss-loan-math/public-api.md`, `contracts/smss-loan-math/public-api.txt`, `contracts/smss-loan-math/golden-vectors.json`, `contracts/smss-loan-math/golden-vectors.schema.json`
+- **Contract file(s):** `libs/smss-loan-math/contracts/public-api.md`, `libs/smss-loan-math/contracts/public-api.txt`, `libs/smss-loan-math/contracts/golden-vectors.json`, `libs/smss-loan-math/contracts/golden-vectors.schema.json`
 - **Kind / version:** ADDITIVE (first publication), artifact `com.smss:smss-loan-math:0.1.0`, with the bundle as `com.smss:smss-loan-math:0.1.0:golden-vectors@json` and its schema as `:golden-vectors-schema@json`
 - **Source:** smss-loan-math#01 / §15 preamble, D-17, D-32
 - **Contract MR:** `contracts/smss-loan-math/CC-002-publish-smss-loan-math` (!—)

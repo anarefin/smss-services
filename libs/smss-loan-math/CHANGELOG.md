@@ -3,7 +3,7 @@
 Semantic versioning (D-17). Compatibility rules:
 
 - **MAJOR**: any breaking change to the public API, that is removing or changing a line of
-  `contracts/smss-loan-math/public-api.txt`, also while in 0.x (the next breaking release after
+  `libs/smss-loan-math/contracts/public-api.txt`, also while in 0.x (the next breaking release after
   0.x is 1.0.0); or a change to a golden vector's expected values (a correction gets a new vector
   ID and the old one is retired in a MAJOR).
 - **MINOR**: additive releases only: new entry points, new types, new golden vectors, new

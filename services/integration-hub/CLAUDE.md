@@ -1,6 +1,6 @@
 # integration-hub – Claude Code instructions
 
-This directory is the **integration-hub** package (Platform service). In a session for this package, change only files under `services/integration-hub/` and, for contracts this package owns, `contracts/integration-hub/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **integration-hub** package (Platform service). In a session for this package, change only files under `services/integration-hub/`: its contracts live in `services/integration-hub/contracts/` and its tickets in `services/integration-hub/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

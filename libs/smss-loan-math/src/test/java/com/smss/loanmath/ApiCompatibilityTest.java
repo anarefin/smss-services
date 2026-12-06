@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * smss-loan-math#01 AC 2 (compatibility rules): contracts/smss-loan-math/public-api.txt is the
+ * smss-loan-math#01 AC 2 (compatibility rules): libs/smss-loan-math/contracts/public-api.txt is the
  * published signature baseline. Removing or changing a line is breaking and needs a new MAJOR
  * version, with one exception stated in the release notes: types that the baseline marks
  * [UNIMPLEMENTED] may change in the MINOR release that implements them. Additions are MINOR and only

@@ -1,6 +1,6 @@
 # loan-servicing – Claude Code instructions
 
-This directory is the **loan-servicing** package (Business service). In a session for this package, change only files under `services/loan-servicing/` and, for contracts this package owns, `contracts/loan-servicing/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **loan-servicing** package (Business service). In a session for this package, change only files under `services/loan-servicing/`: its contracts live in `services/loan-servicing/contracts/` and its tickets in `services/loan-servicing/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

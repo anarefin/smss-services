@@ -1,6 +1,6 @@
 # finance – Claude Code instructions
 
-This directory is the **finance** package (Business service). In a session for this package, change only files under `services/finance/` and, for contracts this package owns, `contracts/finance/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **finance** package (Business service). In a session for this package, change only files under `services/finance/`: its contracts live in `services/finance/contracts/` and its tickets in `services/finance/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

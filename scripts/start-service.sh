@@ -53,7 +53,7 @@ HAS_CC="$(echo "$STATUS" | awk '$1=="CC"{print $2; exit}')"
 if [ "$CONTRACT" = "open" ]; then
   NEW="contracts/$PKG/CC-$NEXT_CC-publish-$PKG"
 elif [ -n "$FIRST" ]; then
-  f="$(ls ".scratch/$PKG/issues/$FIRST-"*.md | head -1)"
+  f="$(ls "$(pkg_dir "$PKG")/issues/$FIRST-"*.md | head -1)"
   slug="$(basename "$f" .md)"; slug="${slug#"$FIRST"-}"; slug="$(echo "$slug" | cut -c1-40 | sed 's/-$//')"
   req="$(grep -m1 '^\*\*Requirements:\*\*' "$f" | grep -oE '[A-Z]+(-[A-Z0-9]+)+-[0-9]{3}' | head -1 || true)"
   NEW="$PKG/${req:-T$FIRST}-$slug"

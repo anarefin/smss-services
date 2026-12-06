@@ -1,6 +1,6 @@
 # qa-e2e – Claude Code instructions
 
-This directory is the **qa-e2e** package (Test suite). In a session for this package, change only files under `tests/e2e/` and, for contracts this package owns, `contracts/qa-e2e/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **qa-e2e** package (Test suite). In a session for this package, change only files under `tests/e2e/`: its contracts live in `tests/e2e/contracts/` and its tickets in `tests/e2e/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

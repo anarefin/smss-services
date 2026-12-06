@@ -1,6 +1,6 @@
 # smss-chassis – Claude Code instructions
 
-This directory is the **smss-chassis** package (Library). In a session for this package, change only files under `libs/smss-chassis/` and, for contracts this package owns, `contracts/smss-chassis/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **smss-chassis** package (Library). In a session for this package, change only files under `libs/smss-chassis/`: its contracts live in `libs/smss-chassis/contracts/` and its tickets in `libs/smss-chassis/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

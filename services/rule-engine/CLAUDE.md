@@ -1,6 +1,6 @@
 # rule-engine – Claude Code instructions
 
-This directory is the **rule-engine** package (Platform service). In a session for this package, change only files under `services/rule-engine/` and, for contracts this package owns, `contracts/rule-engine/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **rule-engine** package (Platform service). In a session for this package, change only files under `services/rule-engine/`: its contracts live in `services/rule-engine/contracts/` and its tickets in `services/rule-engine/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

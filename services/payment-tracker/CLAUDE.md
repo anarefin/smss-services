@@ -1,6 +1,6 @@
 # payment-tracker – Claude Code instructions
 
-This directory is the **payment-tracker** package (Platform service). In a session for this package, change only files under `services/payment-tracker/` and, for contracts this package owns, `contracts/payment-tracker/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **payment-tracker** package (Platform service). In a session for this package, change only files under `services/payment-tracker/`: its contracts live in `services/payment-tracker/contracts/` and its tickets in `services/payment-tracker/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

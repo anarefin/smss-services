@@ -16,7 +16,7 @@ React + TypeScript SPA with Spring Boot BFF: branch workspace for every staff ro
 
 ## Where you work
 - Code: `apps/web-workspace/` in the Gradle (Kotlin DSL) repository (D-15). Do not edit other packages' directories.
-- Contracts you own: `contracts/web-workspace/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
+- Contracts you own: `apps/web-workspace/contracts/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
 - Contracts you consume: read-only. Every gap found at split time is already closed in DECISIONS.md. If something is still missing or wrong, write a change request in `../../contracts/CHANGE-REQUESTS.md` naming the owner; do not work around it.
 
 ## Code structure (D-27 to D-32)

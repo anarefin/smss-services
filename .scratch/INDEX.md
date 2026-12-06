@@ -14,456 +14,456 @@ See also [DECISIONS-PROPOSED.md](DECISIONS-PROPOSED.md) (choices G1–G8 baked i
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](aml/issues/01-publish-aml-contract.md) | Publish the aml contract: screening, risk, eligibility flag, MLRO case and STR APIs | — | 1 |
-| [02](aml/issues/02-aml-skeleton.md) | AML skeleton: boots on smss-chassis with schema, inbox, MLRO-only access baseline and health | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08 | 6 |
-| [03](aml/issues/03-cdd-screening-and-risk-rating.md) | CDD screening against simulated sanctions and PEP lists with risk rating | #02, integration-hub#01, rule-engine#01 | 7 |
-| [04](aml/issues/04-mlro-case-management-tipping-off.md) | MLRO cases from alerts and screening reviews with tipping-off controls | #03, documents#01, institution-iam#01 | 8 |
-| [05](aml/issues/05-transaction-monitoring-rules.md) | Event-driven transaction monitoring rules raising MLRO alerts | #04, collections#01, customer-origination#01, loan-servicing#01 | 9 |
-| [06](aml/issues/06-str-filing-to-fiu.md) | STR filing to the FIU through the hub with submission evidence | #04, documents#01, integration-hub#01 | 9 |
-| [07](aml/issues/07-aml-scope-profile-per-mfi-category.md) | AML obligation scope switched on per MFI category profile | #05, institution-iam#01 | 10 |
+| [01](../services/aml/issues/01-publish-aml-contract.md) | Publish the aml contract: screening, risk, eligibility flag, MLRO case and STR APIs | — | 1 |
+| [02](../services/aml/issues/02-aml-skeleton.md) | AML skeleton: boots on smss-chassis with schema, inbox, MLRO-only access baseline and health | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08 | 6 |
+| [03](../services/aml/issues/03-cdd-screening-and-risk-rating.md) | CDD screening against simulated sanctions and PEP lists with risk rating | #02, integration-hub#01, rule-engine#01 | 7 |
+| [04](../services/aml/issues/04-mlro-case-management-tipping-off.md) | MLRO cases from alerts and screening reviews with tipping-off controls | #03, documents#01, institution-iam#01 | 8 |
+| [05](../services/aml/issues/05-transaction-monitoring-rules.md) | Event-driven transaction monitoring rules raising MLRO alerts | #04, collections#01, customer-origination#01, loan-servicing#01 | 9 |
+| [06](../services/aml/issues/06-str-filing-to-fiu.md) | STR filing to the FIU through the hub with submission evidence | #04, documents#01, integration-hub#01 | 9 |
+| [07](../services/aml/issues/07-aml-scope-profile-per-mfi-category.md) | AML obligation scope switched on per MFI category profile | #05, institution-iam#01 | 10 |
 
 ## audit (5)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](audit/issues/01-publish-audit-contract.md) | Publish the audit contract: POST /audit-records, audit record schema, search/export and root-hash verification APIs | — | 1 |
-| [02](audit/issues/02-audit-skeleton-append-only.md) | Audit skeleton: boots on smss-chassis with an append-only, day-partitioned log schema | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#05, smss-chassis#08 | 6 |
-| [03](audit/issues/03-audit-record-ingestion.md) | Append-only ingestion of audit records from every service | #02, cdc-relay#01, smss-chassis#09 | 7 |
-| [04](audit/issues/04-daily-hash-chain-worm-root.md) | Daily hash chain with root hash stored in WORM storage and verification | #03, platform-compose#02 | 8 |
-| [05](audit/issues/05-audit-search-and-export.md) | Audit search and export for internal auditors and BoT examiners | #03, documents#01 | 8 |
+| [01](../services/audit/issues/01-publish-audit-contract.md) | Publish the audit contract: POST /audit-records, audit record schema, search/export and root-hash verification APIs | — | 1 |
+| [02](../services/audit/issues/02-audit-skeleton-append-only.md) | Audit skeleton: boots on smss-chassis with an append-only, day-partitioned log schema | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#05, smss-chassis#08 | 6 |
+| [03](../services/audit/issues/03-audit-record-ingestion.md) | Append-only ingestion of audit records from every service | #02, cdc-relay#01, smss-chassis#09 | 7 |
+| [04](../services/audit/issues/04-daily-hash-chain-worm-root.md) | Daily hash chain with root hash stored in WORM storage and verification | #03, platform-compose#02 | 8 |
+| [05](../services/audit/issues/05-audit-search-and-export.md) | Audit search and export for internal auditors and BoT examiners | #03, documents#01 | 8 |
 
 ## cdc-relay (9)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](cdc-relay/issues/01-publish-relay-delivery-contract.md) | Publish the cdc-relay contract: event delivery to /events, subscription registry, audit-record delivery and reporting view | — | 1 |
-| [02](cdc-relay/issues/02-relay-skeleton-on-chassis.md) | Relay skeleton: boots on smss-chassis with its own schema, health and Compose service | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#08 | 4 |
-| [03](cdc-relay/issues/03-outbox-to-subscriber-delivery.md) | Tracer: read one database's WAL and deliver outbox inserts to subscriber /events | #02, smss-chassis#04, smss-chassis#05 | 6 |
-| [04](cdc-relay/issues/04-per-aggregate-ordering-retry-dead-letter.md) | Per-aggregate ordering, exponential-backoff retries and dead-lettering to exceptions-recon | #03, exceptions-recon#01 | 8 |
-| [05](cdc-relay/issues/05-dynamic-replication-slots.md) | Dynamic replication-slot management from the tenant directory with WAL retention alerting | #03, institution-iam#01 | 7 |
-| [06](cdc-relay/issues/06-outbox-cleanup-event-archive.md) | Outbox cleanup after delivery and 10-year event archive with replay | #03, platform-compose#02 | 7 |
-| [07](cdc-relay/issues/07-audit-record-delivery.md) | Deliver audit_outbox rows to audit POST /audit-records | #04, audit#01, smss-chassis#09 | 9 |
-| [08](cdc-relay/issues/08-relay-usage-and-exception-status.md) | Relay usage metering and handling exceptions.StatusChanged for its dead-letters | #04, exceptions-recon#01, smss-chassis#12 | 9 |
-| [09](cdc-relay/issues/09-reporting-store-row-replication.md) | Row-level replication of published reporting views into the reporting database | #03, compliance-reporting#01, platform-compose#02 | 7 |
+| [01](../services/cdc-relay/issues/01-publish-relay-delivery-contract.md) | Publish the cdc-relay contract: event delivery to /events, subscription registry, audit-record delivery and reporting view | — | 1 |
+| [02](../services/cdc-relay/issues/02-relay-skeleton-on-chassis.md) | Relay skeleton: boots on smss-chassis with its own schema, health and Compose service | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#08 | 4 |
+| [03](../services/cdc-relay/issues/03-outbox-to-subscriber-delivery.md) | Tracer: read one database's WAL and deliver outbox inserts to subscriber /events | #02, smss-chassis#04, smss-chassis#05 | 6 |
+| [04](../services/cdc-relay/issues/04-per-aggregate-ordering-retry-dead-letter.md) | Per-aggregate ordering, exponential-backoff retries and dead-lettering to exceptions-recon | #03, exceptions-recon#01 | 8 |
+| [05](../services/cdc-relay/issues/05-dynamic-replication-slots.md) | Dynamic replication-slot management from the tenant directory with WAL retention alerting | #03, institution-iam#01 | 7 |
+| [06](../services/cdc-relay/issues/06-outbox-cleanup-event-archive.md) | Outbox cleanup after delivery and 10-year event archive with replay | #03, platform-compose#02 | 7 |
+| [07](../services/cdc-relay/issues/07-audit-record-delivery.md) | Deliver audit_outbox rows to audit POST /audit-records | #04, audit#01, smss-chassis#09 | 9 |
+| [08](../services/cdc-relay/issues/08-relay-usage-and-exception-status.md) | Relay usage metering and handling exceptions.StatusChanged for its dead-letters | #04, exceptions-recon#01, smss-chassis#12 | 9 |
+| [09](../services/cdc-relay/issues/09-reporting-store-row-replication.md) | Row-level replication of published reporting views into the reporting database | #03, compliance-reporting#01, platform-compose#02 | 7 |
 
 ## collections (20)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](collections/issues/01-publish-collections-contract.md) | Publish the collections contract (OpenAPI, event schemas, reporting view) | platform-compose#01 | 2 |
-| [02](collections/issues/02-service-skeleton-on-chassis.md) | Collections service skeleton on smss-chassis | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10 | 7 |
-| [03](collections/issues/03-due-lists-from-due-positions.md) | Due lists built from loan due positions | #02, compliance-reporting#01, customer-origination#01, institution-iam#01, loan-servicing#01 | 8 |
-| [04](collections/issues/04-branch-cash-receipt-validated.md) | Branch cash receipt captured, validated and emitted as PaymentReceived | #03, loan-servicing#01, notifications#01 | 9 |
-| [05](collections/issues/05-inbound-mobile-money-and-bank-receipts.md) | Inbound mobile money and bank receipts routed by receiving account | #04, integration-hub#01, payment-tracker#01 | 10 |
-| [06](collections/issues/06-held-receipts-and-reversal.md) | Held receipts, supervisor decision and receipt reversal | #05, institution-iam#01 | 11 |
-| [07](collections/issues/07-unidentified-money-suspense.md) | Unidentified money to suspense, linking, refund and escalation | #06, finance#01, payment-tracker#01 | 12 |
-| [08](collections/issues/08-officer-custody-and-handover.md) | Officer cash custody, limit and hand-over | #04, finance#01 | 10 |
-| [09](collections/issues/09-custody-differences-and-close-readiness.md) | Custody differences and branch-day close readiness | #08, exceptions-recon#01 | 11 |
-| [10](collections/issues/10-centre-meetings-and-attendance.md) | Centre meetings, attendance and monthly attendance summary | #03, customer-origination#01 | 9 |
-| [11](collections/issues/11-dfa-device-registry-and-sync-push.md) | DFA device registry and sync push | #08, customer-origination#01, dfa-mobile#01, institution-iam#01 | 11 |
-| [12](collections/issues/12-dfa-sync-pull-and-low-bandwidth.md) | DFA sync pull with cursors, due lists and low-bandwidth transport | #03, #11 | 12 |
-| [13](collections/issues/13-dfa-receipt-integrity.md) | DFA receipt integrity: sequence, signature, proof and conflicts | #06, #11 | 12 |
-| [14](collections/issues/14-lost-device-quarantine-and-rebuild.md) | Lost or stolen device: quarantine, rebuilt receipts and late sync | #13, institution-iam#01 | 13 |
-| [15](collections/issues/15-officer-reassignment-and-pending-sync.md) | Officer reassignment, pending-sync check and portfolio transfer | #11, institution-iam#01 | 12 |
-| [16](collections/issues/16-overdue-follow-up-cases.md) | Overdue follow-up cases and contact logging | #03, loan-servicing#01 | 9 |
-| [17](collections/issues/17-collection-conduct-controls.md) | Collection conduct controls | #16, documents#01 | 10 |
-| [18](collections/issues/18-recovery-notice.md) | Reg. 56 recovery notice and the 14-day lock | #16, documents#01, notifications#01 | 10 |
-| [19](collections/issues/19-formal-recovery-and-collectors.md) | Formal recovery actions, external collectors and recovery charges | #18, loan-servicing#01 | 11 |
-| [20](collections/issues/20-dfa-command-routing-to-owners.md) | Route non-collections DFA commands to their owning services | #11, compliance-reporting#01, customer-origination#01 | 12 |
+| [01](../services/collections/issues/01-publish-collections-contract.md) | Publish the collections contract (OpenAPI, event schemas, reporting view) | platform-compose#01 | 2 |
+| [02](../services/collections/issues/02-service-skeleton-on-chassis.md) | Collections service skeleton on smss-chassis | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10 | 7 |
+| [03](../services/collections/issues/03-due-lists-from-due-positions.md) | Due lists built from loan due positions | #02, compliance-reporting#01, customer-origination#01, institution-iam#01, loan-servicing#01 | 8 |
+| [04](../services/collections/issues/04-branch-cash-receipt-validated.md) | Branch cash receipt captured, validated and emitted as PaymentReceived | #03, loan-servicing#01, notifications#01 | 9 |
+| [05](../services/collections/issues/05-inbound-mobile-money-and-bank-receipts.md) | Inbound mobile money and bank receipts routed by receiving account | #04, integration-hub#01, payment-tracker#01 | 10 |
+| [06](../services/collections/issues/06-held-receipts-and-reversal.md) | Held receipts, supervisor decision and receipt reversal | #05, institution-iam#01 | 11 |
+| [07](../services/collections/issues/07-unidentified-money-suspense.md) | Unidentified money to suspense, linking, refund and escalation | #06, finance#01, payment-tracker#01 | 12 |
+| [08](../services/collections/issues/08-officer-custody-and-handover.md) | Officer cash custody, limit and hand-over | #04, finance#01 | 10 |
+| [09](../services/collections/issues/09-custody-differences-and-close-readiness.md) | Custody differences and branch-day close readiness | #08, exceptions-recon#01 | 11 |
+| [10](../services/collections/issues/10-centre-meetings-and-attendance.md) | Centre meetings, attendance and monthly attendance summary | #03, customer-origination#01 | 9 |
+| [11](../services/collections/issues/11-dfa-device-registry-and-sync-push.md) | DFA device registry and sync push | #08, customer-origination#01, dfa-mobile#01, institution-iam#01 | 11 |
+| [12](../services/collections/issues/12-dfa-sync-pull-and-low-bandwidth.md) | DFA sync pull with cursors, due lists and low-bandwidth transport | #03, #11 | 12 |
+| [13](../services/collections/issues/13-dfa-receipt-integrity.md) | DFA receipt integrity: sequence, signature, proof and conflicts | #06, #11 | 12 |
+| [14](../services/collections/issues/14-lost-device-quarantine-and-rebuild.md) | Lost or stolen device: quarantine, rebuilt receipts and late sync | #13, institution-iam#01 | 13 |
+| [15](../services/collections/issues/15-officer-reassignment-and-pending-sync.md) | Officer reassignment, pending-sync check and portfolio transfer | #11, institution-iam#01 | 12 |
+| [16](../services/collections/issues/16-overdue-follow-up-cases.md) | Overdue follow-up cases and contact logging | #03, loan-servicing#01 | 9 |
+| [17](../services/collections/issues/17-collection-conduct-controls.md) | Collection conduct controls | #16, documents#01 | 10 |
+| [18](../services/collections/issues/18-recovery-notice.md) | Reg. 56 recovery notice and the 14-day lock | #16, documents#01, notifications#01 | 10 |
+| [19](../services/collections/issues/19-formal-recovery-and-collectors.md) | Formal recovery actions, external collectors and recovery charges | #18, loan-servicing#01 | 11 |
+| [20](../services/collections/issues/20-dfa-command-routing-to-owners.md) | Route non-collections DFA commands to their owning services | #11, compliance-reporting#01, customer-origination#01 | 12 |
 
 ## compliance-reporting (26)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](compliance-reporting/issues/01-publish-compliance-reporting-contract.md) | Publish the compliance-reporting contract | — | 1 |
-| [02](compliance-reporting/issues/02-service-skeleton.md) | Service skeleton on smss-chassis with tenant context, inbox/outbox and health in Compose | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09, smss-chassis#10 | 7 |
-| [03](compliance-reporting/issues/03-reporting-store-projector.md) | Reporting store and CDC-fed reporting projector | #02, cdc-relay#09, collections#01, customer-origination#01, finance#01, loan-servicing#01, platform-compose#02 | 8 |
-| [04](compliance-reporting/issues/04-report-catalogue-framework-daily-portfolio.md) | Report catalogue framework and daily portfolio reports | #03 | 9 |
-| [05](compliance-reporting/issues/05-monthly-portfolio-reports.md) | Monthly and on-demand portfolio reports | #04 | 10 |
-| [06](compliance-reporting/issues/06-finance-reports-ledger-and-statements.md) | Finance reports – ledger, statements, budget and cash | #04 | 10 |
-| [07](compliance-reporting/issues/07-finance-reports-liabilities-and-funding.md) | Finance reports – customer liabilities, suspense, funding and branch day | #04, exceptions-recon#01, institution-iam#01 | 10 |
-| [08](compliance-reporting/issues/08-operational-and-access-review-reports.md) | Operational reports and user access review | #04, collections#01, institution-iam#01 | 10 |
-| [09](compliance-reporting/issues/09-regulatory-profile-and-calendar.md) | Regulatory profile and reporting calendar | #02, institution-iam#01, rule-engine#01 | 8 |
-| [10](compliance-reporting/issues/10-return-templates-and-generation.md) | Data-driven return templates and return generation | #03, #09, finance#01 | 9 |
-| [11](compliance-reporting/issues/11-return-validation-and-review.md) | Return validation with drill-down and review | #10 | 10 |
-| [12](compliance-reporting/issues/12-return-approval-and-frozen-pack.md) | Return approval with MFA and frozen pack | #11, documents#01, institution-iam#01 | 11 |
-| [13](compliance-reporting/issues/13-return-submission-workflow.md) | Return submission through the configured channel | #12, integration-hub#01, platform-compose#02, smss-chassis#16 | 12 |
-| [14](compliance-reporting/issues/14-return-correction-and-supersede.md) | Corrections and supersession of submitted returns | #13 | 13 |
-| [15](compliance-reporting/issues/15-financial-regulatory-returns.md) | Financial regulatory returns and capital outputs | #14 | 14 |
-| [16](compliance-reporting/issues/16-other-regulatory-and-aml-outputs.md) | Event-driven regulatory outputs, published rates and AML summaries | #14, aml#01, customer-origination#01, institution-iam#01 | 14 |
-| [17](compliance-reporting/issues/17-monthly-crb-file.md) | Monthly CRB file generation and pre-submission validation | #02, #03 | 9 |
-| [18](compliance-reporting/issues/18-crb-submission-and-rejections.md) | CRB file submission, rejection import and resubmission | #17, integration-hub#01 | 10 |
-| [19](compliance-reporting/issues/19-crb-disputes.md) | CRB disputes with a 15-working-day clock | #17, integration-hub#01, rule-engine#01 | 10 |
-| [20](compliance-reporting/issues/20-complaint-capture-and-sla.md) | Complaint capture, acknowledgement and SLA clocks | #02, rule-engine#01 | 8 |
-| [21](compliance-reporting/issues/21-complaint-decision-and-dispute-pause.md) | Complaint investigation, written decision and disputed-amount pause | #20, documents#01, notifications#01 | 9 |
-| [22](compliance-reporting/issues/22-bot-referred-complaints.md) | BoT-referred complaints and escalation to BoT | #21, integration-hub#01 | 10 |
-| [23](compliance-reporting/issues/23-complaints-reporting.md) | Complaints reporting to BoT and SLA performance | #03, #13, #20 | 13 |
-| [24](compliance-reporting/issues/24-conduct-monitoring.md) | Conduct monitoring dashboard and control tests | #03, #20, rule-engine#01 | 9 |
-| [25](compliance-reporting/issues/25-audit-findings-tracker.md) | Audit findings tracker | #02 | 8 |
-| [26](compliance-reporting/issues/26-board-pack-and-display-notices.md) | Board pack generator and display obligation notices | #05, #07, #15, #23, #25, documents#01 | 15 |
+| [01](../services/compliance-reporting/issues/01-publish-compliance-reporting-contract.md) | Publish the compliance-reporting contract | — | 1 |
+| [02](../services/compliance-reporting/issues/02-service-skeleton.md) | Service skeleton on smss-chassis with tenant context, inbox/outbox and health in Compose | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09, smss-chassis#10 | 7 |
+| [03](../services/compliance-reporting/issues/03-reporting-store-projector.md) | Reporting store and CDC-fed reporting projector | #02, cdc-relay#09, collections#01, customer-origination#01, finance#01, loan-servicing#01, platform-compose#02 | 8 |
+| [04](../services/compliance-reporting/issues/04-report-catalogue-framework-daily-portfolio.md) | Report catalogue framework and daily portfolio reports | #03 | 9 |
+| [05](../services/compliance-reporting/issues/05-monthly-portfolio-reports.md) | Monthly and on-demand portfolio reports | #04 | 10 |
+| [06](../services/compliance-reporting/issues/06-finance-reports-ledger-and-statements.md) | Finance reports – ledger, statements, budget and cash | #04 | 10 |
+| [07](../services/compliance-reporting/issues/07-finance-reports-liabilities-and-funding.md) | Finance reports – customer liabilities, suspense, funding and branch day | #04, exceptions-recon#01, institution-iam#01 | 10 |
+| [08](../services/compliance-reporting/issues/08-operational-and-access-review-reports.md) | Operational reports and user access review | #04, collections#01, institution-iam#01 | 10 |
+| [09](../services/compliance-reporting/issues/09-regulatory-profile-and-calendar.md) | Regulatory profile and reporting calendar | #02, institution-iam#01, rule-engine#01 | 8 |
+| [10](../services/compliance-reporting/issues/10-return-templates-and-generation.md) | Data-driven return templates and return generation | #03, #09, finance#01 | 9 |
+| [11](../services/compliance-reporting/issues/11-return-validation-and-review.md) | Return validation with drill-down and review | #10 | 10 |
+| [12](../services/compliance-reporting/issues/12-return-approval-and-frozen-pack.md) | Return approval with MFA and frozen pack | #11, documents#01, institution-iam#01 | 11 |
+| [13](../services/compliance-reporting/issues/13-return-submission-workflow.md) | Return submission through the configured channel | #12, integration-hub#01, platform-compose#02, smss-chassis#16 | 12 |
+| [14](../services/compliance-reporting/issues/14-return-correction-and-supersede.md) | Corrections and supersession of submitted returns | #13 | 13 |
+| [15](../services/compliance-reporting/issues/15-financial-regulatory-returns.md) | Financial regulatory returns and capital outputs | #14 | 14 |
+| [16](../services/compliance-reporting/issues/16-other-regulatory-and-aml-outputs.md) | Event-driven regulatory outputs, published rates and AML summaries | #14, aml#01, customer-origination#01, institution-iam#01 | 14 |
+| [17](../services/compliance-reporting/issues/17-monthly-crb-file.md) | Monthly CRB file generation and pre-submission validation | #02, #03 | 9 |
+| [18](../services/compliance-reporting/issues/18-crb-submission-and-rejections.md) | CRB file submission, rejection import and resubmission | #17, integration-hub#01 | 10 |
+| [19](../services/compliance-reporting/issues/19-crb-disputes.md) | CRB disputes with a 15-working-day clock | #17, integration-hub#01, rule-engine#01 | 10 |
+| [20](../services/compliance-reporting/issues/20-complaint-capture-and-sla.md) | Complaint capture, acknowledgement and SLA clocks | #02, rule-engine#01 | 8 |
+| [21](../services/compliance-reporting/issues/21-complaint-decision-and-dispute-pause.md) | Complaint investigation, written decision and disputed-amount pause | #20, documents#01, notifications#01 | 9 |
+| [22](../services/compliance-reporting/issues/22-bot-referred-complaints.md) | BoT-referred complaints and escalation to BoT | #21, integration-hub#01 | 10 |
+| [23](../services/compliance-reporting/issues/23-complaints-reporting.md) | Complaints reporting to BoT and SLA performance | #03, #13, #20 | 13 |
+| [24](../services/compliance-reporting/issues/24-conduct-monitoring.md) | Conduct monitoring dashboard and control tests | #03, #20, rule-engine#01 | 9 |
+| [25](../services/compliance-reporting/issues/25-audit-findings-tracker.md) | Audit findings tracker | #02 | 8 |
+| [26](../services/compliance-reporting/issues/26-board-pack-and-display-notices.md) | Board pack generator and display obligation notices | #05, #07, #15, #23, #25, documents#01 | 15 |
 
 ## customer-origination (30)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](customer-origination/issues/01-publish-customer-origination-contract.md) | Publish the customer-origination contract | — | 1 |
-| [02](customer-origination/issues/02-service-skeleton-on-chassis.md) | Service skeleton on smss-chassis with tenancy, outbox and inbox baseline | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10, smss-chassis#13 | 7 |
-| [03](customer-origination/issues/03-member-registration-and-duplicates.md) | Register individual and business members with duplicate detection | #02, rule-engine#01 | 8 |
-| [04](customer-origination/issues/04-member-consents.md) | Record and withdraw member consents | #03, documents#01 | 9 |
-| [05](customer-origination/issues/05-kyc-aml-screening-and-member-ready.md) | NIDA e-KYC, AML screening and member readiness | #03, #04, aml#01, institution-iam#01, integration-hub#01 | 10 |
-| [06](customer-origination/issues/06-member-changes-and-death.md) | Maker-checker member data changes and death recording | #05, documents#01, institution-iam#01 | 11 |
-| [07](customer-origination/issues/07-groups-and-centres.md) | Groups, memberships and group lifecycle | #05, institution-iam#01, rule-engine#01 | 11 |
-| [08](customer-origination/issues/08-loan-products-versions-and-fees.md) | Loan products, versions and fee definitions | #02, rule-engine#01 | 8 |
-| [09](customer-origination/issues/09-product-activation-maker-checker.md) | Product version activation with EAR preview | #08, institution-iam#01, smss-loan-math#01 | 9 |
-| [10](customer-origination/issues/10-quarterly-price-publication.md) | Quarterly rate and fee schedule publication | #09, documents#01 | 10 |
-| [11](customer-origination/issues/11-repeat-loan-eligibility.md) | Repeat-loan eligibility on loan closure | #05, #07, aml#01, collections#01, compliance-reporting#01, loan-servicing#01, rule-engine#01 | 12 |
-| [12](customer-origination/issues/12-application-capture-and-submit.md) | Loan application capture, submit and withdraw | #04, #05, #09 | 11 |
-| [13](customer-origination/issues/13-guarantors-collateral-and-documents.md) | Guarantors, draft collateral and application documents | #12, documents#01 | 12 |
-| [14](customer-origination/issues/14-group-loan-applications.md) | Group loan applications | #07, #11, #12 | 13 |
-| [15](customer-origination/issues/15-appraisal-eligibility-and-capacity.md) | Appraisal: eligibility, repayment capacity and recommendation | #12, aml#01, rule-engine#01, smss-loan-math#01 | 12 |
-| [16](customer-origination/issues/16-crb-enquiry.md) | Credit bureau enquiry through the hub | #04, #15, documents#01, integration-hub#01 | 13 |
-| [17](customer-origination/issues/17-approval-matrix-and-decision.md) | Approval matrix and approval decisions | #11, #15, institution-iam#01 | 13 |
-| [18](customer-origination/issues/18-refusal-and-notice-clock.md) | Refusal with coded reason and 7-day notice clock | #17, documents#01, notifications#01 | 14 |
-| [19](customer-origination/issues/19-approval-expiry-and-processing-time.md) | Approval expiry and processing-time measurement | #17, institution-iam#01 | 14 |
-| [20](customer-origination/issues/20-disclosure-templates.md) | Versioned disclosure templates tied to lending policy | #02, documents#01, institution-iam#01 | 8 |
-| [21](customer-origination/issues/21-kfs-generation-and-signing.md) | Key facts statement generation and signature capture | #17, #20, documents#01, smss-loan-math#01 | 14 |
-| [22](customer-origination/issues/22-agreement-and-guarantor-disclosure.md) | Loan agreement and guarantor disclosure | #13, #21 | 15 |
-| [23](customer-origination/issues/23-payout-creation-and-release-approval.md) | Payout transaction creation, beneficiary check and release approval | #22, institution-iam#01, integration-hub#01, rule-engine#01 | 16 |
-| [24](customer-origination/issues/24-loanpayout-saga-and-confirmation.md) | LoanPayout saga send and PayoutConfirmed | #23, loan-servicing#01, payment-tracker#01, smss-chassis#16 | 17 |
-| [25](customer-origination/issues/25-unknown-outcome-and-payout-disagreements.md) | Unknown payout outcomes, retries and disagreements | #24, exceptions-recon#01 | 18 |
-| [26](customer-origination/issues/26-cash-payout-at-branch.md) | Cash payout at branch | #24, documents#01, payment-tracker#01 | 18 |
-| [27](customer-origination/issues/27-application-cancellation.md) | Cancellation of unpaid or reversed approvals | #24, institution-iam#01 | 18 |
-| [28](customer-origination/issues/28-portfolio-transfer.md) | Apply portfolio transfers | #07, #12, institution-iam#01 | 12 |
-| [29](customer-origination/issues/29-bulk-import-for-migration.md) | Bulk import of members, groups, memberships and guarantors | #03, #07, #13 | 13 |
-| [30](customer-origination/issues/30-daily-usage-metering.md) | Daily usage metering | #16, institution-iam#01 | 14 |
+| [01](../services/customer-origination/issues/01-publish-customer-origination-contract.md) | Publish the customer-origination contract | — | 1 |
+| [02](../services/customer-origination/issues/02-service-skeleton-on-chassis.md) | Service skeleton on smss-chassis with tenancy, outbox and inbox baseline | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10, smss-chassis#13 | 7 |
+| [03](../services/customer-origination/issues/03-member-registration-and-duplicates.md) | Register individual and business members with duplicate detection | #02, rule-engine#01 | 8 |
+| [04](../services/customer-origination/issues/04-member-consents.md) | Record and withdraw member consents | #03, documents#01 | 9 |
+| [05](../services/customer-origination/issues/05-kyc-aml-screening-and-member-ready.md) | NIDA e-KYC, AML screening and member readiness | #03, #04, aml#01, institution-iam#01, integration-hub#01 | 10 |
+| [06](../services/customer-origination/issues/06-member-changes-and-death.md) | Maker-checker member data changes and death recording | #05, documents#01, institution-iam#01 | 11 |
+| [07](../services/customer-origination/issues/07-groups-and-centres.md) | Groups, memberships and group lifecycle | #05, institution-iam#01, rule-engine#01 | 11 |
+| [08](../services/customer-origination/issues/08-loan-products-versions-and-fees.md) | Loan products, versions and fee definitions | #02, rule-engine#01 | 8 |
+| [09](../services/customer-origination/issues/09-product-activation-maker-checker.md) | Product version activation with EAR preview | #08, institution-iam#01, smss-loan-math#01 | 9 |
+| [10](../services/customer-origination/issues/10-quarterly-price-publication.md) | Quarterly rate and fee schedule publication | #09, documents#01 | 10 |
+| [11](../services/customer-origination/issues/11-repeat-loan-eligibility.md) | Repeat-loan eligibility on loan closure | #05, #07, aml#01, collections#01, compliance-reporting#01, loan-servicing#01, rule-engine#01 | 12 |
+| [12](../services/customer-origination/issues/12-application-capture-and-submit.md) | Loan application capture, submit and withdraw | #04, #05, #09 | 11 |
+| [13](../services/customer-origination/issues/13-guarantors-collateral-and-documents.md) | Guarantors, draft collateral and application documents | #12, documents#01 | 12 |
+| [14](../services/customer-origination/issues/14-group-loan-applications.md) | Group loan applications | #07, #11, #12 | 13 |
+| [15](../services/customer-origination/issues/15-appraisal-eligibility-and-capacity.md) | Appraisal: eligibility, repayment capacity and recommendation | #12, aml#01, rule-engine#01, smss-loan-math#01 | 12 |
+| [16](../services/customer-origination/issues/16-crb-enquiry.md) | Credit bureau enquiry through the hub | #04, #15, documents#01, integration-hub#01 | 13 |
+| [17](../services/customer-origination/issues/17-approval-matrix-and-decision.md) | Approval matrix and approval decisions | #11, #15, institution-iam#01 | 13 |
+| [18](../services/customer-origination/issues/18-refusal-and-notice-clock.md) | Refusal with coded reason and 7-day notice clock | #17, documents#01, notifications#01 | 14 |
+| [19](../services/customer-origination/issues/19-approval-expiry-and-processing-time.md) | Approval expiry and processing-time measurement | #17, institution-iam#01 | 14 |
+| [20](../services/customer-origination/issues/20-disclosure-templates.md) | Versioned disclosure templates tied to lending policy | #02, documents#01, institution-iam#01 | 8 |
+| [21](../services/customer-origination/issues/21-kfs-generation-and-signing.md) | Key facts statement generation and signature capture | #17, #20, documents#01, smss-loan-math#01 | 14 |
+| [22](../services/customer-origination/issues/22-agreement-and-guarantor-disclosure.md) | Loan agreement and guarantor disclosure | #13, #21 | 15 |
+| [23](../services/customer-origination/issues/23-payout-creation-and-release-approval.md) | Payout transaction creation, beneficiary check and release approval | #22, institution-iam#01, integration-hub#01, rule-engine#01 | 16 |
+| [24](../services/customer-origination/issues/24-loanpayout-saga-and-confirmation.md) | LoanPayout saga send and PayoutConfirmed | #23, loan-servicing#01, payment-tracker#01, smss-chassis#16 | 17 |
+| [25](../services/customer-origination/issues/25-unknown-outcome-and-payout-disagreements.md) | Unknown payout outcomes, retries and disagreements | #24, exceptions-recon#01 | 18 |
+| [26](../services/customer-origination/issues/26-cash-payout-at-branch.md) | Cash payout at branch | #24, documents#01, payment-tracker#01 | 18 |
+| [27](../services/customer-origination/issues/27-application-cancellation.md) | Cancellation of unpaid or reversed approvals | #24, institution-iam#01 | 18 |
+| [28](../services/customer-origination/issues/28-portfolio-transfer.md) | Apply portfolio transfers | #07, #12, institution-iam#01 | 12 |
+| [29](../services/customer-origination/issues/29-bulk-import-for-migration.md) | Bulk import of members, groups, memberships and guarantors | #03, #07, #13 | 13 |
+| [30](../services/customer-origination/issues/30-daily-usage-metering.md) | Daily usage metering | #16, institution-iam#01 | 14 |
 
 ## dfa-mobile (20)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](dfa-mobile/issues/01-publish-dfa-consumer-contracts.md) | Publish the DFA consumer contracts (sync, device enrolment, receipt signing payload) | collections#01, institution-iam#01 | 3 |
-| [02](dfa-mobile/issues/02-android-skeleton-encrypted-store-and-field-ui-kit.md) | Android app skeleton with encrypted local store and field-ready UI kit | — | 1 |
-| [03](dfa-mobile/issues/03-device-enrolment.md) | Device enrolment with a hardware-backed key | #01, #02, institution-iam#01 | 4 |
-| [04](dfa-mobile/issues/04-offline-sign-in-pin-biometric.md) | Daily offline sign-in with PIN or biometric | #03 | 5 |
-| [05](dfa-mobile/issues/05-sync-push-then-pull-tracer.md) | Sync tracer: push commands, then pull deltas | #01, #04 | 6 |
-| [06](dfa-mobile/issues/06-officer-portfolio-scope-purge-and-home.md) | Officer portfolio on device, centre purge and Home screen | #05 | 7 |
-| [07](dfa-mobile/issues/07-background-sync-and-chunked-photo-upload.md) | Background sync over weak networks with resumable photo upload | #05 | 7 |
-| [08](dfa-mobile/issues/08-offline-grace-and-rule-cited-blocking.md) | Offline grace period and rule-cited blocking messages | #06 | 8 |
-| [09](dfa-mobile/issues/09-loan-view-with-dated-payoff.md) | Loan view with schedule, arrears and dated payoff quote | #06, smss-loan-math#01 | 8 |
-| [10](dfa-mobile/issues/10-cash-receipt-signed-and-printed.md) | Cash receipt with gapless number, device signature and printed proof | #05, #06 | 8 |
-| [11](dfa-mobile/issues/11-receipt-cancel-held-and-conflicts.md) | Receipt cancellation, held receipts and conflict visibility | #10 | 9 |
-| [12](dfa-mobile/issues/12-custody-and-cash-hand-over.md) | Running custody, hand-over to cashier and bank deposit | #07, #10 | 9 |
-| [13](dfa-mobile/issues/13-centre-meetings.md) | Centre meetings: due list, attendance, collections and education topic | #10 | 9 |
-| [14](dfa-mobile/issues/14-follow-up-contacts-promises-hardship.md) | Follow-up: overdue list, contact logging, promises to pay, hardship | #06, #08 | 9 |
-| [15](dfa-mobile/issues/15-member-and-group-capture.md) | Member registration and group/centre work in the field | #06, #07, customer-origination#01 | 8 |
-| [16](dfa-mobile/issues/16-loan-application-appraisal-capacity.md) | Loan application, appraisal and capacity calculator | #09, #15 | 9 |
-| [17](dfa-mobile/issues/17-signing-and-branch-manager-approval.md) | KFS and agreement signing, guarantor disclosure and branch-manager approval | #16, customer-origination#01, institution-iam#01 | 10 |
-| [18](dfa-mobile/issues/18-complaint-capture.md) | Complaint capture with acknowledgement number | #06, compliance-reporting#01 | 8 |
-| [19](dfa-mobile/issues/19-blocked-or-lost-device-handling.md) | Blocked or lost device: quarantine push, then self-wipe | #10 | 9 |
-| [20](dfa-mobile/issues/20-performance-and-size-budgets.md) | Performance and size budgets on a minimum-spec device | #10, #13 | 10 |
+| [01](../apps/dfa-android/issues/01-publish-dfa-consumer-contracts.md) | Publish the DFA consumer contracts (sync, device enrolment, receipt signing payload) | collections#01, institution-iam#01 | 3 |
+| [02](../apps/dfa-android/issues/02-android-skeleton-encrypted-store-and-field-ui-kit.md) | Android app skeleton with encrypted local store and field-ready UI kit | — | 1 |
+| [03](../apps/dfa-android/issues/03-device-enrolment.md) | Device enrolment with a hardware-backed key | #01, #02, institution-iam#01 | 4 |
+| [04](../apps/dfa-android/issues/04-offline-sign-in-pin-biometric.md) | Daily offline sign-in with PIN or biometric | #03 | 5 |
+| [05](../apps/dfa-android/issues/05-sync-push-then-pull-tracer.md) | Sync tracer: push commands, then pull deltas | #01, #04 | 6 |
+| [06](../apps/dfa-android/issues/06-officer-portfolio-scope-purge-and-home.md) | Officer portfolio on device, centre purge and Home screen | #05 | 7 |
+| [07](../apps/dfa-android/issues/07-background-sync-and-chunked-photo-upload.md) | Background sync over weak networks with resumable photo upload | #05 | 7 |
+| [08](../apps/dfa-android/issues/08-offline-grace-and-rule-cited-blocking.md) | Offline grace period and rule-cited blocking messages | #06 | 8 |
+| [09](../apps/dfa-android/issues/09-loan-view-with-dated-payoff.md) | Loan view with schedule, arrears and dated payoff quote | #06, smss-loan-math#01 | 8 |
+| [10](../apps/dfa-android/issues/10-cash-receipt-signed-and-printed.md) | Cash receipt with gapless number, device signature and printed proof | #05, #06 | 8 |
+| [11](../apps/dfa-android/issues/11-receipt-cancel-held-and-conflicts.md) | Receipt cancellation, held receipts and conflict visibility | #10 | 9 |
+| [12](../apps/dfa-android/issues/12-custody-and-cash-hand-over.md) | Running custody, hand-over to cashier and bank deposit | #07, #10 | 9 |
+| [13](../apps/dfa-android/issues/13-centre-meetings.md) | Centre meetings: due list, attendance, collections and education topic | #10 | 9 |
+| [14](../apps/dfa-android/issues/14-follow-up-contacts-promises-hardship.md) | Follow-up: overdue list, contact logging, promises to pay, hardship | #06, #08 | 9 |
+| [15](../apps/dfa-android/issues/15-member-and-group-capture.md) | Member registration and group/centre work in the field | #06, #07, customer-origination#01 | 8 |
+| [16](../apps/dfa-android/issues/16-loan-application-appraisal-capacity.md) | Loan application, appraisal and capacity calculator | #09, #15 | 9 |
+| [17](../apps/dfa-android/issues/17-signing-and-branch-manager-approval.md) | KFS and agreement signing, guarantor disclosure and branch-manager approval | #16, customer-origination#01, institution-iam#01 | 10 |
+| [18](../apps/dfa-android/issues/18-complaint-capture.md) | Complaint capture with acknowledgement number | #06, compliance-reporting#01 | 8 |
+| [19](../apps/dfa-android/issues/19-blocked-or-lost-device-handling.md) | Blocked or lost device: quarantine push, then self-wipe | #10 | 9 |
+| [20](../apps/dfa-android/issues/20-performance-and-size-budgets.md) | Performance and size budgets on a minimum-spec device | #10, #13 | 10 |
 
 ## documents (6)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](documents/issues/01-publish-documents-contract.md) | Publish the documents contract | — | 1 |
-| [02](documents/issues/02-service-skeleton.md) | Service skeleton with object store, key service and scanner wiring | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09 | 6 |
-| [03](documents/issues/03-encrypted-document-store.md) | Encrypted document store with metadata and versions | #02 | 7 |
-| [04](documents/issues/04-virus-scan-and-size-limits.md) | Virus scan, image compression and size limits on upload | #03 | 8 |
-| [05](documents/issues/05-versioned-bilingual-template-rendering.md) | Versioned bilingual templates rendered to PDF/A | #03 | 8 |
-| [06](documents/issues/06-usage-metering.md) | Daily usage metering | #03, institution-iam#01 | 8 |
+| [01](../services/documents/issues/01-publish-documents-contract.md) | Publish the documents contract | — | 1 |
+| [02](../services/documents/issues/02-service-skeleton.md) | Service skeleton with object store, key service and scanner wiring | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09 | 6 |
+| [03](../services/documents/issues/03-encrypted-document-store.md) | Encrypted document store with metadata and versions | #02 | 7 |
+| [04](../services/documents/issues/04-virus-scan-and-size-limits.md) | Virus scan, image compression and size limits on upload | #03 | 8 |
+| [05](../services/documents/issues/05-versioned-bilingual-template-rendering.md) | Versioned bilingual templates rendered to PDF/A | #03 | 8 |
+| [06](../services/documents/issues/06-usage-metering.md) | Daily usage metering | #03, institution-iam#01 | 8 |
 
 ## exceptions-recon (5)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](exceptions-recon/issues/01-publish-exceptions-recon-contract.md) | Publish the exceptions-recon contract | smss-chassis#10 | 7 |
-| [02](exceptions-recon/issues/02-service-skeleton.md) | Service skeleton on smss-chassis | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09 | 8 |
-| [03](exceptions-recon/issues/03-exception-register-and-lifecycle.md) | Exception register: raise, list, assign, resolve | #02, collections#01, rule-engine#01 | 9 |
-| [04](exceptions-recon/issues/04-critical-paging-and-close-blockers.md) | Critical paging and close blockers | #03, notifications#01 | 10 |
-| [05](exceptions-recon/issues/05-usage-metering.md) | Daily usage metering | #03, institution-iam#01 | 10 |
+| [01](../services/exceptions-recon/issues/01-publish-exceptions-recon-contract.md) | Publish the exceptions-recon contract | smss-chassis#10 | 7 |
+| [02](../services/exceptions-recon/issues/02-service-skeleton.md) | Service skeleton on smss-chassis | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09 | 8 |
+| [03](../services/exceptions-recon/issues/03-exception-register-and-lifecycle.md) | Exception register: raise, list, assign, resolve | #02, collections#01, rule-engine#01 | 9 |
+| [04](../services/exceptions-recon/issues/04-critical-paging-and-close-blockers.md) | Critical paging and close blockers | #03, notifications#01 | 10 |
+| [05](../services/exceptions-recon/issues/05-usage-metering.md) | Daily usage metering | #03, institution-iam#01 | 10 |
 
 ## finance (21)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](finance/issues/01-publish-finance-contract.md) | Publish the finance contract | — | 1 |
-| [02](finance/issues/02-service-skeleton.md) | Service skeleton on smss-chassis | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09, smss-chassis#10 | 7 |
-| [03](finance/issues/03-chart-of-accounts.md) | Chart of accounts template and control accounts | #02 | 8 |
-| [04](finance/issues/04-posting-engine-tracer.md) | Posting engine tracer: LoanActivated to balanced journal | #03, loan-servicing#01 | 9 |
-| [05](finance/issues/05-posting-rule-maintenance.md) | Versioned posting rules under maker-checker | #04, institution-iam#01 | 10 |
-| [06](finance/issues/06-pending-postings.md) | Posting failures held as pending postings | #05, exceptions-recon#01 | 11 |
-| [07](finance/issues/07-loan-servicing-posting-rules.md) | Posting rules for loan-servicing events | #06, loan-servicing#01 | 12 |
-| [08](finance/issues/08-collections-and-payment-posting-rules.md) | Posting rules for collections and payment events | #06, collections#01, payment-tracker#01 | 12 |
-| [09](finance/issues/09-journal-reversal-and-manual-journals.md) | Journal reversal and manual journals under maker-checker | #05, documents#01 | 11 |
-| [10](finance/issues/10-statement-import-and-auto-matching.md) | Statement import and auto-matching | #08, integration-hub#01 | 13 |
-| [11](finance/issues/11-daily-controls-and-critical-breaks.md) | Daily reconciliation controls and critical breaks | #10, collections#01, exceptions-recon#01, loan-servicing#01 | 14 |
-| [12](finance/issues/12-month-end-provisioning.md) | Month-end provisioning | #07, rule-engine#01, smss-loan-math#05 | 13 |
-| [13](finance/issues/13-capital-monitoring-and-restoration.md) | Daily capital monitoring and capital restoration case | #04, rule-engine#01, smss-loan-math#10 | 10 |
-| [14](finance/issues/14-liquidity-monitoring.md) | Daily liquid assets ratio monitoring | #04, rule-engine#01, smss-loan-math#10 | 10 |
-| [15](finance/issues/15-period-close-workflow.md) | PeriodClose workflow and closed-period rules | #06, #11, #12, exceptions-recon#01, institution-iam#01, smss-chassis#16 | 15 |
-| [16](finance/issues/16-year-end-close.md) | Year-end close | #15 | 16 |
-| [17](finance/issues/17-financial-statements.md) | Financial statements and auditor exports | #15, documents#01 | 16 |
-| [18](finance/issues/18-expense-and-income-vouchers.md) | Expense and other-income vouchers | #09 | 12 |
-| [19](finance/issues/19-borrowings-and-funding.md) | Borrowings and funding facilities | #04 | 10 |
-| [20](finance/issues/20-migration-imports.md) | Bulk import of opening trial balance and bank accounts | #03, #10 | 14 |
-| [21](finance/issues/21-usage-metering.md) | Daily usage metering | #04, institution-iam#01 | 10 |
+| [01](../services/finance/issues/01-publish-finance-contract.md) | Publish the finance contract | — | 1 |
+| [02](../services/finance/issues/02-service-skeleton.md) | Service skeleton on smss-chassis | #01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09, smss-chassis#10 | 7 |
+| [03](../services/finance/issues/03-chart-of-accounts.md) | Chart of accounts template and control accounts | #02 | 8 |
+| [04](../services/finance/issues/04-posting-engine-tracer.md) | Posting engine tracer: LoanActivated to balanced journal | #03, loan-servicing#01 | 9 |
+| [05](../services/finance/issues/05-posting-rule-maintenance.md) | Versioned posting rules under maker-checker | #04, institution-iam#01 | 10 |
+| [06](../services/finance/issues/06-pending-postings.md) | Posting failures held as pending postings | #05, exceptions-recon#01 | 11 |
+| [07](../services/finance/issues/07-loan-servicing-posting-rules.md) | Posting rules for loan-servicing events | #06, loan-servicing#01 | 12 |
+| [08](../services/finance/issues/08-collections-and-payment-posting-rules.md) | Posting rules for collections and payment events | #06, collections#01, payment-tracker#01 | 12 |
+| [09](../services/finance/issues/09-journal-reversal-and-manual-journals.md) | Journal reversal and manual journals under maker-checker | #05, documents#01 | 11 |
+| [10](../services/finance/issues/10-statement-import-and-auto-matching.md) | Statement import and auto-matching | #08, integration-hub#01 | 13 |
+| [11](../services/finance/issues/11-daily-controls-and-critical-breaks.md) | Daily reconciliation controls and critical breaks | #10, collections#01, exceptions-recon#01, loan-servicing#01 | 14 |
+| [12](../services/finance/issues/12-month-end-provisioning.md) | Month-end provisioning | #07, rule-engine#01, smss-loan-math#05 | 13 |
+| [13](../services/finance/issues/13-capital-monitoring-and-restoration.md) | Daily capital monitoring and capital restoration case | #04, rule-engine#01, smss-loan-math#10 | 10 |
+| [14](../services/finance/issues/14-liquidity-monitoring.md) | Daily liquid assets ratio monitoring | #04, rule-engine#01, smss-loan-math#10 | 10 |
+| [15](../services/finance/issues/15-period-close-workflow.md) | PeriodClose workflow and closed-period rules | #06, #11, #12, exceptions-recon#01, institution-iam#01, smss-chassis#16 | 15 |
+| [16](../services/finance/issues/16-year-end-close.md) | Year-end close | #15 | 16 |
+| [17](../services/finance/issues/17-financial-statements.md) | Financial statements and auditor exports | #15, documents#01 | 16 |
+| [18](../services/finance/issues/18-expense-and-income-vouchers.md) | Expense and other-income vouchers | #09 | 12 |
+| [19](../services/finance/issues/19-borrowings-and-funding.md) | Borrowings and funding facilities | #04 | 10 |
+| [20](../services/finance/issues/20-migration-imports.md) | Bulk import of opening trial balance and bank accounts | #03, #10 | 14 |
+| [21](../services/finance/issues/21-usage-metering.md) | Daily usage metering | #04, institution-iam#01 | 10 |
 
 ## institution-iam (22)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](institution-iam/issues/01-publish-institution-iam-contract.md) | Publish the institution-iam contract (OpenAPI, event schemas, reporting view) | — | 1 |
-| [02](institution-iam/issues/02-service-skeleton-on-chassis.md) | Service skeleton on smss-chassis with tenant context, RLS baseline, outbox/inbox and health in Compose | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10 | 7 |
-| [03](institution-iam/issues/03-mfi-register-admission-tenant-directory.md) | MFI register import, admission check and tenant directory | #02 | 8 |
-| [04](institution-iam/issues/04-reference-data-and-business-calendar.md) | Platform reference data, holiday calendar and working-day roll | #02 | 8 |
-| [05](institution-iam/issues/05-keycloak-realm-organisations-and-token-policy.md) | Keycloak realm, MFI organisations, token claims and password policy | #03, platform-compose#02 | 9 |
-| [06](institution-iam/issues/06-mfi-profile-and-organisation-tree.md) | MFI profile and organisation tree (regions, branches, centres) | #03, documents#01, rule-engine#01 | 9 |
-| [07](institution-iam/issues/07-staff-records-and-bulk-imports.md) | Staff records, Keycloak user link and bulk imports of branches, centres and staff | #05, #06, rule-engine#01 | 10 |
-| [08](institution-iam/issues/08-dfa-device-identity-and-leaver-revocation.md) | DFA device enrolment, blocking and joiner-mover-leaver revocation | #07 | 11 |
-| [09](institution-iam/issues/09-quarterly-access-review-and-dormant-accounts.md) | Quarterly access review report and dormant-account disabling | #05, #07 | 11 |
-| [10](institution-iam/issues/10-governance-and-lending-policy-registers.md) | Governance register with regulatory alerts and lending policy register | #06, rule-engine#01 | 10 |
-| [11](institution-iam/issues/11-bot-regulatory-change-submissions.md) | BoT regulatory change submissions workflow | #06, documents#01 | 10 |
-| [12](institution-iam/issues/12-maker-checker-approval-tasks.md) | Generic MakerChecker approval tasks with deterministic workflow IDs | #07, #10, platform-compose#02, smss-chassis#16 | 11 |
-| [13](institution-iam/issues/13-task-inbox-sla-priority-delegation.md) | Single task inbox with SLA, priority and delegation | #12 | 12 |
-| [14](institution-iam/issues/14-branch-day-open-and-close.md) | Branch day open and normal close with close-readiness checks | #04, #06, collections#01 | 10 |
-| [15](institution-iam/issues/15-branch-day-exceptions-provisional-close-reopen.md) | Branch-day exception classification, provisional close and reopen | #12, #14, exceptions-recon#01 | 12 |
-| [16](institution-iam/issues/16-portfolio-transfer-workflow.md) | Portfolio transfer between officers or branches | #06, #08, collections#01, smss-chassis#16 | 12 |
-| [17](institution-iam/issues/17-mfi-onboarding-workflow.md) | MfiOnboarding workflow with stage gates and compensation | #03, #05, #06, integration-hub#01, migration-service#01, smss-chassis#16 | 10 |
-| [18](institution-iam/issues/18-opening-balance-certification.md) | Opening-balance certification, segregated-liability shortfall block and posting gate | #17, documents#01, finance#01, loan-servicing#01, migration-service#01 | 11 |
-| [19](institution-iam/issues/19-mfi-suspension-and-bot-takeover.md) | MFI suspension and BoT management take-over | #03, #05, #12 | 12 |
-| [20](institution-iam/issues/20-mfi-exit-export-and-retention.md) | MFI exit export, read-only retention and destruction certificate | #19, documents#01 | 13 |
-| [21](institution-iam/issues/21-tenancy-move-workflow.md) | TenancyMove workflow between tenancy levels | #03, #14, smss-chassis#16 | 11 |
-| [22](institution-iam/issues/22-platform-usage-metering-and-statement.md) | Platform usage metering and monthly usage statement | #02, #05, #08 | 12 |
+| [01](../services/institution-iam/issues/01-publish-institution-iam-contract.md) | Publish the institution-iam contract (OpenAPI, event schemas, reporting view) | — | 1 |
+| [02](../services/institution-iam/issues/02-service-skeleton-on-chassis.md) | Service skeleton on smss-chassis with tenant context, RLS baseline, outbox/inbox and health in Compose | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10 | 7 |
+| [03](../services/institution-iam/issues/03-mfi-register-admission-tenant-directory.md) | MFI register import, admission check and tenant directory | #02 | 8 |
+| [04](../services/institution-iam/issues/04-reference-data-and-business-calendar.md) | Platform reference data, holiday calendar and working-day roll | #02 | 8 |
+| [05](../services/institution-iam/issues/05-keycloak-realm-organisations-and-token-policy.md) | Keycloak realm, MFI organisations, token claims and password policy | #03, platform-compose#02 | 9 |
+| [06](../services/institution-iam/issues/06-mfi-profile-and-organisation-tree.md) | MFI profile and organisation tree (regions, branches, centres) | #03, documents#01, rule-engine#01 | 9 |
+| [07](../services/institution-iam/issues/07-staff-records-and-bulk-imports.md) | Staff records, Keycloak user link and bulk imports of branches, centres and staff | #05, #06, rule-engine#01 | 10 |
+| [08](../services/institution-iam/issues/08-dfa-device-identity-and-leaver-revocation.md) | DFA device enrolment, blocking and joiner-mover-leaver revocation | #07 | 11 |
+| [09](../services/institution-iam/issues/09-quarterly-access-review-and-dormant-accounts.md) | Quarterly access review report and dormant-account disabling | #05, #07 | 11 |
+| [10](../services/institution-iam/issues/10-governance-and-lending-policy-registers.md) | Governance register with regulatory alerts and lending policy register | #06, rule-engine#01 | 10 |
+| [11](../services/institution-iam/issues/11-bot-regulatory-change-submissions.md) | BoT regulatory change submissions workflow | #06, documents#01 | 10 |
+| [12](../services/institution-iam/issues/12-maker-checker-approval-tasks.md) | Generic MakerChecker approval tasks with deterministic workflow IDs | #07, #10, platform-compose#02, smss-chassis#16 | 11 |
+| [13](../services/institution-iam/issues/13-task-inbox-sla-priority-delegation.md) | Single task inbox with SLA, priority and delegation | #12 | 12 |
+| [14](../services/institution-iam/issues/14-branch-day-open-and-close.md) | Branch day open and normal close with close-readiness checks | #04, #06, collections#01 | 10 |
+| [15](../services/institution-iam/issues/15-branch-day-exceptions-provisional-close-reopen.md) | Branch-day exception classification, provisional close and reopen | #12, #14, exceptions-recon#01 | 12 |
+| [16](../services/institution-iam/issues/16-portfolio-transfer-workflow.md) | Portfolio transfer between officers or branches | #06, #08, collections#01, smss-chassis#16 | 12 |
+| [17](../services/institution-iam/issues/17-mfi-onboarding-workflow.md) | MfiOnboarding workflow with stage gates and compensation | #03, #05, #06, integration-hub#01, migration-service#01, smss-chassis#16 | 10 |
+| [18](../services/institution-iam/issues/18-opening-balance-certification.md) | Opening-balance certification, segregated-liability shortfall block and posting gate | #17, documents#01, finance#01, loan-servicing#01, migration-service#01 | 11 |
+| [19](../services/institution-iam/issues/19-mfi-suspension-and-bot-takeover.md) | MFI suspension and BoT management take-over | #03, #05, #12 | 12 |
+| [20](../services/institution-iam/issues/20-mfi-exit-export-and-retention.md) | MFI exit export, read-only retention and destruction certificate | #19, documents#01 | 13 |
+| [21](../services/institution-iam/issues/21-tenancy-move-workflow.md) | TenancyMove workflow between tenancy levels | #03, #14, smss-chassis#16 | 11 |
+| [22](../services/institution-iam/issues/22-platform-usage-metering-and-statement.md) | Platform usage metering and monthly usage statement | #02, #05, #08 | 12 |
 
 ## integration-hub (14)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](integration-hub/issues/01-publish-integration-hub-contract.md) | Publish the integration-hub contract (13 ports, callback intake, hub events) | — | 1 |
-| [02](integration-hub/issues/02-service-skeleton-and-no-egress-proof.md) | integration-hub skeleton on smss-chassis with no-egress proof | #01, platform-compose#02, platform-compose#03, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09 | 6 |
-| [03](integration-hub/issues/03-per-mfi-adapter-binding-with-vault-credentials.md) | Per-MFI adapter binding with credentials in Vault | #02, platform-compose#02 | 7 |
-| [04](integration-hub/issues/04-outbound-resilience-and-masked-logging.md) | Outbound call resilience and masked request/response logging | #03, provider-sim#01 | 8 |
-| [05](integration-hub/issues/05-signed-callback-intake.md) | Signed callback intake, stored raw and processed asynchronously | #03, provider-sim#01 | 8 |
-| [06](integration-hub/issues/06-payout-tracer-with-unknown-outcome-handling.md) | Payout port tracer — payout, name lookup, status query and evidence to payment-tracker | #04, #05, payment-tracker#01 | 9 |
-| [07](integration-hub/issues/07-inbound-money-collection-bank-credits-reversals.md) | Inbound money — C2B, USSD push, bank credits, reversals and unknown accounts | #06, payment-tracker#01, smss-chassis#10 | 10 |
-| [08](integration-hub/issues/08-metering-tariffs-and-simulated-marking.md) | Per-MFI metering with tariff table and SIMULATED marking | #06, institution-iam#01 | 10 |
-| [09](integration-hub/issues/09-statement-fetch-port.md) | StatementFetch port for wallet and bank statements | #07 | 11 |
-| [10](integration-hub/issues/10-identity-and-credit-bureau-ports.md) | IdentityVerification, CreditBureauEnquiry and CreditBureauFile ports | #04, #05 | 9 |
-| [11](integration-hub/issues/11-sms-and-email-ports.md) | Sms and Email ports with delivery reports | #04, #05 | 9 |
-| [12](integration-hub/issues/12-regulatory-and-fiu-submission-ports.md) | RegulatorySubmission and FiuSubmission ports with complaint referrals | #04, #05 | 9 |
-| [13](integration-hub/issues/13-insurance-and-screening-list-ports.md) | Insurance and ScreeningLists ports | #04, #05 | 9 |
-| [14](integration-hub/issues/14-port-contract-test-suites.md) | Provider-neutral contract test suite per port | #09, #10, #11, #12, #13 | 12 |
+| [01](../services/integration-hub/issues/01-publish-integration-hub-contract.md) | Publish the integration-hub contract (13 ports, callback intake, hub events) | — | 1 |
+| [02](../services/integration-hub/issues/02-service-skeleton-and-no-egress-proof.md) | integration-hub skeleton on smss-chassis with no-egress proof | #01, platform-compose#02, platform-compose#03, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09 | 6 |
+| [03](../services/integration-hub/issues/03-per-mfi-adapter-binding-with-vault-credentials.md) | Per-MFI adapter binding with credentials in Vault | #02, platform-compose#02 | 7 |
+| [04](../services/integration-hub/issues/04-outbound-resilience-and-masked-logging.md) | Outbound call resilience and masked request/response logging | #03, provider-sim#01 | 8 |
+| [05](../services/integration-hub/issues/05-signed-callback-intake.md) | Signed callback intake, stored raw and processed asynchronously | #03, provider-sim#01 | 8 |
+| [06](../services/integration-hub/issues/06-payout-tracer-with-unknown-outcome-handling.md) | Payout port tracer — payout, name lookup, status query and evidence to payment-tracker | #04, #05, payment-tracker#01 | 9 |
+| [07](../services/integration-hub/issues/07-inbound-money-collection-bank-credits-reversals.md) | Inbound money — C2B, USSD push, bank credits, reversals and unknown accounts | #06, payment-tracker#01, smss-chassis#10 | 10 |
+| [08](../services/integration-hub/issues/08-metering-tariffs-and-simulated-marking.md) | Per-MFI metering with tariff table and SIMULATED marking | #06, institution-iam#01 | 10 |
+| [09](../services/integration-hub/issues/09-statement-fetch-port.md) | StatementFetch port for wallet and bank statements | #07 | 11 |
+| [10](../services/integration-hub/issues/10-identity-and-credit-bureau-ports.md) | IdentityVerification, CreditBureauEnquiry and CreditBureauFile ports | #04, #05 | 9 |
+| [11](../services/integration-hub/issues/11-sms-and-email-ports.md) | Sms and Email ports with delivery reports | #04, #05 | 9 |
+| [12](../services/integration-hub/issues/12-regulatory-and-fiu-submission-ports.md) | RegulatorySubmission and FiuSubmission ports with complaint referrals | #04, #05 | 9 |
+| [13](../services/integration-hub/issues/13-insurance-and-screening-list-ports.md) | Insurance and ScreeningLists ports | #04, #05 | 9 |
+| [14](../services/integration-hub/issues/14-port-contract-test-suites.md) | Provider-neutral contract test suite per port | #09, #10, #11, #12, #13 | 12 |
 
 ## loan-servicing (24)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](loan-servicing/issues/01-publish-loan-servicing-contract.md) | Publish the loan-servicing contract (OpenAPI, event schemas, reporting view) | — | 1 |
-| [02](loan-servicing/issues/02-service-skeleton-on-chassis.md) | Service skeleton on smss-chassis (tenant context, RLS baseline, outbox/inbox, health) | #01, cdc-relay#03, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09 | 7 |
-| [03](loan-servicing/issues/03-loan-activation-and-schedule.md) | Loan activation from payout, first schedule and loan view | #02, customer-origination#01, institution-iam#01, rule-engine#01, smss-loan-math#02 | 8 |
-| [04](loan-servicing/issues/04-repayment-allocation.md) | Repayment allocation in strict order (including partial payments) | #03, collections#01, smss-loan-math#08 | 9 |
-| [05](loan-servicing/issues/05-daily-interest-accrual.md) | Nightly daily interest accrual per branch | #03, smss-loan-math#03 | 9 |
-| [06](loan-servicing/issues/06-eod-arrears-dpd-and-due-position.md) | End-of-day DPD, arrears transitions and daily due position | #04, smss-loan-math#04 | 10 |
-| [07](loan-servicing/issues/07-penalties-and-waivers.md) | Late penalties and maker-checker fee/interest waivers | #06, institution-iam#01, smss-loan-math#08 | 11 |
-| [08](loan-servicing/issues/08-classification-and-group-default.md) | Daily classification, month-end freeze and group default | #06, customer-origination#01, smss-loan-math#05 | 11 |
-| [09](loan-servicing/issues/09-schedule-versions-and-reschedule.md) | Immutable schedule versions and reschedule (due dates only) | #03, institution-iam#01 | 9 |
-| [10](loan-servicing/issues/10-backdated-recalculation-and-payment-reversal.md) | Back-dated payment recalculation and maker-checker payment reversal | #05, #07, #09, payment-tracker#01, smss-loan-math#09 | 12 |
-| [11](loan-servicing/issues/11-prepayment-and-payoff-quote.md) | Part prepayment and payoff quote | #04, #05, #09, smss-loan-math#02, smss-loan-math#06 | 10 |
-| [12](loan-servicing/issues/12-restructure-and-cure-period.md) | Restructure under lending policy with classification cure period | #08, #09, documents#01 | 12 |
-| [13](loan-servicing/issues/13-customer-liability-accounts.md) | Customer liability accounts, overpayments and LC-04 block | #04, institution-iam#01, payment-tracker#01 | 10 |
-| [14](loan-servicing/issues/14-collateral-register.md) | Collateral register and collateral state machine | #03, documents#01 | 9 |
-| [15](loan-servicing/issues/15-collateral-disposal-workflow.md) | Collateral disposal workflow per reg. 41 | #13, #14, smss-chassis#16 | 11 |
-| [16](loan-servicing/issues/16-write-off-and-recovery.md) | Write-off under maker-checker and post-write-off recovery | #04, #08, finance#01 | 12 |
-| [17](loan-servicing/issues/17-monthly-statements.md) | Free monthly statements | #06, documents#01 | 11 |
-| [18](loan-servicing/issues/18-settlement-closure-and-collateral-release.md) | Settlement, closure outcomes, settlement declaration and collateral release | #13, #14, #17 | 12 |
-| [19](loan-servicing/issues/19-refinance-and-payout-reversal-closures.md) | Refinance and cancellation closures | #18, customer-origination#01 | 13 |
-| [20](loan-servicing/issues/20-borrower-death-recording.md) | Applying a borrower's death to open loans | #07, customer-origination#01 | 12 |
-| [21](loan-servicing/issues/21-loan-insurance-setup-and-enrolment.md) | Loan insurance setup, enrolment at payout, premiums and bordereau (feature flag) | #03, integration-hub#01 | 9 |
-| [22](loan-servicing/issues/22-loan-insurance-claims.md) | Loan insurance claims and proceeds applied to the loan | #18, #20, #21, integration-hub#01, payment-tracker#01 | 13 |
-| [23](loan-servicing/issues/23-bulk-import-api.md) | Bulk import of loans, collateral and liabilities for migration | #09, #13, #14 | 11 |
-| [24](loan-servicing/issues/24-portfolio-transfer-and-complaint-flags.md) | Portfolio transfer application and complaint flags | #06, compliance-reporting#01, institution-iam#01 | 11 |
+| [01](../services/loan-servicing/issues/01-publish-loan-servicing-contract.md) | Publish the loan-servicing contract (OpenAPI, event schemas, reporting view) | — | 1 |
+| [02](../services/loan-servicing/issues/02-service-skeleton-on-chassis.md) | Service skeleton on smss-chassis (tenant context, RLS baseline, outbox/inbox, health) | #01, cdc-relay#03, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09 | 7 |
+| [03](../services/loan-servicing/issues/03-loan-activation-and-schedule.md) | Loan activation from payout, first schedule and loan view | #02, customer-origination#01, institution-iam#01, rule-engine#01, smss-loan-math#02 | 8 |
+| [04](../services/loan-servicing/issues/04-repayment-allocation.md) | Repayment allocation in strict order (including partial payments) | #03, collections#01, smss-loan-math#08 | 9 |
+| [05](../services/loan-servicing/issues/05-daily-interest-accrual.md) | Nightly daily interest accrual per branch | #03, smss-loan-math#03 | 9 |
+| [06](../services/loan-servicing/issues/06-eod-arrears-dpd-and-due-position.md) | End-of-day DPD, arrears transitions and daily due position | #04, smss-loan-math#04 | 10 |
+| [07](../services/loan-servicing/issues/07-penalties-and-waivers.md) | Late penalties and maker-checker fee/interest waivers | #06, institution-iam#01, smss-loan-math#08 | 11 |
+| [08](../services/loan-servicing/issues/08-classification-and-group-default.md) | Daily classification, month-end freeze and group default | #06, customer-origination#01, smss-loan-math#05 | 11 |
+| [09](../services/loan-servicing/issues/09-schedule-versions-and-reschedule.md) | Immutable schedule versions and reschedule (due dates only) | #03, institution-iam#01 | 9 |
+| [10](../services/loan-servicing/issues/10-backdated-recalculation-and-payment-reversal.md) | Back-dated payment recalculation and maker-checker payment reversal | #05, #07, #09, payment-tracker#01, smss-loan-math#09 | 12 |
+| [11](../services/loan-servicing/issues/11-prepayment-and-payoff-quote.md) | Part prepayment and payoff quote | #04, #05, #09, smss-loan-math#02, smss-loan-math#06 | 10 |
+| [12](../services/loan-servicing/issues/12-restructure-and-cure-period.md) | Restructure under lending policy with classification cure period | #08, #09, documents#01 | 12 |
+| [13](../services/loan-servicing/issues/13-customer-liability-accounts.md) | Customer liability accounts, overpayments and LC-04 block | #04, institution-iam#01, payment-tracker#01 | 10 |
+| [14](../services/loan-servicing/issues/14-collateral-register.md) | Collateral register and collateral state machine | #03, documents#01 | 9 |
+| [15](../services/loan-servicing/issues/15-collateral-disposal-workflow.md) | Collateral disposal workflow per reg. 41 | #13, #14, smss-chassis#16 | 11 |
+| [16](../services/loan-servicing/issues/16-write-off-and-recovery.md) | Write-off under maker-checker and post-write-off recovery | #04, #08, finance#01 | 12 |
+| [17](../services/loan-servicing/issues/17-monthly-statements.md) | Free monthly statements | #06, documents#01 | 11 |
+| [18](../services/loan-servicing/issues/18-settlement-closure-and-collateral-release.md) | Settlement, closure outcomes, settlement declaration and collateral release | #13, #14, #17 | 12 |
+| [19](../services/loan-servicing/issues/19-refinance-and-payout-reversal-closures.md) | Refinance and cancellation closures | #18, customer-origination#01 | 13 |
+| [20](../services/loan-servicing/issues/20-borrower-death-recording.md) | Applying a borrower's death to open loans | #07, customer-origination#01 | 12 |
+| [21](../services/loan-servicing/issues/21-loan-insurance-setup-and-enrolment.md) | Loan insurance setup, enrolment at payout, premiums and bordereau (feature flag) | #03, integration-hub#01 | 9 |
+| [22](../services/loan-servicing/issues/22-loan-insurance-claims.md) | Loan insurance claims and proceeds applied to the loan | #18, #20, #21, integration-hub#01, payment-tracker#01 | 13 |
+| [23](../services/loan-servicing/issues/23-bulk-import-api.md) | Bulk import of loans, collateral and liabilities for migration | #09, #13, #14 | 11 |
+| [24](../services/loan-servicing/issues/24-portfolio-transfer-and-complaint-flags.md) | Portfolio transfer application and complaint flags | #06, compliance-reporting#01, institution-iam#01 | 11 |
 
 ## migration-service (10)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](migration-service/issues/01-publish-migration-service-contract.md) | Publish the migration-service contract (OpenAPI, events, reporting view) | — | 1 |
-| [02](migration-service/issues/02-service-skeleton-and-staging-schema.md) | Service skeleton – boots on smss-chassis with the staging schema, tenancy, outbox/inbox and Compose health | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10, smss-loan-math#01 | 7 |
-| [03](migration-service/issues/03-bilingual-load-templates-and-staging-load.md) | Bilingual load templates and staging load with identity and count checks | #02 | 8 |
-| [04](migration-service/issues/04-balance-mode-loan-load.md) | Balance-mode loan load with loan-arithmetic and legacy flat-rate checks | #03 | 9 |
-| [05](migration-service/issues/05-history-mode-loan-replay-and-dpd-comparison.md) | History-mode loan replay through smss-loan-math and DPD comparison | #04, rule-engine#01, smss-loan-math#02, smss-loan-math#03, smss-loan-math#04, smss-loan-math#08, smss-loan-math#09 | 10 |
-| [06](migration-service/issues/06-liabilities-and-gl-tie-out-validation-report.md) | Liabilities and GL tie-out with the validation report document | #05, documents#01 | 11 |
-| [07](migration-service/issues/07-rebuilding-unreliable-books-adjustments.md) | Rebuilding unreliable books – evidenced adjustments with independent review above materiality | #06, documents#01, rule-engine#01 | 12 |
-| [08](migration-service/issues/08-mfi-approval-and-promotion-to-live.md) | MFI approval and promotion from staging to live through owners' import APIs | #07, customer-origination#01, finance#01, institution-iam#01, loan-servicing#01 | 13 |
-| [09](migration-service/issues/09-borrower-balance-confirmation-sms.md) | Borrower balance-confirmation SMS with dispute keyword to complaint | #08, compliance-reporting#01, notifications#01 | 14 |
-| [10](migration-service/issues/10-cutover-runbook-and-dress-rehearsal.md) | Cutover runbook, dress rehearsal and hypercare | #08, institution-iam#01 | 14 |
+| [01](../services/migration-service/issues/01-publish-migration-service-contract.md) | Publish the migration-service contract (OpenAPI, events, reporting view) | — | 1 |
+| [02](../services/migration-service/issues/02-service-skeleton-and-staging-schema.md) | Service skeleton – boots on smss-chassis with the staging schema, tenancy, outbox/inbox and Compose health | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10, smss-loan-math#01 | 7 |
+| [03](../services/migration-service/issues/03-bilingual-load-templates-and-staging-load.md) | Bilingual load templates and staging load with identity and count checks | #02 | 8 |
+| [04](../services/migration-service/issues/04-balance-mode-loan-load.md) | Balance-mode loan load with loan-arithmetic and legacy flat-rate checks | #03 | 9 |
+| [05](../services/migration-service/issues/05-history-mode-loan-replay-and-dpd-comparison.md) | History-mode loan replay through smss-loan-math and DPD comparison | #04, rule-engine#01, smss-loan-math#02, smss-loan-math#03, smss-loan-math#04, smss-loan-math#08, smss-loan-math#09 | 10 |
+| [06](../services/migration-service/issues/06-liabilities-and-gl-tie-out-validation-report.md) | Liabilities and GL tie-out with the validation report document | #05, documents#01 | 11 |
+| [07](../services/migration-service/issues/07-rebuilding-unreliable-books-adjustments.md) | Rebuilding unreliable books – evidenced adjustments with independent review above materiality | #06, documents#01, rule-engine#01 | 12 |
+| [08](../services/migration-service/issues/08-mfi-approval-and-promotion-to-live.md) | MFI approval and promotion from staging to live through owners' import APIs | #07, customer-origination#01, finance#01, institution-iam#01, loan-servicing#01 | 13 |
+| [09](../services/migration-service/issues/09-borrower-balance-confirmation-sms.md) | Borrower balance-confirmation SMS with dispute keyword to complaint | #08, compliance-reporting#01, notifications#01 | 14 |
+| [10](../services/migration-service/issues/10-cutover-runbook-and-dress-rehearsal.md) | Cutover runbook, dress rehearsal and hypercare | #08, institution-iam#01 | 14 |
 
 ## notifications (7)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](notifications/issues/01-publish-notifications-contract.md) | Publish the notifications contract: consumed-event subscriptions, template administration, delivery-status read API and reporting view | — | 1 |
-| [02](notifications/issues/02-notifications-skeleton.md) | Notifications skeleton: boots on smss-chassis with schema, inbox and health in Compose | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08 | 6 |
-| [03](notifications/issues/03-sms-tracer-member-registered.md) | Tracer: member registered event to SMS through the hub with MFI sender ID and language templates | #02, customer-origination#01, integration-hub#01 | 7 |
-| [04](notifications/issues/04-delivery-reports-retry-undelivered.md) | Delivery reports, two retries and undelivered marking that gates notice clocks | #03 | 8 |
-| [05](notifications/issues/05-borrower-notice-catalogue.md) | Borrower notice catalogue for the standard notification events | #04, collections#01, compliance-reporting#01, loan-servicing#01 | 9 |
-| [06](notifications/issues/06-staff-alerts-insurance-deceased-suppression.md) | Staff alerts, insurance claim notices and suppression for deceased members | #05, finance#01 | 10 |
-| [07](notifications/issues/07-marketing-consent-filter.md) | Marketing messages only to members with marketing consent | #03, customer-origination#01, rule-engine#01 | 8 |
+| [01](../services/notifications/issues/01-publish-notifications-contract.md) | Publish the notifications contract: consumed-event subscriptions, template administration, delivery-status read API and reporting view | — | 1 |
+| [02](../services/notifications/issues/02-notifications-skeleton.md) | Notifications skeleton: boots on smss-chassis with schema, inbox and health in Compose | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08 | 6 |
+| [03](../services/notifications/issues/03-sms-tracer-member-registered.md) | Tracer: member registered event to SMS through the hub with MFI sender ID and language templates | #02, customer-origination#01, integration-hub#01 | 7 |
+| [04](../services/notifications/issues/04-delivery-reports-retry-undelivered.md) | Delivery reports, two retries and undelivered marking that gates notice clocks | #03 | 8 |
+| [05](../services/notifications/issues/05-borrower-notice-catalogue.md) | Borrower notice catalogue for the standard notification events | #04, collections#01, compliance-reporting#01, loan-servicing#01 | 9 |
+| [06](../services/notifications/issues/06-staff-alerts-insurance-deceased-suppression.md) | Staff alerts, insurance claim notices and suppression for deceased members | #05, finance#01 | 10 |
+| [07](../services/notifications/issues/07-marketing-consent-filter.md) | Marketing messages only to members with marketing consent | #03, customer-origination#01, rule-engine#01 | 8 |
 
 ## payment-tracker (8)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](payment-tracker/issues/01-publish-payment-tracker-contract.md) | Publish the payment-tracker contract (OpenAPI, event schemas, LoanPayout activities, reporting view) | — | 1 |
-| [02](payment-tracker/issues/02-service-skeleton-on-smss-chassis.md) | Service skeleton – boots on smss-chassis with tenancy, RLS baseline, outbox/inbox and Compose health | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10 | 7 |
-| [03](payment-tracker/issues/03-payout-payment-record-and-first-attempt.md) | Payout payment record and first attempt (created → sent → accepted) | #02, integration-hub#01, smss-chassis#16 | 8 |
-| [04](payment-tracker/issues/04-per-provider-finality-rules.md) | Per-provider settlement and finality rules | #03, integration-hub#01 | 9 |
-| [05](payment-tracker/issues/05-settlement-evidence-and-the-three-facts.md) | Settlement evidence and the three independent facts (accepted, settled, reconciled) | #04 | 10 |
-| [06](payment-tracker/issues/06-unknown-state-status-query-and-no-blind-resend.md) | Unknown state, status query and no blind resend | #05 | 11 |
-| [07](payment-tracker/issues/07-provider-reversal.md) | Provider reversal of a succeeded payment | #06, integration-hub#01 | 12 |
-| [08](payment-tracker/issues/08-inbound-payments-from-the-hub.md) | Inbound payments (C2B and bank credits) recorded and handed to collections | #05, integration-hub#01 | 11 |
+| [01](../services/payment-tracker/issues/01-publish-payment-tracker-contract.md) | Publish the payment-tracker contract (OpenAPI, event schemas, LoanPayout activities, reporting view) | — | 1 |
+| [02](../services/payment-tracker/issues/02-service-skeleton-on-smss-chassis.md) | Service skeleton – boots on smss-chassis with tenancy, RLS baseline, outbox/inbox and Compose health | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09, smss-chassis#10 | 7 |
+| [03](../services/payment-tracker/issues/03-payout-payment-record-and-first-attempt.md) | Payout payment record and first attempt (created → sent → accepted) | #02, integration-hub#01, smss-chassis#16 | 8 |
+| [04](../services/payment-tracker/issues/04-per-provider-finality-rules.md) | Per-provider settlement and finality rules | #03, integration-hub#01 | 9 |
+| [05](../services/payment-tracker/issues/05-settlement-evidence-and-the-three-facts.md) | Settlement evidence and the three independent facts (accepted, settled, reconciled) | #04 | 10 |
+| [06](../services/payment-tracker/issues/06-unknown-state-status-query-and-no-blind-resend.md) | Unknown state, status query and no blind resend | #05 | 11 |
+| [07](../services/payment-tracker/issues/07-provider-reversal.md) | Provider reversal of a succeeded payment | #06, integration-hub#01 | 12 |
+| [08](../services/payment-tracker/issues/08-inbound-payments-from-the-hub.md) | Inbound payments (C2B and bank credits) recorded and handed to collections | #05, integration-hub#01 | 11 |
 
 ## platform-compose (9)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](platform-compose/issues/01-gradle-root-build-logic-version-catalog.md) | Gradle root, build-logic convention plugins, version catalog template and local Maven repository | — | 1 |
-| [02](platform-compose/issues/02-compose-infrastructure-stack.md) | Compose infrastructure stack with health checks and per-service entry template | #01 | 2 |
-| [03](platform-compose/issues/03-no-egress-internal-networks.md) | No-egress internal networks and automated egress-refused test | #02 | 3 |
-| [04](platform-compose/issues/04-observability-health-dashboards.md) | Observability stack, health scraping and per-service / per-MFI dashboards | #02 | 3 |
-| [05](platform-compose/issues/05-alerting-availability-monitoring.md) | Alerting with on-call routing and availability measurement | #04 | 4 |
-| [06](platform-compose/issues/06-backups-pitr-recovery-evidence.md) | Backups with point-in-time recovery, restore test and recovery evidence | #02 | 3 |
-| [07](platform-compose/issues/07-status-page-maintenance-notices.md) | Per-MFI status page, incident notices and planned-maintenance announcements | #05 | 5 |
-| [08](platform-compose/issues/08-environment-profiles-simulated-time.md) | Environment profiles with simulated-time switch and data rules | #02 | 3 |
-| [09](platform-compose/issues/09-ci-pipeline-quality-gates.md) | CI pipeline with build, security scans, SBOM, scope check and isolation-suite gate | #01, #03, qa-e2e#02 | 5 |
+| [01](../deploy/issues/01-gradle-root-build-logic-version-catalog.md) | Gradle root, build-logic convention plugins, version catalog template and local Maven repository | — | 1 |
+| [02](../deploy/issues/02-compose-infrastructure-stack.md) | Compose infrastructure stack with health checks and per-service entry template | #01 | 2 |
+| [03](../deploy/issues/03-no-egress-internal-networks.md) | No-egress internal networks and automated egress-refused test | #02 | 3 |
+| [04](../deploy/issues/04-observability-health-dashboards.md) | Observability stack, health scraping and per-service / per-MFI dashboards | #02 | 3 |
+| [05](../deploy/issues/05-alerting-availability-monitoring.md) | Alerting with on-call routing and availability measurement | #04 | 4 |
+| [06](../deploy/issues/06-backups-pitr-recovery-evidence.md) | Backups with point-in-time recovery, restore test and recovery evidence | #02 | 3 |
+| [07](../deploy/issues/07-status-page-maintenance-notices.md) | Per-MFI status page, incident notices and planned-maintenance announcements | #05 | 5 |
+| [08](../deploy/issues/08-environment-profiles-simulated-time.md) | Environment profiles with simulated-time switch and data rules | #02 | 3 |
+| [09](../deploy/issues/09-ci-pipeline-quality-gates.md) | CI pipeline with build, security scans, SBOM, scope check and isolation-suite gate | #01, #03, qa-e2e#02 | 5 |
 
 ## provider-sim (16)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](provider-sim/issues/01-publish-provider-sim-contract.md) | Publish the provider-sim contract (control API, simulated provider surfaces, interim formats) | — | 1 |
-| [02](provider-sim/issues/02-service-skeleton-on-chassis.md) | provider-sim service skeleton on smss-chassis, isolated to the hub | #01, platform-compose#02, platform-compose#03, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09 | 6 |
-| [03](provider-sim/issues/03-synthetic-seed-data-and-reset.md) | Synthetic Tanzanian seed data and per-MFI reset | #02 | 7 |
-| [04](provider-sim/issues/04-console-access-audit-and-state-view.md) | Simulator console API access, audit and per-MFI state view | #03 | 8 |
-| [05](provider-sim/issues/05-scenario-engine-and-determinism.md) | Scenario engine with rules, one-off overrides and deterministic outcomes | #04 | 9 |
-| [06](provider-sim/issues/06-outcome-palette-callbacks-and-outages.md) | Outcome palette, signed callback delivery to the hub and outage windows | #05, integration-hub#01 | 10 |
-| [07](provider-sim/issues/07-simulated-clock.md) | Simulated clock advance per environment | #04, smss-chassis#11 | 9 |
-| [08](provider-sim/issues/08-sim-nida-identity-verification.md) | SIM-NIDA identity verification | #06 | 11 |
-| [09](provider-sim/issues/09-sim-mm-payout-name-lookup-and-finality-profiles.md) | SIM-MM payout, status query and name lookup across five profiles with finality rules | #06 | 11 |
-| [10](provider-sim/issues/10-sim-mm-collections-and-independent-statements.md) | SIM-MM collections, USSD push, reversals and statements from the simulator ledger | #09 | 12 |
-| [11](provider-sim/issues/11-sim-bank-transfers-deposits-and-statements.md) | SIM-BANK transfers, deposits, bounces and MT940/CSV statements | #06 | 11 |
-| [12](provider-sim/issues/12-sim-crb-enquiry-file-and-disputes.md) | SIM-CRB-A and SIM-CRB-B enquiry, monthly file validation and disputes | #06 | 11 |
-| [13](provider-sim/issues/13-sim-sms-and-sim-email.md) | SIM-SMS and SIM-EMAIL message capture with delivery reports | #06 | 11 |
-| [14](provider-sim/issues/14-sim-bot-and-sim-fiu-submission-inboxes.md) | SIM-BOT and SIM-FIU regulator inboxes | #06 | 11 |
-| [15](provider-sim/issues/15-sim-ins-and-sim-list.md) | SIM-INS insurer and SIM-LIST screening lists | #11 | 12 |
-| [16](provider-sim/issues/16-load-mode.md) | Load mode for performance tests | #10, #11 | 13 |
+| [01](../services/provider-sim/issues/01-publish-provider-sim-contract.md) | Publish the provider-sim contract (control API, simulated provider surfaces, interim formats) | — | 1 |
+| [02](../services/provider-sim/issues/02-service-skeleton-on-chassis.md) | provider-sim service skeleton on smss-chassis, isolated to the hub | #01, platform-compose#02, platform-compose#03, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06, smss-chassis#08, smss-chassis#09 | 6 |
+| [03](../services/provider-sim/issues/03-synthetic-seed-data-and-reset.md) | Synthetic Tanzanian seed data and per-MFI reset | #02 | 7 |
+| [04](../services/provider-sim/issues/04-console-access-audit-and-state-view.md) | Simulator console API access, audit and per-MFI state view | #03 | 8 |
+| [05](../services/provider-sim/issues/05-scenario-engine-and-determinism.md) | Scenario engine with rules, one-off overrides and deterministic outcomes | #04 | 9 |
+| [06](../services/provider-sim/issues/06-outcome-palette-callbacks-and-outages.md) | Outcome palette, signed callback delivery to the hub and outage windows | #05, integration-hub#01 | 10 |
+| [07](../services/provider-sim/issues/07-simulated-clock.md) | Simulated clock advance per environment | #04, smss-chassis#11 | 9 |
+| [08](../services/provider-sim/issues/08-sim-nida-identity-verification.md) | SIM-NIDA identity verification | #06 | 11 |
+| [09](../services/provider-sim/issues/09-sim-mm-payout-name-lookup-and-finality-profiles.md) | SIM-MM payout, status query and name lookup across five profiles with finality rules | #06 | 11 |
+| [10](../services/provider-sim/issues/10-sim-mm-collections-and-independent-statements.md) | SIM-MM collections, USSD push, reversals and statements from the simulator ledger | #09 | 12 |
+| [11](../services/provider-sim/issues/11-sim-bank-transfers-deposits-and-statements.md) | SIM-BANK transfers, deposits, bounces and MT940/CSV statements | #06 | 11 |
+| [12](../services/provider-sim/issues/12-sim-crb-enquiry-file-and-disputes.md) | SIM-CRB-A and SIM-CRB-B enquiry, monthly file validation and disputes | #06 | 11 |
+| [13](../services/provider-sim/issues/13-sim-sms-and-sim-email.md) | SIM-SMS and SIM-EMAIL message capture with delivery reports | #06 | 11 |
+| [14](../services/provider-sim/issues/14-sim-bot-and-sim-fiu-submission-inboxes.md) | SIM-BOT and SIM-FIU regulator inboxes | #06 | 11 |
+| [15](../services/provider-sim/issues/15-sim-ins-and-sim-list.md) | SIM-INS insurer and SIM-LIST screening lists | #11 | 12 |
+| [16](../services/provider-sim/issues/16-load-mode.md) | Load mode for performance tests | #10, #11 | 13 |
 
 ## qa-e2e (14)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](qa-e2e/issues/01-e2e-harness.md) | End-to-end harness: bring up the Compose stack, seed MFIs, drive provider-sim and simulated time | institution-iam#01, platform-compose#01, platform-compose#02, provider-sim#01 | 3 |
-| [02](qa-e2e/issues/02-cross-mfi-isolation-suite.md) | Cross-MFI isolation suite (§24.3) as a blocking release gate | #01 | 4 |
-| [03](qa-e2e/issues/03-suite-a-member-to-loan-happy-e1-e2.md) | Suite A – member to active loan: happy paths, E1 duplicate/NIDA mismatch, E2 refusal | #01, aml#01, customer-origination#01, integration-hub#01, loan-servicing#01, notifications#01, payment-tracker#01 | 4 |
-| [04](qa-e2e/issues/04-suite-a-e3-e4-approval-expiry-payout.md) | Suite A – E3 approval expired with new KFS, E4 payout timeout, failure and beneficiary mismatch | #03 | 5 |
-| [05](qa-e2e/issues/05-suite-b-collections-e1-e3.md) | Suite B – collection paths: E1 late sync, E2 partial/excess/unidentified, E3 cash short at hand-over | #01, collections#01, finance#01, loan-servicing#01, payment-tracker#01 | 4 |
-| [06](qa-e2e/issues/06-suite-b-arrears-recovery-closure-e4-e6.md) | Suite B – arrears, recovery and closure: E4 DPD, E5 recovery lock, E6 settled/written off/cancelled | #05, notifications#01, rule-engine#01 | 5 |
-| [07](qa-e2e/issues/07-suite-c-event-to-books.md) | Suite C – event to books: posting failure, critical break, post-close item, corrected return | #01, compliance-reporting#01, exceptions-recon#01, finance#01, loan-servicing#01 | 8 |
-| [08](qa-e2e/issues/08-suite-d-branch-day-dfa.md) | Suite D – branch day and DFA: reassignment, lost device, sync conflict, cash shortage, provisional close | #01, collections#01, exceptions-recon#01, finance#01, institution-iam#01 | 8 |
-| [09](qa-e2e/issues/09-restructure-suite.md) | Restructure suite: lending-policy criteria, maker-checker, new schedule version, classification held | #01, institution-iam#01, loan-servicing#01, rule-engine#01 | 4 |
-| [10](qa-e2e/issues/10-month-end-suite.md) | Month-end suite: classification freeze, provisioning, period close, BoT return, CRB file and rejection loop | #01, compliance-reporting#01, finance#01, integration-hub#01, loan-servicing#01 | 4 |
-| [11](qa-e2e/issues/11-onboarding-suite.md) | Onboarding suite: admit, configure, migrate in both modes, certify, go live | #01, institution-iam#01, migration-service#01 | 4 |
-| [12](qa-e2e/issues/12-go-live-automated-proof.md) | Go-live automated proof: pilot end-to-end run, port contract suites and no-egress in every environment | #02, #03, #04, #05, #06, #07, #08, #09, #10, #11, integration-hub#01 | 9 |
-| [13](qa-e2e/issues/13-performance-and-dr-evidence.md) | Performance and recovery evidence on the pre-production-sized stack | #01, platform-compose#06 | 4 |
-| [14](qa-e2e/issues/14-go-live-signoff-evidence-pack.md) | Go-live sign-off evidence pack: penetration test, counsel and BoT approvals, live-provider steps, runbooks | #12 | 10 |
+| [01](../tests/e2e/issues/01-e2e-harness.md) | End-to-end harness: bring up the Compose stack, seed MFIs, drive provider-sim and simulated time | institution-iam#01, platform-compose#01, platform-compose#02, provider-sim#01 | 3 |
+| [02](../tests/e2e/issues/02-cross-mfi-isolation-suite.md) | Cross-MFI isolation suite (§24.3) as a blocking release gate | #01 | 4 |
+| [03](../tests/e2e/issues/03-suite-a-member-to-loan-happy-e1-e2.md) | Suite A – member to active loan: happy paths, E1 duplicate/NIDA mismatch, E2 refusal | #01, aml#01, customer-origination#01, integration-hub#01, loan-servicing#01, notifications#01, payment-tracker#01 | 4 |
+| [04](../tests/e2e/issues/04-suite-a-e3-e4-approval-expiry-payout.md) | Suite A – E3 approval expired with new KFS, E4 payout timeout, failure and beneficiary mismatch | #03 | 5 |
+| [05](../tests/e2e/issues/05-suite-b-collections-e1-e3.md) | Suite B – collection paths: E1 late sync, E2 partial/excess/unidentified, E3 cash short at hand-over | #01, collections#01, finance#01, loan-servicing#01, payment-tracker#01 | 4 |
+| [06](../tests/e2e/issues/06-suite-b-arrears-recovery-closure-e4-e6.md) | Suite B – arrears, recovery and closure: E4 DPD, E5 recovery lock, E6 settled/written off/cancelled | #05, notifications#01, rule-engine#01 | 5 |
+| [07](../tests/e2e/issues/07-suite-c-event-to-books.md) | Suite C – event to books: posting failure, critical break, post-close item, corrected return | #01, compliance-reporting#01, exceptions-recon#01, finance#01, loan-servicing#01 | 8 |
+| [08](../tests/e2e/issues/08-suite-d-branch-day-dfa.md) | Suite D – branch day and DFA: reassignment, lost device, sync conflict, cash shortage, provisional close | #01, collections#01, exceptions-recon#01, finance#01, institution-iam#01 | 8 |
+| [09](../tests/e2e/issues/09-restructure-suite.md) | Restructure suite: lending-policy criteria, maker-checker, new schedule version, classification held | #01, institution-iam#01, loan-servicing#01, rule-engine#01 | 4 |
+| [10](../tests/e2e/issues/10-month-end-suite.md) | Month-end suite: classification freeze, provisioning, period close, BoT return, CRB file and rejection loop | #01, compliance-reporting#01, finance#01, integration-hub#01, loan-servicing#01 | 4 |
+| [11](../tests/e2e/issues/11-onboarding-suite.md) | Onboarding suite: admit, configure, migrate in both modes, certify, go live | #01, institution-iam#01, migration-service#01 | 4 |
+| [12](../tests/e2e/issues/12-go-live-automated-proof.md) | Go-live automated proof: pilot end-to-end run, port contract suites and no-egress in every environment | #02, #03, #04, #05, #06, #07, #08, #09, #10, #11, integration-hub#01 | 9 |
+| [13](../tests/e2e/issues/13-performance-and-dr-evidence.md) | Performance and recovery evidence on the pre-production-sized stack | #01, platform-compose#06 | 4 |
+| [14](../tests/e2e/issues/14-go-live-signoff-evidence-pack.md) | Go-live sign-off evidence pack: penetration test, counsel and BoT approvals, live-provider steps, runbooks | #12 | 10 |
 
 ## rule-engine (6)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](rule-engine/issues/01-publish-rule-engine-contract.md) | Publish the rule-engine contract: evaluate, explain, rule administration API and rule.RuleVersionApproved | — | 1 |
-| [02](rule-engine/issues/02-rule-engine-skeleton.md) | Rule-engine skeleton: boots on smss-chassis with schema, outbox/inbox and health in Compose | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06 | 6 |
-| [03](rule-engine/issues/03-rule-store-and-seed.md) | Dated, versioned rule store seeded with the §4.2 Mainland rule set | #02 | 7 |
-| [04](rule-engine/issues/04-evaluate-and-explain-api.md) | Evaluate and explain APIs with rule key and version on every decision | #03 | 8 |
-| [05](rule-engine/issues/05-maker-checker-activation-and-mfi-tightening.md) | Maker-checker activation of rule versions by two SSE compliance administrators, and MFI tightening | #03, institution-iam#01 | 8 |
-| [06](rule-engine/issues/06-future-dated-rule-visibility.md) | Future-dated rule visibility with countdown to effective date | #05 | 9 |
+| [01](../services/rule-engine/issues/01-publish-rule-engine-contract.md) | Publish the rule-engine contract: evaluate, explain, rule administration API and rule.RuleVersionApproved | — | 1 |
+| [02](../services/rule-engine/issues/02-rule-engine-skeleton.md) | Rule-engine skeleton: boots on smss-chassis with schema, outbox/inbox and health in Compose | #01, platform-compose#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#04, smss-chassis#05, smss-chassis#06 | 6 |
+| [03](../services/rule-engine/issues/03-rule-store-and-seed.md) | Dated, versioned rule store seeded with the §4.2 Mainland rule set | #02 | 7 |
+| [04](../services/rule-engine/issues/04-evaluate-and-explain-api.md) | Evaluate and explain APIs with rule key and version on every decision | #03 | 8 |
+| [05](../services/rule-engine/issues/05-maker-checker-activation-and-mfi-tightening.md) | Maker-checker activation of rule versions by two SSE compliance administrators, and MFI tightening | #03, institution-iam#01 | 8 |
+| [06](../services/rule-engine/issues/06-future-dated-rule-visibility.md) | Future-dated rule visibility with countdown to effective date | #05 | 9 |
 
 ## sector-reports (7)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](sector-reports/issues/01-publish-sector-reports-contract.md) | Publish the sector-reports contract | — | 1 |
-| [02](sector-reports/issues/02-service-skeleton.md) | Service skeleton with tenant context and read access to the reporting store | #01, compliance-reporting#01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09, smss-chassis#10 | 7 |
-| [03](sector-reports/issues/03-anonymised-sector-dataset.md) | Anonymised sector dataset | #02 | 8 |
-| [04](sector-reports/issues/04-opt-in-and-group-threshold.md) | MFI opt-in per indicator set and minimum-group rule | #03, documents#01, rule-engine#01 | 9 |
-| [05](sector-reports/issues/05-portfolio-outreach-indicators.md) | Portfolio and borrower outreach indicators | #04 | 10 |
-| [06](sector-reports/issues/06-geographic-msme-and-employment-indicators.md) | Rural/urban, MSME and employment outreach indicators | #05 | 11 |
-| [07](sector-reports/issues/07-digitisation-adoption-and-complaints-indicators.md) | Digitisation, platform adoption and complaints rate indicators | #05 | 11 |
+| [01](../services/sector-reports/issues/01-publish-sector-reports-contract.md) | Publish the sector-reports contract | — | 1 |
+| [02](../services/sector-reports/issues/02-service-skeleton.md) | Service skeleton with tenant context and read access to the reporting store | #01, compliance-reporting#01, platform-compose#02, smss-chassis#02, smss-chassis#04, smss-chassis#05, smss-chassis#09, smss-chassis#10 | 7 |
+| [03](../services/sector-reports/issues/03-anonymised-sector-dataset.md) | Anonymised sector dataset | #02 | 8 |
+| [04](../services/sector-reports/issues/04-opt-in-and-group-threshold.md) | MFI opt-in per indicator set and minimum-group rule | #03, documents#01, rule-engine#01 | 9 |
+| [05](../services/sector-reports/issues/05-portfolio-outreach-indicators.md) | Portfolio and borrower outreach indicators | #04 | 10 |
+| [06](../services/sector-reports/issues/06-geographic-msme-and-employment-indicators.md) | Rural/urban, MSME and employment outreach indicators | #05 | 11 |
+| [07](../services/sector-reports/issues/07-digitisation-adoption-and-complaints-indicators.md) | Digitisation, platform adoption and complaints rate indicators | #05 | 11 |
 
 ## smss-chassis (17)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](smss-chassis/issues/01-first-published-artifact-public-api.md) | First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton | platform-compose#01 | 2 |
-| [02](smss-chassis/issues/02-tenant-context-rls.md) | Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant) | #01 | 3 |
-| [03](smss-chassis/issues/03-problem-json-errors-api-conventions.md) | problem+json errors (RFC 9457) and API conventions: cursor pagination, If-Match, money and date formats | #01 | 3 |
-| [04](smss-chassis/issues/04-transactional-outbox-event-envelope.md) | Transactional outbox + §18.3 event envelope | #02 | 4 |
-| [05](smss-chassis/issues/05-inbox-dedup-events-endpoint.md) | Inbox dedup for the POST /events consumer endpoint | #04 | 5 |
-| [06](smss-chassis/issues/06-idempotency-key.md) | Idempotency-Key store and replay for state-changing POST/PATCH | #02, #03 | 4 |
-| [07](smss-chassis/issues/07-money-type.md) | Money type (BigDecimal, NUMERIC(18,2), TZS) | #01 | 3 |
-| [08](smss-chassis/issues/08-service-to-service-jwt.md) | Service-to-service client-credentials JWT (outbound client and inbound verification) | #01, platform-compose#02 | 3 |
-| [09](smss-chassis/issues/09-audit-outbox.md) | Audit outbox writer (D-03) | #04, #08, audit#01 | 5 |
-| [10](smss-chassis/issues/10-exception-events-ordering-gaps.md) | exception.Raised / exception.Resolved publisher and out-of-order event handling | #04, #05 | 6 |
-| [11](smss-chassis/issues/11-clock-abstraction-simulated-time.md) | Clock abstraction with simulated time (SIM-007) | #09, platform-compose#08, provider-sim#01 | 6 |
-| [12](smss-chassis/issues/12-usage-reporting.md) | Daily platform.UsageReported publisher (D-23) | #04, #11 | 7 |
-| [13](smss-chassis/issues/13-field-encryption-keyed-hash-search.md) | Field-level encryption with keyed-hash search for NIDA number, phone and date of birth | #02, platform-compose#02 | 4 |
-| [14](smss-chassis/issues/14-role-based-masking.md) | Role-based masking of personal data in responses | #08, #13 | 5 |
-| [15](smss-chassis/issues/15-data-subject-requests-retention-breach.md) | Data subject request log, retention schedules and breach register support | #09, #11 | 7 |
-| [16](smss-chassis/issues/16-temporal-worker-and-workflow-conventions.md) | Temporal worker and workflow conventions (tenant-aware workers, deterministic IDs, activity idempotency) | #01, #02, #04, platform-compose#02 | 5 |
-| [17](smss-chassis/issues/17-mfi-status-guard.md) | MFI status cache and write guard (suspension, take-over, posting gate) | #02, #03, #05, institution-iam#01 | 6 |
+| [01](../libs/smss-chassis/issues/01-first-published-artifact-public-api.md) | First published chassis artifact (0.1.0) with the public API surface and contract registry skeleton | platform-compose#01 | 2 |
+| [02](../libs/smss-chassis/issues/02-tenant-context-rls.md) | Tenant context + RLS (tenant-scoped connections for JPA and JdbcTemplate, zero rows without tenant) | #01 | 3 |
+| [03](../libs/smss-chassis/issues/03-problem-json-errors-api-conventions.md) | problem+json errors (RFC 9457) and API conventions: cursor pagination, If-Match, money and date formats | #01 | 3 |
+| [04](../libs/smss-chassis/issues/04-transactional-outbox-event-envelope.md) | Transactional outbox + §18.3 event envelope | #02 | 4 |
+| [05](../libs/smss-chassis/issues/05-inbox-dedup-events-endpoint.md) | Inbox dedup for the POST /events consumer endpoint | #04 | 5 |
+| [06](../libs/smss-chassis/issues/06-idempotency-key.md) | Idempotency-Key store and replay for state-changing POST/PATCH | #02, #03 | 4 |
+| [07](../libs/smss-chassis/issues/07-money-type.md) | Money type (BigDecimal, NUMERIC(18,2), TZS) | #01 | 3 |
+| [08](../libs/smss-chassis/issues/08-service-to-service-jwt.md) | Service-to-service client-credentials JWT (outbound client and inbound verification) | #01, platform-compose#02 | 3 |
+| [09](../libs/smss-chassis/issues/09-audit-outbox.md) | Audit outbox writer (D-03) | #04, #08, audit#01 | 5 |
+| [10](../libs/smss-chassis/issues/10-exception-events-ordering-gaps.md) | exception.Raised / exception.Resolved publisher and out-of-order event handling | #04, #05 | 6 |
+| [11](../libs/smss-chassis/issues/11-clock-abstraction-simulated-time.md) | Clock abstraction with simulated time (SIM-007) | #09, platform-compose#08, provider-sim#01 | 6 |
+| [12](../libs/smss-chassis/issues/12-usage-reporting.md) | Daily platform.UsageReported publisher (D-23) | #04, #11 | 7 |
+| [13](../libs/smss-chassis/issues/13-field-encryption-keyed-hash-search.md) | Field-level encryption with keyed-hash search for NIDA number, phone and date of birth | #02, platform-compose#02 | 4 |
+| [14](../libs/smss-chassis/issues/14-role-based-masking.md) | Role-based masking of personal data in responses | #08, #13 | 5 |
+| [15](../libs/smss-chassis/issues/15-data-subject-requests-retention-breach.md) | Data subject request log, retention schedules and breach register support | #09, #11 | 7 |
+| [16](../libs/smss-chassis/issues/16-temporal-worker-and-workflow-conventions.md) | Temporal worker and workflow conventions (tenant-aware workers, deterministic IDs, activity idempotency) | #01, #02, #04, platform-compose#02 | 5 |
+| [17](../libs/smss-chassis/issues/17-mfi-status-guard.md) | MFI status cache and write guard (suspension, take-over, posting gate) | #02, #03, #05, institution-iam#01 | 6 |
 
 ## smss-loan-math (10)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](smss-loan-math/issues/01-published-artifact-public-api-and-golden-vector-bundle.md) | Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format | platform-compose#01, platform-compose#02 | 3 |
-| [02](smss-loan-math/issues/02-schedule-generation-reducing-balance.md) | Schedule generation (reducing balance: annuity, equal principal, actual/365, financed fees) | #01 | 4 |
-| [03](smss-loan-math/issues/03-daily-accrual-with-due-date-true-up.md) | Daily accrual with due-date true-up | #02 | 5 |
-| [04](smss-loan-math/issues/04-days-past-due.md) | Days past due (DPD) with unpaid tolerance | #01 | 4 |
-| [05](smss-loan-math/issues/05-classification-provisioning-and-par.md) | Classification, provisioning and portfolio ratios (PAR) | #04 | 5 |
-| [06](smss-loan-math/issues/06-payoff-quote.md) | Payoff quote | #03 | 6 |
-| [07](smss-loan-math/issues/07-effective-annual-rate-ear.md) | Effective annual rate (EAR) for KFS and agreement | #02 | 5 |
-| [08](smss-loan-math/issues/08-penalty-charging-and-repayment-allocation.md) | Penalty charging and repayment allocation waterfall (pure functions) | #01, #04 | 5 |
-| [09](smss-loan-math/issues/09-back-dated-payment-recalculation.md) | Back-dated payment recalculation (roll back, replay, adjustment deltas) | #03, #04, #08 | 6 |
-| [10](smss-loan-math/issues/10-capital-and-liquidity-ratios.md) | Capital and liquidity ratios | #01 | 4 |
+| [01](../libs/smss-loan-math/issues/01-published-artifact-public-api-and-golden-vector-bundle.md) | Published versioned artifact – public calculation API surface, money/rounding conventions and golden-vector bundle format | platform-compose#01, platform-compose#02 | 3 |
+| [02](../libs/smss-loan-math/issues/02-schedule-generation-reducing-balance.md) | Schedule generation (reducing balance: annuity, equal principal, actual/365, financed fees) | #01 | 4 |
+| [03](../libs/smss-loan-math/issues/03-daily-accrual-with-due-date-true-up.md) | Daily accrual with due-date true-up | #02 | 5 |
+| [04](../libs/smss-loan-math/issues/04-days-past-due.md) | Days past due (DPD) with unpaid tolerance | #01 | 4 |
+| [05](../libs/smss-loan-math/issues/05-classification-provisioning-and-par.md) | Classification, provisioning and portfolio ratios (PAR) | #04 | 5 |
+| [06](../libs/smss-loan-math/issues/06-payoff-quote.md) | Payoff quote | #03 | 6 |
+| [07](../libs/smss-loan-math/issues/07-effective-annual-rate-ear.md) | Effective annual rate (EAR) for KFS and agreement | #02 | 5 |
+| [08](../libs/smss-loan-math/issues/08-penalty-charging-and-repayment-allocation.md) | Penalty charging and repayment allocation waterfall (pure functions) | #01, #04 | 5 |
+| [09](../libs/smss-loan-math/issues/09-back-dated-payment-recalculation.md) | Back-dated payment recalculation (roll back, replay, adjustment deltas) | #03, #04, #08 | 6 |
+| [10](../libs/smss-loan-math/issues/10-capital-and-liquidity-ratios.md) | Capital and liquidity ratios | #01 | 4 |
 
 ## web-workspace (25)
 
 | # | Title | Blocked by | Depth |
 |---|---|---|---|
-| [01](web-workspace/issues/01-publish-bff-contract.md) | Publish the BFF contract for the SPA and test clients | — | 1 |
-| [02](web-workspace/issues/02-bff-and-spa-skeleton.md) | BFF and SPA skeleton: sign-in, role-aware shell, bilingual formats | #01, institution-iam#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#06 | 5 |
-| [03](web-workspace/issues/03-sensitive-view-and-export-audit.md) | Audit of sensitive-screen views and exports | #02, audit#01, smss-chassis#04, smss-chassis#09 | 6 |
-| [04](web-workspace/issues/04-task-inbox.md) | Single task inbox with SLA, priority, delegation and decide | #02, institution-iam#01 | 6 |
-| [05](web-workspace/issues/05-member-and-group-workspace.md) | Member and group workspace | #02, #04, customer-origination#01 | 7 |
-| [06](web-workspace/issues/06-product-and-fee-setup.md) | Product and fee setup (MFI admin) | #02, #04, customer-origination#01 | 7 |
-| [07](web-workspace/issues/07-application-capture-appraisal-decision.md) | Loan application capture, appraisal and decision | #04, #05, customer-origination#01 | 8 |
-| [08](web-workspace/issues/08-disclosure-signing-and-payout.md) | Disclosure, signing and payout release | #07, customer-origination#01, payment-tracker#01 | 9 |
-| [09](web-workspace/issues/09-loan-account-view-payoff-statements.md) | Loan account view, payoff quote and statements | #02, loan-servicing#01 | 6 |
-| [10](web-workspace/issues/10-loan-servicing-commands-collateral-insurance.md) | Loan servicing commands, collateral register and insurance claims | #04, #09, loan-servicing#01 | 7 |
-| [11](web-workspace/issues/11-branch-day-and-cashier.md) | Branch day and cashier desk | #04, collections#01, institution-iam#01 | 7 |
-| [12](web-workspace/issues/12-collections-follow-up-and-recovery.md) | Collections follow-up and formal recovery workspace | #04, collections#01 | 7 |
-| [13](web-workspace/issues/13-dfa-device-administration.md) | DFA device administration, sync status and receipt rebuild | #04, collections#01, institution-iam#01 | 7 |
-| [14](web-workspace/issues/14-finance-ledger-journals-period-close.md) | Finance ledger, manual journals and period close | #04, finance#01 | 7 |
-| [15](web-workspace/issues/15-reconciliation-exceptions-and-prudential-monitoring.md) | Reconciliation, exceptions queue and capital and liquidity monitoring | #04, exceptions-recon#01, finance#01 | 8 |
-| [16](web-workspace/issues/16-regulatory-returns-and-crb-file.md) | Regulatory returns and CRB file workspace | #04, compliance-reporting#01 | 7 |
-| [17](web-workspace/issues/17-complaints-conduct-governance-reports.md) | Complaints register, conduct monitoring, governance and report catalogue | #04, compliance-reporting#01 | 7 |
-| [18](web-workspace/issues/18-aml-case-workspace.md) | AML alerts, cases and STR filing (MLRO) | #03, #04, aml#01 | 7 |
-| [19](web-workspace/issues/19-audit-search-and-read-only-roles.md) | Audit search and read-only examiner and auditor access | #03, audit#01 | 7 |
-| [20](web-workspace/issues/20-mfi-admin-organisation-staff-users.md) | MFI admin console: organisation, staff, users and portfolio transfer | #04, institution-iam#01 | 7 |
-| [21](web-workspace/issues/21-rules-templates-and-parameters.md) | Rules, document templates and MFI parameters | #04, customer-origination#01, documents#01, rule-engine#01 | 7 |
-| [22](web-workspace/issues/22-sse-admin-console.md) | SSE admin console: MFI register, onboarding, tenancy and support access | #03, #04, institution-iam#01 | 7 |
-| [23](web-workspace/issues/23-simulator-console.md) | Simulator console (non-production) | #02, provider-sim#01 | 6 |
-| [24](web-workspace/issues/24-sector-portal.md) | Sector portal for SSE, TAMFI, TAMIU and FSDT analysts | #02, sector-reports#01 | 6 |
-| [25](web-workspace/issues/25-accessibility-and-performance-budgets.md) | Accessibility, browser support and 1 Mbps performance budgets | #05, #09, #11 | 8 |
+| [01](../apps/web-workspace/issues/01-publish-bff-contract.md) | Publish the BFF contract for the SPA and test clients | — | 1 |
+| [02](../apps/web-workspace/issues/02-bff-and-spa-skeleton.md) | BFF and SPA skeleton: sign-in, role-aware shell, bilingual formats | #01, institution-iam#01, platform-compose#02, smss-chassis#02, smss-chassis#03, smss-chassis#06 | 5 |
+| [03](../apps/web-workspace/issues/03-sensitive-view-and-export-audit.md) | Audit of sensitive-screen views and exports | #02, audit#01, smss-chassis#04, smss-chassis#09 | 6 |
+| [04](../apps/web-workspace/issues/04-task-inbox.md) | Single task inbox with SLA, priority, delegation and decide | #02, institution-iam#01 | 6 |
+| [05](../apps/web-workspace/issues/05-member-and-group-workspace.md) | Member and group workspace | #02, #04, customer-origination#01 | 7 |
+| [06](../apps/web-workspace/issues/06-product-and-fee-setup.md) | Product and fee setup (MFI admin) | #02, #04, customer-origination#01 | 7 |
+| [07](../apps/web-workspace/issues/07-application-capture-appraisal-decision.md) | Loan application capture, appraisal and decision | #04, #05, customer-origination#01 | 8 |
+| [08](../apps/web-workspace/issues/08-disclosure-signing-and-payout.md) | Disclosure, signing and payout release | #07, customer-origination#01, payment-tracker#01 | 9 |
+| [09](../apps/web-workspace/issues/09-loan-account-view-payoff-statements.md) | Loan account view, payoff quote and statements | #02, loan-servicing#01 | 6 |
+| [10](../apps/web-workspace/issues/10-loan-servicing-commands-collateral-insurance.md) | Loan servicing commands, collateral register and insurance claims | #04, #09, loan-servicing#01 | 7 |
+| [11](../apps/web-workspace/issues/11-branch-day-and-cashier.md) | Branch day and cashier desk | #04, collections#01, institution-iam#01 | 7 |
+| [12](../apps/web-workspace/issues/12-collections-follow-up-and-recovery.md) | Collections follow-up and formal recovery workspace | #04, collections#01 | 7 |
+| [13](../apps/web-workspace/issues/13-dfa-device-administration.md) | DFA device administration, sync status and receipt rebuild | #04, collections#01, institution-iam#01 | 7 |
+| [14](../apps/web-workspace/issues/14-finance-ledger-journals-period-close.md) | Finance ledger, manual journals and period close | #04, finance#01 | 7 |
+| [15](../apps/web-workspace/issues/15-reconciliation-exceptions-and-prudential-monitoring.md) | Reconciliation, exceptions queue and capital and liquidity monitoring | #04, exceptions-recon#01, finance#01 | 8 |
+| [16](../apps/web-workspace/issues/16-regulatory-returns-and-crb-file.md) | Regulatory returns and CRB file workspace | #04, compliance-reporting#01 | 7 |
+| [17](../apps/web-workspace/issues/17-complaints-conduct-governance-reports.md) | Complaints register, conduct monitoring, governance and report catalogue | #04, compliance-reporting#01 | 7 |
+| [18](../apps/web-workspace/issues/18-aml-case-workspace.md) | AML alerts, cases and STR filing (MLRO) | #03, #04, aml#01 | 7 |
+| [19](../apps/web-workspace/issues/19-audit-search-and-read-only-roles.md) | Audit search and read-only examiner and auditor access | #03, audit#01 | 7 |
+| [20](../apps/web-workspace/issues/20-mfi-admin-organisation-staff-users.md) | MFI admin console: organisation, staff, users and portfolio transfer | #04, institution-iam#01 | 7 |
+| [21](../apps/web-workspace/issues/21-rules-templates-and-parameters.md) | Rules, document templates and MFI parameters | #04, customer-origination#01, documents#01, rule-engine#01 | 7 |
+| [22](../apps/web-workspace/issues/22-sse-admin-console.md) | SSE admin console: MFI register, onboarding, tenancy and support access | #03, #04, institution-iam#01 | 7 |
+| [23](../apps/web-workspace/issues/23-simulator-console.md) | Simulator console (non-production) | #02, provider-sim#01 | 6 |
+| [24](../apps/web-workspace/issues/24-sector-portal.md) | Sector portal for SSE, TAMFI, TAMIU and FSDT analysts | #02, sector-reports#01 | 6 |
+| [25](../apps/web-workspace/issues/25-accessibility-and-performance-budgets.md) | Accessibility, browser support and 1 Mbps performance budgets | #05, #09, #11 | 8 |

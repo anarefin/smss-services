@@ -1,6 +1,6 @@
 # institution-iam – Claude Code instructions
 
-This directory is the **institution-iam** package (Platform service). In a session for this package, change only files under `services/institution-iam/` and, for contracts this package owns, `contracts/institution-iam/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **institution-iam** package (Platform service). In a session for this package, change only files under `services/institution-iam/`: its contracts live in `services/institution-iam/contracts/` and its tickets in `services/institution-iam/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

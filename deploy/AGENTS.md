@@ -16,7 +16,7 @@ Gradle Kotlin-DSL root and convention plugins, one Docker Compose project runnin
 
 ## Where you work
 - Code: `deploy/` in the Gradle (Kotlin DSL) repository (D-15). Do not edit other packages' directories.
-- Contracts you own: `contracts/platform-compose/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
+- Contracts you own: `deploy/contracts/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
 - Contracts you consume: read-only. Every gap found at split time is already closed in DECISIONS.md. If something is still missing or wrong, write a change request in `../contracts/CHANGE-REQUESTS.md` naming the owner; do not work around it.
 
 ## Code structure (D-27 to D-32)

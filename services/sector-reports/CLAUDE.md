@@ -1,6 +1,6 @@
 # sector-reports – Claude Code instructions
 
-This directory is the **sector-reports** package (Platform service). In a session for this package, change only files under `services/sector-reports/` and, for contracts this package owns, `contracts/sector-reports/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **sector-reports** package (Platform service). In a session for this package, change only files under `services/sector-reports/`: its contracts live in `services/sector-reports/contracts/` and its tickets in `services/sector-reports/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

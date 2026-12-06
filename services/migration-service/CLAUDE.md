@@ -1,6 +1,6 @@
 # migration-service – Claude Code instructions
 
-This directory is the **migration-service** package (Business support service). In a session for this package, change only files under `services/migration-service/` and, for contracts this package owns, `contracts/migration-service/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **migration-service** package (Business support service). In a session for this package, change only files under `services/migration-service/`: its contracts live in `services/migration-service/contracts/` and its tickets in `services/migration-service/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

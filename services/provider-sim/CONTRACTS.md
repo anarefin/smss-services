@@ -8,7 +8,7 @@ Extracted from SRS §18.2, §18.4 and §19. Full list: `../../contracts/CONTRACT
 |---|---|
 | /sim/v1/… (full list in 19.5) | Simulator control and inspection; sim_operator role and test clients only; absent in production |
 
-Base path: `/api/provider-sim/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `contracts/provider-sim/openapi.yaml` before implementation.
+Base path: `/api/provider-sim/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `services/provider-sim/contracts/openapi.yaml` before implementation.
 
 ## Events this package publishes
 
@@ -44,5 +44,5 @@ None in the §18.4 catalogue.
 - Write audit records to `audit_outbox` through the smss-chassis audit library in the same transaction as each change.
 - Raise and resolve exceptions with `exception.Raised` / `exception.Resolved`.
 - Publish a daily `platform.UsageReported` for the meters you own.
-- Publish `contracts/provider-sim/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
+- Publish `services/provider-sim/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.

@@ -26,7 +26,7 @@ class GoldenVectorBundleTest {
     void LM01_bundleAndSchemaShipInsideTheJarAndMatchThePublishedContract() {
         assertNotNull(Bundle.class.getResource(LoanMathInfo.GOLDEN_VECTORS_RESOURCE));
         assertNotNull(Bundle.class.getResource(LoanMathInfo.GOLDEN_VECTORS_SCHEMA_RESOURCE));
-        assertEquals(Bundle.fromContracts(), Bundle.fromClasspath(), "jar copy equals contracts/smss-loan-math copy");
+        assertEquals(Bundle.fromContracts(), Bundle.fromClasspath(), "jar copy equals libs/smss-loan-math/contracts copy");
     }
 
     @Test

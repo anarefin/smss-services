@@ -1,6 +1,6 @@
 # web-workspace – Claude Code instructions
 
-This directory is the **web-workspace** package (Channel (BFF + SPA)). In a session for this package, change only files under `apps/web-workspace/` and, for contracts this package owns, `contracts/web-workspace/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **web-workspace** package (Channel (BFF + SPA)). In a session for this package, change only files under `apps/web-workspace/`: its contracts live in `apps/web-workspace/contracts/` and its tickets in `apps/web-workspace/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

@@ -1,6 +1,6 @@
 # provider-sim – Claude Code instructions
 
-This directory is the **provider-sim** package (Platform service (test double)). In a session for this package, change only files under `services/provider-sim/` and, for contracts this package owns, `contracts/provider-sim/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **provider-sim** package (Platform service (test double)). In a session for this package, change only files under `services/provider-sim/`: its contracts live in `services/provider-sim/contracts/` and its tickets in `services/provider-sim/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

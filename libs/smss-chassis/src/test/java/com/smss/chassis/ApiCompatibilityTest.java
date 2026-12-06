@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * smss-chassis#01 AC 5: a changelog and upgrade notes exist, and a breaking API change requires a new
- * major version. contracts/smss-chassis/public-api.txt is the published signature baseline: removing
+ * major version. libs/smss-chassis/contracts/public-api.txt is the published signature baseline: removing
  * or changing any line is breaking and fails unless the MAJOR version went up; adding lines is
  * additive and only needs the baseline (and CHANGELOG) updated. Regenerate it with
  * {@code ./gradlew :libs:smss-chassis:test -PupdateApiBaseline=true}.

@@ -52,5 +52,5 @@ FR-SHR-070 requires the audit trail to record every create, update, approval, re
 - Write audit records to `audit_outbox` through the smss-chassis audit library in the same transaction as each change.
 - Raise and resolve exceptions with `exception.Raised` / `exception.Resolved`.
 - Publish a daily `platform.UsageReported` for the meters you own.
-- Publish `contracts/audit/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
+- Publish `services/audit/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.

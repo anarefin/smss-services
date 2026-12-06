@@ -17,7 +17,7 @@ The only component that talks to providers: 13 provider-neutral ports, simulator
 ## Where you work
 - Code: `services/integration-hub/` in the Gradle (Kotlin DSL) repository (D-15). Do not edit other packages' directories.
 - Standalone: your own Spring Boot application, Dockerfile and Docker Compose service; depend on smss-chassis and smss-loan-math **by published version** only, never as a project dependency (D-16, D-17). You must be able to build, start and redeploy alone.
-- Contracts you own: `contracts/integration-hub/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
+- Contracts you own: `services/integration-hub/contracts/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
 - Contracts you consume: read-only. Every gap found at split time is already closed in DECISIONS.md. If something is still missing or wrong, write a change request in `../../contracts/CHANGE-REQUESTS.md` naming the owner; do not work around it.
 
 ## Code structure (D-27 to D-32)

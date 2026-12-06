@@ -11,7 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * smss-loan-math#01 AC 2: the public API is documented: contracts/smss-loan-math/public-api.md has
+ * smss-loan-math#01 AC 2: the public API is documented: libs/smss-loan-math/contracts/public-api.md has
  * a row per §15 capability and lists every public type exactly once with its stability and
  * delivering ticket.
  */

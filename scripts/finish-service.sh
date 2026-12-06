@@ -43,7 +43,7 @@ step "2. Scope check"
 scripts/check-scope.sh "$BASE" || FAIL=1
 
 step "3. Tickets"
-TICKETS="$(git diff --name-only "$BASE"...HEAD -- ".scratch/$PKG/issues/" || true)"
+TICKETS="$(git diff --name-only "$BASE"...HEAD -- "$DIR/issues/" || true)"
 CLOSED=""
 if [ -z "$TICKETS" ]; then
   echo "no ticket files changed on this branch"

@@ -16,7 +16,7 @@ Offline-first Kotlin/Compose field app: enrolment and PIN/biometric sign-in, enc
 
 ## Where you work
 - Code: `apps/dfa-android/` in the Gradle (Kotlin DSL) repository (D-15). Do not edit other packages' directories.
-- Contracts you own: `contracts/dfa-mobile/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
+- Contracts you own: `apps/dfa-android/contracts/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
 - Contracts you consume: read-only. Every gap found at split time is already closed in DECISIONS.md. If something is still missing or wrong, write a change request in `../../contracts/CHANGE-REQUESTS.md` naming the owner; do not work around it.
 
 ## Out of scope – do not implement

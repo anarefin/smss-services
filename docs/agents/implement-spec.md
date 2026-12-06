@@ -6,8 +6,7 @@ You orchestrate. The developer answers questions, reviews the result and pushes.
 
 ## Rules for the whole run
 - **One service.** In a service run, edit only:
-  - the service's directory;
-  - `.scratch/<service>/`;
+  - the service's directory, including its tickets in `<pkg-dir>/issues/` but not `<pkg-dir>/contracts/` or `CONTRACTS.md`;
   - its own `- [ ] <service>:` lines in `CONTRACT-CHANGES.md`;
   - new rows in `contracts/CHANGE-REQUESTS.md`.
 
@@ -25,7 +24,7 @@ You orchestrate. The developer answers questions, reviews the result and pushes.
    - otherwise use the package whose directory contains the current working directory;
    - if neither gives a service, ask.
 2. **Spec:** `<service-dir>/SPEC.md`.
-3. **Tickets:** `.scratch/<service>/issues/NN-*.md`. Blockers are in each ticket's `**Blocked by:**` line and in `.scratch/INDEX.md`.
+3. **Tickets:** `<pkg-dir>/issues/NN-*.md`. Blockers are in each ticket's `**Blocked by:**` line and in `.scratch/INDEX.md`.
 4. **Ticket scope.** Run `scripts/service-status.sh <service>` from the repo root.
    - The tickets in scope for this run are **all READY tickets**: every cross-package blocker is done on `origin/main`, and same-service blockers count as satisfiable inside the run.
    - BLOCKED tickets are **out of scope**. Don't start them; list them in the final report.
@@ -50,7 +49,7 @@ Keep the exploration notes outside the repo, for example in the session scratchp
 
 ## Before skill step 4: adopt pending contract changes
 For each CC that `service-status.sh` lists, oldest first:
-1. Read its section in `CONTRACT-CHANGES.md` and the changed files under `contracts/<owner>/`.
+1. Read its section in `CONTRACT-CHANGES.md` and the changed files under `<pkg-dir>/contracts/`.
 2. Set this service's line to `IN-PROGRESS — <branch>`.
 3. Write the tests first, then implement inside the service directory only.
 4. Run the service's tests.
@@ -88,11 +87,11 @@ Change no other ledger line.
 ## Contract mode (ticket #01 open)
 The branch is `contracts/<service>/CC-NNN-publish-<service>`. Implement **ticket #01 only**, with one implementer and no fan-out.
 - **Edit only:**
-  - `contracts/<service>/`;
+  - `<pkg-dir>/contracts/`;
   - `<service-dir>/CONTRACTS.md`;
   - `contracts/CONTRACTS-INDEX.md`;
   - `CONTRACT-CHANGES.md`: a summary row and a `### CC-NNN` section copied from the CC-000 format, with one `PENDING` line per consumer. Take the consumers from `CONTRACTS-INDEX.md` and the ticket;
-  - `.scratch/<service>/`.
+  - `<pkg-dir>/issues/`.
 - Write no service code.
 - Close #01, commit, and run `scripts/finish-service.sh`.
 - Tell the developer: "Push this branch and merge the contract MR, then run `/implement-spec` again for the service tickets." Then stop.

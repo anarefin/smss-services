@@ -1,6 +1,6 @@
 # exceptions-recon – Claude Code instructions
 
-This directory is the **exceptions-recon** package (Platform service). In a session for this package, change only files under `services/exceptions-recon/` and, for contracts this package owns, `contracts/exceptions-recon/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **exceptions-recon** package (Platform service). In a session for this package, change only files under `services/exceptions-recon/`: its contracts live in `services/exceptions-recon/contracts/` and its tickets in `services/exceptions-recon/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

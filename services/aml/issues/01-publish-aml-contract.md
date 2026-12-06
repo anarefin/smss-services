@@ -2,7 +2,7 @@
 
 **Requirements:** None in SPEC.md (contract only; D-02, D-21)
 
-**What to build:** In a contracts/aml CC branch, publish the OpenAPI 3.1 file with POST /aml/screenings (synchronous, returns clear / hit_held / review plus a risk rating), GET /aml/members/{id}/risk, GET /aml/members/{id}/eligibility-flag (neutral refer_to_mlro only), the MLRO-only alert, case and STR filing APIs, and the reporting view. customer-origination can then stub screening.
+**What to build:** In a services/aml/contracts CC branch, publish the OpenAPI 3.1 file with POST /aml/screenings (synchronous, returns clear / hit_held / review plus a risk rating), GET /aml/members/{id}/risk, GET /aml/members/{id}/eligibility-flag (neutral refer_to_mlro only), the MLRO-only alert, case and STR filing APIs, and the reporting view. customer-origination can then stub screening.
 
 **Blocked by:** None (can start immediately)
 

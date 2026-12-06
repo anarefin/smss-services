@@ -1,11 +1,11 @@
 # Issue tracker: Local Markdown
 
-Issues and specs for this repo live as markdown files in `.scratch/`. Each package in the root `CLAUDE.md` table gets one directory, named after the package (for example `aml`, `smss-chassis`, `dfa-mobile`, `qa-e2e`).
+Issues for this repo live as markdown files inside each package's own directory (`<pkg-dir>` from the root `CLAUDE.md` table, for example `services/aml`, `libs/smss-chassis`, `apps/dfa-android`, `tests/e2e`, `deploy`). Cross-package files stay in `.scratch/`.
 
 ## Conventions
 
-- One package per directory: `.scratch/<package>/`
-- Implementation issues are one file per ticket at `.scratch/<package>/issues/<NN>-<slug>.md`, numbered from `01`. Never put several tickets in one combined file.
+- One folder per package: `<pkg-dir>/issues/`
+- Implementation issues are one file per ticket at `<pkg-dir>/issues/<NN>-<slug>.md`, numbered from `01`. Never put several tickets in one combined file.
 - `.scratch/INDEX.md` is the cross-package ticket index: one table per package with blockers and depth, plus the starting frontier. Update it whenever you add a ticket or change its blockers.
 - `.scratch/DECISIONS-PROPOSED.md` holds the proposed choices (G1–G8) the tickets rely on. `.scratch/OPEN-QUESTIONS.md` holds the questions still open. Binding decisions stay in the root `DECISIONS.md`.
 - Ticket header lines, in this format:
@@ -17,11 +17,11 @@ Issues and specs for this repo live as markdown files in `.scratch/`. Each packa
 
 ## When a skill says "publish to the issue tracker"
 
-Create a new file under `.scratch/<package>/issues/` with the next free number, creating the directory if needed, and add its row to `.scratch/INDEX.md`.
+Create a new file under `<pkg-dir>/issues/` with the next free number, creating the directory if needed, and add its row to `.scratch/INDEX.md`.
 
 ## When a skill says "fetch the relevant ticket"
 
-Read the file at the referenced path. The user normally passes the path or a reference such as `aml#03`, which means `.scratch/aml/issues/03-*.md`.
+Read the file at the referenced path. The user normally passes the path or a reference such as `aml#03`, which means `<pkg-dir>/issues/03-*.md` for that package (here `services/aml/issues/03-*.md`).
 
 ## Wayfinding operations
 

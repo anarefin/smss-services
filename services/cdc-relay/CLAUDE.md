@@ -1,6 +1,6 @@
 # cdc-relay – Claude Code instructions
 
-This directory is the **cdc-relay** package (Infrastructure service). In a session for this package, change only files under `services/cdc-relay/` and, for contracts this package owns, `contracts/cdc-relay/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **cdc-relay** package (Infrastructure service). In a session for this package, change only files under `services/cdc-relay/`: its contracts live in `services/cdc-relay/contracts/` and its tickets in `services/cdc-relay/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

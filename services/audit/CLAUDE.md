@@ -1,6 +1,6 @@
 # audit – Claude Code instructions
 
-This directory is the **audit** package (Platform service). In a session for this package, change only files under `services/audit/` and, for contracts this package owns, `contracts/audit/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **audit** package (Platform service). In a session for this package, change only files under `services/audit/`: its contracts live in `services/audit/contracts/` and its tickets in `services/audit/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

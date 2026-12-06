@@ -1,6 +1,6 @@
 # platform-compose – Claude Code instructions
 
-This directory is the **platform-compose** package (Infrastructure). In a session for this package, change only files under `deploy/` and, for contracts this package owns, `contracts/platform-compose/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **platform-compose** package (Infrastructure). In a session for this package, change only files under `deploy/`: its contracts live in `deploy/contracts/` and its tickets in `deploy/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

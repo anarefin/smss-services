@@ -49,14 +49,14 @@ ROWS="$(awk -v pkg="$PKG" '
   }' .scratch/INDEX.md)"
 [ -n "$ROWS" ] || { echo "service-status: no tickets for '$PKG' in .scratch/INDEX.md" >&2; exit 2; }
 
-ticket_file_wt() { ls ".scratch/$1/issues/$2-"*.md 2>/dev/null | head -1 || true; }
+ticket_file_wt() { ls "$(pkg_dir "$1")/issues/$2-"*.md 2>/dev/null | head -1 || true; }
 is_done_wt() {
   local f; f="$(ticket_file_wt "$1" "$2")"
   [ -n "$f" ] && grep -qE '^\*\*Status:\*\* *done' "$f"
 }
 is_done_ref() {
   local f
-  f="$(git ls-tree --name-only "$REF" ".scratch/$1/issues/" 2>/dev/null | grep -E "/$2-[^/]*\.md$" | head -1 || true)"
+  f="$(git ls-tree --name-only "$REF" "$(pkg_dir "$1")/issues/" 2>/dev/null | grep -E "/$2-[^/]*\.md$" | head -1 || true)"
   [ -n "$f" ] && git show "$REF:$f" | grep -qE '^\*\*Status:\*\* *done'
 }
 

@@ -1,6 +1,6 @@
 # aml – Claude Code instructions
 
-This directory is the **aml** package (Platform service). In a session for this package, change only files under `services/aml/` and, for contracts this package owns, `contracts/aml/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **aml** package (Platform service). In a session for this package, change only files under `services/aml/`: its contracts live in `services/aml/contracts/` and its tickets in `services/aml/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

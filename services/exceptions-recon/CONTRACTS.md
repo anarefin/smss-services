@@ -49,5 +49,5 @@ None in the §18.4 catalogue.
 - Write audit records to `audit_outbox` through the smss-chassis audit library in the same transaction as each change.
 - Raise and resolve exceptions with `exception.Raised` / `exception.Resolved`.
 - Publish a daily `platform.UsageReported` for the meters you own.
-- Publish `contracts/exceptions-recon/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
+- Publish `services/exceptions-recon/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.

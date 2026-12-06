@@ -8,7 +8,7 @@ Extracted from SRS §18.2, §18.4 and §19. Full list: `../../contracts/CONTRACT
 |---|---|
 | POST /branch-days/{date}:open, :close, :provisional-close | Branch day |
 
-Base path: `/api/institution-iam/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `contracts/institution-iam/openapi.yaml` before implementation.
+Base path: `/api/institution-iam/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `services/institution-iam/contracts/openapi.yaml` before implementation.
 
 ## Events this package publishes
 
@@ -16,7 +16,7 @@ Base path: `/api/institution-iam/v1/...`. The SRS lists **key** endpoints only; 
 |---|---|---|
 | institution.BranchDayOpened / Closed / ProvisionallyClosed | finance, collections | branch, date, exceptions |
 
-Publish one JSON Schema per event at `contracts/institution-iam/events/` using the §18.3 envelope.
+Publish one JSON Schema per event at `services/institution-iam/contracts/events/` using the §18.3 envelope.
 
 ## Events this package consumes
 
@@ -70,5 +70,5 @@ None in the §18.4 catalogue.
 - Write audit records to `audit_outbox` through the smss-chassis audit library in the same transaction as each change.
 - Raise and resolve exceptions with `exception.Raised` / `exception.Resolved`.
 - Publish a daily `platform.UsageReported` for the meters you own.
-- Publish `contracts/institution-iam/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
+- Publish `services/institution-iam/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.

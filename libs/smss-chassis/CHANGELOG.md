@@ -1,7 +1,7 @@
 # smss-chassis changelog
 
 Semantic versioning (D-16). MAJOR: any breaking change to the public API, that is removing or
-changing a line of `contracts/smss-chassis/public-api.txt` or a breaking event schema change, also
+changing a line of `libs/smss-chassis/contracts/public-api.txt` or a breaking event schema change, also
 while in 0.x (the next breaking release after 0.x is 1.0.0). MINOR: new API or an UNIMPLEMENTED
 entry point that becomes implemented. PATCH: fixes only. `ApiCompatibilityTest` fails a breaking
 change unless the MAJOR version went up.
@@ -412,7 +412,7 @@ its own schedule. Read the upgrade notes of every version between yours and the 
 
 ### Added
 - First published artifact `com.smss:smss-chassis:0.1.0` with the full public API surface; list,
-  entry points and stability in `contracts/smss-chassis/public-api.md`.
+  entry points and stability in `libs/smss-chassis/contracts/public-api.md`.
 - Implemented: `TenantContext`, `EventEnvelope` (§18.3 wire names), `OutboxMessage`, `Money`
   (no double/float, explicit rounding), `SmssClock` (`system()`, `fixed()`), `Problem` and
   `ProblemCodes`, `ApiProblemException`, data-protection and exception value types, `ChassisInfo`.
@@ -420,7 +420,7 @@ its own schedule. Read the upgrade notes of every version between yours and the 
   `TenantDataSource` (#02), `OutboxPublisher` (#04), `InboxGuard` (#05), `IdempotencyStore` (#06),
   `ServiceTokenProvider` (#08), `AuditWriter` (#09), `ExceptionPublisher` (#10), `UsageMeter` (#12),
   `FieldProtector` (#13), `Masker` (#14).
-- Contract registry skeleton `contracts/smss-chassis/` with JSON Schemas for the §18.3 envelope,
+- Contract registry skeleton `libs/smss-chassis/contracts/` with JSON Schemas for the §18.3 envelope,
   `exception.Raised`, `exception.Resolved` and `platform.UsageReported` (CC-001).
 
 ### Upgrade notes

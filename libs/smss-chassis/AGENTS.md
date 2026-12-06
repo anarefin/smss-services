@@ -17,7 +17,7 @@ Versioned chassis libraries each service pins by version (D-16): tenant context 
 ## Where you work
 - Code: `libs/smss-chassis/` in the Gradle (Kotlin DSL) repository (D-15). Do not edit other packages' directories.
 - Publish versioned artifacts to the Compose Maven repository; consumers pin your version (D-16/D-17).
-- Contracts you own: `contracts/smss-chassis/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
+- Contracts you own: `libs/smss-chassis/contracts/` (OpenAPI, event JSON Schemas). Publish these **first**, before implementation, so consumers can start.
 - Contracts you consume: read-only. Every gap found at split time is already closed in DECISIONS.md. If something is still missing or wrong, write a change request in `../../contracts/CHANGE-REQUESTS.md` naming the owner; do not work around it.
 
 ## Code structure (D-27 to D-32)

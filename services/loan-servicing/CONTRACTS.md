@@ -12,7 +12,7 @@ Extracted from SRS §18.2, §18.4 and §19. Full list: `../../contracts/CONTRACT
 | GET /loans/{id}/statements?month=, POST /loans/{id}/settlement-declaration | Statements |
 | POST /collateral, POST /collateral/{id}/disposal | Collateral |
 
-Base path: `/api/loan-servicing/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `contracts/loan-servicing/openapi.yaml` before implementation.
+Base path: `/api/loan-servicing/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `services/loan-servicing/contracts/openapi.yaml` before implementation.
 
 ## Events this package publishes
 
@@ -31,7 +31,7 @@ Base path: `/api/loan-servicing/v1/...`. The SRS lists **key** endpoints only; d
 | loan.LoanClosed | finance, customer-origination, compliance-reporting, notifications, collections *(+D-07, D-21)* | outcome; payload gains performance summary (max DPD, late-instalment count) |
 | loan.CollateralReleaseDue | collections, compliance-reporting | due date |
 
-Publish one JSON Schema per event at `contracts/loan-servicing/events/` using the §18.3 envelope.
+Publish one JSON Schema per event at `services/loan-servicing/contracts/events/` using the §18.3 envelope.
 
 ## Events this package consumes
 
@@ -107,5 +107,5 @@ Publish one JSON Schema per event at `contracts/loan-servicing/events/` using th
 - Write audit records to `audit_outbox` through the smss-chassis audit library in the same transaction as each change.
 - Raise and resolve exceptions with `exception.Raised` / `exception.Resolved`.
 - Publish a daily `platform.UsageReported` for the meters you own.
-- Publish `contracts/loan-servicing/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
+- Publish `services/loan-servicing/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.

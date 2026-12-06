@@ -1,6 +1,6 @@
 // smss-chassis – Versioned chassis libraries (D-16): tenant context + RLS, outbox/inbox, idempotency, problem+json, Money, clock, field encryption/masking, event envelope, audit outbox, exception events, usage reporting, service-to-service JWT.
 // Publish: ./gradlew :libs:smss-chassis:publish  (to the Reposilite in deploy/docker-compose.yml)
-// Public API, stability levels and upgrade rules: contracts/smss-chassis/public-api.md, CHANGELOG.md.
+// Public API, stability levels and upgrade rules: libs/smss-chassis/contracts/public-api.md, CHANGELOG.md.
 plugins {
     id("smss.library")
 }
@@ -26,7 +26,7 @@ sourceSets.test {
 }
 configurations.named("testImplementation") { extendsFrom(configurations["testFixturesApi"]) }
 
-// Semantic version (D-16). A breaking change to contracts/smss-chassis/public-api.txt needs a new MAJOR.
+// Semantic version (D-16). A breaking change to libs/smss-chassis/contracts/public-api.txt needs a new MAJOR.
 version = "0.3.1"
 
 val chassisVersion = version.toString()
@@ -54,7 +54,7 @@ val assembleSampleRepo = tasks.register<Sync>("assembleSampleRepo") {
     into(sampleRepo)
 }
 
-val contractsDir = layout.settingsDirectory.dir("contracts/smss-chassis")
+val contractsDir = layout.projectDirectory.dir("contracts")
 
 // Tests validate sample events against the published schemas from the test classpath (no network).
 val contractTestResources = tasks.register<Sync>("contractTestResources") {
@@ -150,7 +150,7 @@ tasks.test {
     systemProperty("smss.chassis.vaultBootstrap", vaultBootstrap.asFile.absolutePath)
     // gradleTestKit() also brings an SLF4J provider; log assertions (#08) need Logback, as in a service.
     systemProperty("slf4j.provider", "ch.qos.logback.classic.spi.LogbackServiceProvider")
-    // -PupdateApiBaseline=true rewrites contracts/smss-chassis/public-api.txt (additive changes only).
+    // -PupdateApiBaseline=true rewrites libs/smss-chassis/contracts/public-api.txt (additive changes only).
     systemProperty("smss.chassis.updateApiBaseline", providers.gradleProperty("updateApiBaseline").getOrElse("false"))
 }
 

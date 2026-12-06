@@ -1,6 +1,6 @@
 # collections – Claude Code instructions
 
-This directory is the **collections** package (Business service). In a session for this package, change only files under `services/collections/` and, for contracts this package owns, `contracts/collections/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **collections** package (Business service). In a session for this package, change only files under `services/collections/`: its contracts live in `services/collections/contracts/` and its tickets in `services/collections/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

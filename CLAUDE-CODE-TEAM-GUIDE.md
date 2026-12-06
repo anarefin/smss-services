@@ -53,8 +53,8 @@ Don't put team rules in `CLAUDE.local.md` or `~/.claude/CLAUDE.md`. Team rules g
 /services/payment-tracker/        @dev-b
 
 [Contracts]
-/contracts/customer-origination/  @dev-a
-/contracts/loan-servicing/        @dev-a
+/services/customer-origination/contracts/  @dev-a
+/services/loan-servicing/contracts/        @dev-a
 ```
 
 - Repo-wide files belong to platform-compose: `settings.gradle.kts`, `build-logic/`, `deploy/docker-compose.yml` and the version-catalog template. Other developers propose changes to them in small MRs and never edit them from a package session.
@@ -104,7 +104,7 @@ If you enable Claude Code's sandbox, start sessions at the worktree root rather 
 
 ## 5. Order of work across the team
 
-1. **Contracts first (week 1 for every package).** Each owner asks Claude to draft `contracts/<package>/openapi.yaml`, the event JSON Schemas and `reporting-view.yaml` from `CONTRACTS.md` (including the decision additions). Each draft goes into one MR labelled `contract`, with the consuming packages' owners as reviewers. Nobody writes service code against an unmerged contract.
+1. **Contracts first (week 1 for every package).** Each owner asks Claude to draft `<pkg-dir>/contracts/openapi.yaml`, the event JSON Schemas and `reporting-view.yaml` from `CONTRACTS.md` (including the decision additions). Each draft goes into one MR labelled `contract`, with the consuming packages' owners as reviewers. Nobody writes service code against an unmerged contract.
 2. **Wave 0:** platform-compose (Gradle root, Compose stack, CI), smss-chassis and smss-loan-math publish their first versions.
 3. **Waves 1–3** run in parallel against the merged contracts, using stubs for services that aren't ready yet. The waves only say when real integration can happen.
 4. qa-e2e writes scenario suites from day one against the contracts and the provider-sim triggers.
@@ -146,7 +146,7 @@ Add this as `.gitlab/merge_request_templates/Default.md`:
 <!-- FR-/BR-/NFR- IDs and decision IDs this MR implements -->
 
 ## Checklist
-- [ ] Only files in my package directory and contracts/<my-package>/ changed
+- [ ] Only files in my package directory changed (contracts only in a contract branch)
 - [ ] Every acceptance criterion has a passing automated test named after its ID
 - [ ] New tables: mfi_id NOT NULL, RLS + FORCE RLS, RLS test
 - [ ] State change and outbox row in one @Transactional service method

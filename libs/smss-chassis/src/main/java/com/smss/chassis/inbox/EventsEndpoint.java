@@ -103,7 +103,7 @@ public final class EventsEndpoint {
     }
 
     /**
-     * The §18.3 envelope from its wire form ({@code contracts/smss-chassis/events/EventEnvelope.json}).
+     * The §18.3 envelope from its wire form ({@code libs/smss-chassis/contracts/events/EventEnvelope.json}).
      * Every envelope field must be present ({@code value_date} and {@code correlation_id} may be
      * {@code null}); fields not in the envelope are ignored; the payload stays a {@link JsonNode}.
      *

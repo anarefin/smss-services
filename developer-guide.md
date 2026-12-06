@@ -76,8 +76,8 @@ You review every MR; the command's own code-review pass doesn't replace yours.
 ## A. Branches and scope (checked by `scripts/check-scope.sh`)
 | Branch | Pattern | May change |
 |---|---|---|
-| Service | `<service>/<REQ-ID>-short-name` | the service's directory, `.scratch/<service>/`, its own lines in `CONTRACT-CHANGES.md`, new rows in `contracts/CHANGE-REQUESTS.md` |
-| Contract | `contracts/<owner>/CC-NNN-short-name` | `contracts/<owner>/`, the owner's `CONTRACTS.md`, `CONTRACT-CHANGES.md`, `contracts/CONTRACTS-INDEX.md`, `.scratch/<owner>/` |
+| Service | `<service>/<REQ-ID>-short-name` | the service's directory (tickets in `<pkg-dir>/issues/` included; not `<pkg-dir>/contracts/` or `CONTRACTS.md`), its own lines in `CONTRACT-CHANGES.md`, new rows in `contracts/CHANGE-REQUESTS.md` |
+| Contract | `contracts/<owner>/CC-NNN-short-name` | `<pkg-dir>/contracts/`, the owner's `CONTRACTS.md`, `CONTRACT-CHANGES.md`, `contracts/CONTRACTS-INDEX.md`, `<pkg-dir>/issues/` |
 
 - `<service>` is the name in the root `CLAUDE.md` table, for example `finance`, `dfa-mobile`, `qa-e2e`, `platform-compose`.
 - Subagent branches and worktrees (`.claude/worktrees/`) stay local and are removed by the run.
@@ -86,7 +86,7 @@ You review every MR; the command's own code-review pass doesn't replace yours.
 ## B. Contract change protocol
 **Owner publishing a change** (the producer of the API or event):
 1. Don't change the contract on a service branch; the scope check rejects it. Commit or park your service work, then `git switch main && git pull && git switch -c contracts/<owner>/CC-NNN-short-name`. NNN is the next free number (`service-status.sh` prints it).
-2. Change only `contracts/<owner>/…`, the owner's `CONTRACTS.md`, `CONTRACTS-INDEX.md` (if an endpoint, event or consumer row changes), and `CONTRACT-CHANGES.md`. In the ledger, add a summary row plus a `### CC-NNN` section with one `PENDING` line per consumer.
+2. Change only `<pkg-dir>/contracts/…`, the owner's `CONTRACTS.md`, `CONTRACTS-INDEX.md` (if an endpoint, event or consumer row changes), and `CONTRACT-CHANGES.md`. In the ledger, add a summary row plus a `### CC-NNN` section with one `PENDING` line per consumer.
 3. Pick the kind:
    - **ADDITIVE** (default): new optional fields, endpoints or events.
    - **BREAKING:** a new version (`/v2/...` or event `schemaVersion`). The old one is served until every consumer is `DONE`; removing it is a later `DEPRECATION` CC.
@@ -140,7 +140,7 @@ The package → directory map is in `scripts/lib/packages.sh`; keep it in sync w
 | It starts tickets that are BLOCKED, or skips the branch or contract step | Tell it: "follow `docs/agents/implement-spec.md`" |
 | A ticket stalls on another service's unmerged work | Tell the session to drop it. It stays open and appears as BLOCKED or READY next time |
 | The agent edited another service or its tickets | `git restore` those files; log a change request if it was really needed. `scripts/check-scope.sh` flags it |
-| Scope check: "service branch changes contracts/…" | Move it to a `contracts/<pkg>/CC-…` branch (§B); `git restore --source=origin/main contracts/<pkg>` on the service branch |
+| Scope check: "service branch changes contracts/…" | Move it to a `contracts/<pkg>/CC-…` branch (§B); `git restore --source=origin/main <pkg-dir>/contracts` on the service branch |
 | Scope check rejects the branch name | `git branch -m <service>/<REQ-ID>-name` |
 | `finish-service.sh` lists leftover worktrees | `git worktree remove <path>`, then `git worktree prune` |
 | Docker runs out of memory | Ask the session for 1 implementer at a time; one shared infra stack; stop services you aren't testing |

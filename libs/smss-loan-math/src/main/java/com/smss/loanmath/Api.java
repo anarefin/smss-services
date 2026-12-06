@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 
 /**
  * Marks a type as part of the smss-loan-math public API and states its stability. Every public
- * type carries it; the list is in {@code contracts/smss-loan-math/public-api.md}.
+ * type carries it; the list is in {@code libs/smss-loan-math/contracts/public-api.md}.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

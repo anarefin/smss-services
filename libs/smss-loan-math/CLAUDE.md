@@ -1,6 +1,6 @@
 # smss-loan-math – Claude Code instructions
 
-This directory is the **smss-loan-math** package (Library). In a session for this package, change only files under `libs/smss-loan-math/` and, for contracts this package owns, `contracts/smss-loan-math/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **smss-loan-math** package (Library). In a session for this package, change only files under `libs/smss-loan-math/`: its contracts live in `libs/smss-loan-math/contracts/` and its tickets in `libs/smss-loan-math/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

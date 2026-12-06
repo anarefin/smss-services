@@ -8,7 +8,7 @@ Extracted from SRS §18.2, §18.4 and §19. Full list: `../../contracts/CONTRACT
 |---|---|
 | POST /payments, GET /payments/{ptxId} | Payments |
 
-Base path: `/api/payment-tracker/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `contracts/payment-tracker/openapi.yaml` before implementation.
+Base path: `/api/payment-tracker/v1/...`. The SRS lists **key** endpoints only; derive the rest from SPEC.md and publish the full OpenAPI 3.1 file at `services/payment-tracker/contracts/openapi.yaml` before implementation.
 
 ## Events this package publishes
 
@@ -16,7 +16,7 @@ Base path: `/api/payment-tracker/v1/...`. The SRS lists **key** endpoints only; 
 |---|---|---|
 | payments.AttemptStateChanged | customer-origination, finance | ptx, attempt, state |
 
-Publish one JSON Schema per event at `contracts/payment-tracker/events/` using the §18.3 envelope.
+Publish one JSON Schema per event at `services/payment-tracker/contracts/events/` using the §18.3 envelope.
 
 ## Events this package consumes
 
@@ -61,5 +61,5 @@ Publish one JSON Schema per event at `contracts/payment-tracker/events/` using t
 - Write audit records to `audit_outbox` through the smss-chassis audit library in the same transaction as each change.
 - Raise and resolve exceptions with `exception.Raised` / `exception.Resolved`.
 - Publish a daily `platform.UsageReported` for the meters you own.
-- Publish `contracts/payment-tracker/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
+- Publish `services/payment-tracker/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.

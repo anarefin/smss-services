@@ -2,7 +2,7 @@
 
 **Requirements:** None in SPEC.md (contract only; D-03, D-04, D-09)
 
-**What to build:** In a contracts/cdc-relay CC branch, publish what every service relies on from the relay: the POST /events delivery call it makes to subscribers (envelope body, service JWT, correlation and retry headers, the "2xx only after inbox commit" rule and how non-2xx is retried), the subscription registry format that maps event types to consumer services (seeded from CONTRACTS-INDEX), the delivery of audit_outbox rows to audit POST /audit-records, the dead-letter call to exceptions-recon, and the relay's reporting view. The CC lists one PENDING line per consuming service.
+**What to build:** In a services/cdc-relay/contracts CC branch, publish what every service relies on from the relay: the POST /events delivery call it makes to subscribers (envelope body, service JWT, correlation and retry headers, the "2xx only after inbox commit" rule and how non-2xx is retried), the subscription registry format that maps event types to consumer services (seeded from CONTRACTS-INDEX), the delivery of audit_outbox rows to audit POST /audit-records, the dead-letter call to exceptions-recon, and the relay's reporting view. The CC lists one PENDING line per consuming service.
 
 **Blocked by:** None (can start immediately)
 

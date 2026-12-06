@@ -8,20 +8,20 @@ Rules (00-common §18): contract-first, OpenAPI 3.1 per service, JSON Schema per
 
 ### Registry layout (contract registry skeleton, smss-chassis#01)
 
-Each owner publishes its contracts under `contracts/<package>/` (package name from the root `CLAUDE.md` table):
+Each owner publishes its contracts under `<pkg-dir>/contracts/`, inside its own package directory (directory from the root `CLAUDE.md` table):
 
 | Path | Content | Lint |
 |---|---|---|
-| `contracts/<package>/openapi.yaml` | The package's HTTP API, OpenAPI 3.1, base path `/api/<service>/v1` (§18.1) | OAS 3.1 meta-schema |
-| `contracts/<package>/events/<EventName>.json` | One JSON Schema 2020-12 per published event, `$id` `https://smss.local/contracts/<package>/events/<EventName>.json` (identifier only, never fetched); refines the §18.3 envelope with `allOf: [{"$ref": "../../smss-chassis/events/EventEnvelope.json"}]` or, inside smss-chassis, `EventEnvelope.json` | JSON Schema meta-schema |
-| `contracts/<package>/*.md` | Human notes (for a library: its public API and stability levels) | none |
+| `<pkg-dir>/contracts/openapi.yaml` | The package's HTTP API, OpenAPI 3.1, base path `/api/<service>/v1` (§18.1) | OAS 3.1 meta-schema |
+| `<pkg-dir>/contracts/events/<EventName>.json` | One JSON Schema 2020-12 per published event, `$id` `https://smss.local/contracts/<package>/events/<EventName>.json` (identifier only, never fetched); refines the §18.3 envelope with `allOf: [{"$ref": "../../smss-chassis/events/EventEnvelope.json"}]` or, inside smss-chassis, `EventEnvelope.json` | JSON Schema meta-schema |
+| `<pkg-dir>/contracts/*.md` | Human notes (for a library: its public API and stability levels) | none |
 | other `*.json` / `*.yaml` | Data such as golden-vector bundles | must parse |
 
-Lint runs in `./gradlew build` (root `lintContracts` over all of `contracts/`, and each JVM module's own `lintContracts` over `contracts/<module>/`), from the platform-compose build-logic. Changes to a published file follow `../CONTRACT-CHANGES.md`.
+Lint runs in `./gradlew build` (each JVM module's own `lintContracts` over its `<pkg-dir>/contracts/`, and the root `lintContracts` over those of the non-JVM packages: `deploy/`, `apps/web-workspace/`, `apps/dfa-android/`), from the platform-compose build-logic. Changes to a published file follow `../CONTRACT-CHANGES.md`.
 
-**Published:** smss-chassis — `contracts/smss-chassis/public-api.md` (library API, artifact `com.smss:smss-chassis`), `events/EventEnvelope.json` (§18.3, D-30), `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04), `events/UsageReported.json` (D-23) — CC-001.
+**Published:** smss-chassis — `libs/smss-chassis/contracts/public-api.md` (library API, artifact `com.smss:smss-chassis`), `events/EventEnvelope.json` (§18.3, D-30), `events/ExceptionRaised.json`, `events/ExceptionResolved.json` (D-04), `events/UsageReported.json` (D-23) — CC-001.
 
-**Published:** smss-loan-math — `contracts/smss-loan-math/public-api.md` (library API and conventions, artifact `com.smss:smss-loan-math`, signature baseline `public-api.txt`), `golden-vectors.json` (golden-vector bundle, also downloadable as `com.smss:smss-loan-math:<version>:golden-vectors@json`, D-17) and its JSON Schema `golden-vectors.schema.json` — CC-002.
+**Published:** smss-loan-math — `libs/smss-loan-math/contracts/public-api.md` (library API and conventions, artifact `com.smss:smss-loan-math`, signature baseline `public-api.txt`), `golden-vectors.json` (golden-vector bundle, also downloadable as `com.smss:smss-loan-math:<version>:golden-vectors@json`, D-17) and its JSON Schema `golden-vectors.schema.json` — CC-002.
 
 ### 18.2 Key endpoints
 

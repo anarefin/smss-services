@@ -11,7 +11,7 @@ import javax.sql.DataSource;
 
 /**
  * Raises and resolves exceptions through the service's outbox in the caller's transaction (D-04):
- * exception.Raised / exception.Resolved, schemas in {@code contracts/smss-chassis/events/}. Each
+ * exception.Raised / exception.Resolved, schemas in {@code libs/smss-chassis/contracts/events/}. Each
  * exception is an outbox aggregate of type {@code exception} whose aggregate_id is the exception_id
  * (Raised is aggregate_seq 1, Resolved 2). The service keeps the exceptions it raised in
  * {@link ExceptionTables#RAISED_EXCEPTION}, which {@link ExceptionStatusHandler} reads.

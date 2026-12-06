@@ -20,7 +20,7 @@ and declare it by coordinates, never as `project(":libs:smss-loan-math")` (D-16,
 | `com.smss:smss-loan-math:<version>:golden-vectors-schema@json` | JSON Schema 2020-12 of the bundle (`smss-loan-math-<version>-golden-vectors-schema.json`) | same |
 
 The bundle's `library.version` always equals the artifact version. Its source of truth is
-`contracts/smss-loan-math/golden-vectors.json`.
+`libs/smss-loan-math/contracts/golden-vectors.json`.
 
 ## Conventions (§15 preamble)
 

@@ -1,6 +1,6 @@
 # documents – Claude Code instructions
 
-This directory is the **documents** package (Platform service). In a session for this package, change only files under `services/documents/` and, for contracts this package owns, `contracts/documents/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
+This directory is the **documents** package (Platform service). In a session for this package, change only files under `services/documents/`: its contracts live in `services/documents/contracts/` and its tickets in `services/documents/issues/`. Anything else goes through `contracts/CHANGE-REQUESTS.md` or an MR by its owner.
 
 @AGENTS.md
 

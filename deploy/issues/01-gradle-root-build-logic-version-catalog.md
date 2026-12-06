@@ -22,6 +22,6 @@
 - Tests: `./gradlew -p build-logic test` (TestKit, names `PC01_*`); root `./gradlew build` also runs them.
 - Service catalog: copy `gradle/templates/service.versions.toml` to `services/<name>/gradle/smss.versions.toml`; accessor `smss<Name>` (e.g. `smssAml.smss.chassis`).
 - Library branch gate: `smssLibrary { requireFullBranchCoverage.set(true) }`. Service line gate is on by default (`-PenforceCoverage=false` local escape only).
-- Contract lint: `lintContracts` on every JVM module with `contracts/<module-name>/`, and at the root over all of `contracts/`.
+- Contract lint: `lintContracts` on every JVM module over its own `<pkg-dir>/contracts/`, and at the root over the `contracts/` folders of the non-JVM packages (`deploy/`, `apps/web-workspace/`, `apps/dfa-android/`).
 - Image: `./gradlew :services:<name>:dockerImage` -> `smss/<name>:dev`.
 - Publish: `./gradlew :libs:<lib>:publish -PsmssRepoUser=... -PsmssRepoPassword=...`; version must be semver; `-SNAPSHOT` goes to `snapshots`, others to `releases`.

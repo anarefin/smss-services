@@ -6,8 +6,8 @@
 # Branch naming:
 #   <service>/<REQ-ID>-name            service branch
 #   contracts/<service>/CC-NNN-name    contract branch
-# Both kinds may also change the package's own tickets in .scratch/<service>/
-# (status updates written by /implement-spec).
+# Both kinds may also change the package's own tickets in <pkg-dir>/issues/
+# (status updates written by /implement-spec). Contracts live in <pkg-dir>/contracts/.
 # Escape hatch for an intentional cross-cutting change: SCOPE_CHECK_SKIP=1
 set -euo pipefail
 
@@ -61,12 +61,12 @@ while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
     "$LEDGER")                LEDGER_TOUCHED=1 ;;
-    "contracts/$PKG/"*)       CONTRACT_TOUCHED=1 ;;
+    "$DIR/contracts/"*)       CONTRACT_TOUCHED=1 ;;
     "$DIR/CONTRACTS.md")      [ "$MODE" = "service" ] && CONTRACT_TOUCHED=1 ;;
+    "$DIR/issues/"*)          ;;  # own tickets; .scratch/INDEX.md and other packages stay out
     "$INDEX_FILE")            [ "$MODE" = "contract" ] || BAD="$BAD $f" ;;
     "$CR_FILE")               [ "$MODE" = "service" ] || BAD="$BAD $f" ;;
     "$DIR/"*)                 [ "$MODE" = "service" ] || BAD="$BAD $f" ;;
-    ".scratch/$PKG/"*)        ;;  # own tickets; .scratch/INDEX.md and other packages stay out
     *)                        BAD="$BAD $f" ;;
   esac
 done <<< "$CHANGED"
@@ -80,7 +80,7 @@ if [ "$LEDGER_TOUCHED" = "1" ]; then
 fi
 
 if [ "$MODE" = "service" ]; then
-  [ "$CONTRACT_TOUCHED" = "0" ] || fail "service branch changes contracts/$PKG/ or $DIR/CONTRACTS.md.
+  [ "$CONTRACT_TOUCHED" = "0" ] || fail "service branch changes $DIR/contracts/ or $DIR/CONTRACTS.md.
 Contract changes go first in their own branch: contracts/$PKG/CC-NNN-name (developer-guide.md §6)."
   if [ -n "$LEDGER_DIFF" ]; then
     OTHER="$(echo "$LEDGER_DIFF" | grep -vE "^[+-]- \[[ x]\] $PKG: " || true)"
@@ -91,7 +91,7 @@ else
   [ "$LEDGER_TOUCHED" = "1" ] || fail "contract branch must update $LEDGER"
   if [ "$CONTRACT_TOUCHED" = "1" ]; then
     echo "$LEDGER_DIFF" | grep -qE '^\+### CC-[0-9]{3}' \
-      || fail "contract branch changes contracts/$PKG/ but adds no '### CC-NNN' section to $LEDGER"
+      || fail "contract branch changes $DIR/contracts/ but adds no '### CC-NNN' section to $LEDGER"
   fi
 fi
 

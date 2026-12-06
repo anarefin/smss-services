@@ -56,5 +56,5 @@ run {
     }
 }
 
-// D-15: OpenAPI 3.1 / JSON Schema lint of this package's contracts/<module-name>/ folder, if any.
-registerContractsLint(layout.settingsDirectory.dir("contracts/${project.name}"))
+// D-15: OpenAPI 3.1 / JSON Schema lint of this package's own <pkg-dir>/contracts/ folder, if any.
+registerContractsLint(layout.projectDirectory.dir("contracts"))

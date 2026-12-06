@@ -2,7 +2,7 @@
 
 **Requirements:** None in SPEC.md (contract only; D-03)
 
-**What to build:** In a contracts/audit CC branch, publish the audit record JSON Schema (actor, mfi_id, action, entity, before/after for changed fields, IP or device, occurred_at, source service), the POST /audit-records delivery endpoint called by cdc-relay, the search and export APIs for internal auditors and BoT examiners, a daily root-hash verification read API, and the reporting view. smss-chassis builds its audit writer against this schema.
+**What to build:** In a services/audit/contracts CC branch, publish the audit record JSON Schema (actor, mfi_id, action, entity, before/after for changed fields, IP or device, occurred_at, source service), the POST /audit-records delivery endpoint called by cdc-relay, the search and export APIs for internal auditors and BoT examiners, a daily root-hash verification read API, and the reporting view. smss-chassis builds its audit writer against this schema.
 
 **Blocked by:** None (can start immediately)
 
