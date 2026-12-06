@@ -13,3 +13,16 @@
 - [ ] Scenarios can run against contract stubs when a service is not ready, and switch to the real service by configuration.
 - [ ] Each scenario writes evidence (requests, responses, simulator inbox/outbox snapshots) to a report.
 - [ ] Smoke scenario: stack up, MFI seeded, clock advanced by one day, health of every service green.
+
+## Comments
+
+- BitsPay comparison, 2026-12-06. These are design notes; keep JUnit 5 as the stack.
+  - **Seeding through APIs only:** BitsPay's seeder never writes to a database. It runs ordered steps, each with a timeout:
+    - `await-platform-ready`: every service ready and every CDC path running
+    - `verify-sandbox-profile`: refuse unless the env profile allows seeding
+    - then the data steps
+
+    Every write uses a deterministic `Idempotency-Key seed-<step>-<n>`, so re-running creates nothing and never moves money twice. The MFI-seeding helper here should behave the same.
+  - **Flow-ordered suites:** BitsPay's API suites run in folders by SRS flow (`00 Setup & health`, `01 …`, …, `99 Destructive`, excluded by default). IDs created by earlier steps are carried to later ones through a git-ignored state file, and secrets are blanked from that file after the run. Output is a JUnit XML report for CI.
+  - **Slow tests:** tests that wait on clock advances are tagged slow and skipped by default.
+  - **Reset between suites:** the full stack reset (platform-compose#11) plus provider-sim per-MFI reset (provider-sim#03).

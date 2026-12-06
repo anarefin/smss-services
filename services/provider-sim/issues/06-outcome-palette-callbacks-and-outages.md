@@ -17,3 +17,10 @@
 - [ ] Callback timing uses the simulated clock so the scenario replays deterministically (SIM-005)
 - [ ] Open question: how the per-profile HMAC signing secret is shared between provider-sim and integration-hub (Vault path, onboarding)
 - [ ] Tests named after SIM-004; coverage ≥90 % lines on the service package
+
+## Comments
+
+- BitsPay comparison, 2026-12-06. These are design notes; SPEC.md (SIM-004) takes precedence.
+  - BitsPay's scenario modes map onto this palette: `FAIL` with `params.httpStatus` (400–599), `DELAY` with `delayMs`, `TIMEOUT` with `holdMs` capped at 30 s, `DROP_WEBHOOK` and `DUPLICATE_WEBHOOK`.
+  - Its `TIMEOUT` cap keeps test threads from hanging. Consider a configurable ceiling for the timeout outcome here.
+  - Webhooks are delivered by a separate service with retries (`WebhookDeliveryService`), so a dropped or delayed callback does not block the request thread.

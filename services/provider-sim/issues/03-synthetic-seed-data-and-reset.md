@@ -17,3 +17,10 @@
 - [ ] `POST /sim/v1/reset?mfi=` restores only that MFI's simulator state to its seed; other MFIs' state is unchanged; requires Idempotency-Key; audited
 - [ ] RLS test for every new seed table (registry, credit profiles, wallets, accounts, policies)
 - [ ] Coverage ≥90 % lines on the service package; tests named after SIM-008
+
+## Comments
+
+- BitsPay comparison, 2026-12-06. These are design notes; SPEC.md (SIM-008) and DECISIONS.md take precedence.
+  - Make the seed safe to re-run: seeding an MFI that already has state is a no-op, not a duplicate. BitsPay's seeder uses a deterministic `Idempotency-Key seed-<step>-<n>` for every write.
+  - Hold readiness until the seed has finished, so a dependent's `depends_on: service_healthy` and the qa-e2e harness never see a half-seeded simulator.
+  - Reset keeps simulator state consistent with what the platform already booked. BitsPay's mock never resets bank state alone; only the full stack reset wipes it. Consider rejecting a per-MFI reset while that MFI still has open platform operations, or document the risk.

@@ -1,6 +1,6 @@
 # Open questions still inside tickets
 
-92 questions. Tickets are marked ready-for-agent; an implementing agent stops at the open-question criterion and asks (root CLAUDE.md).
+93 questions. Tickets are marked ready-for-agent; an implementing agent stops at the open-question criterion and asks (root CLAUDE.md).
 
 ## aml (4)
 
@@ -121,10 +121,11 @@
 - [04: Per-provider settlement and finality rules](../services/payment-tracker/issues/04-per-provider-finality-rules.md): confirm whether finality rules are owned and served by integration-hub's provider profile (and fetched) or configured in payment-tracker; the SPEC says "configuration per provider" without naming the owner.
 - [05: Settlement evidence and the three independent facts (accepted, settled, reconciled)](../services/payment-tracker/issues/05-settlement-evidence-and-the-three-facts.md): the mechanism by which Finance reports a reconciliation match (FR-SHR-041 "reconciled") is not in any contract; implement the reconciled fact only once the change request raised in #01 is resolved.
 
-## platform-compose (2)
+## platform-compose (3)
 
 - [06: Backups with point-in-time recovery, restore test and recovery evidence](../deploy/issues/06-backups-pitr-recovery-evidence.md): NFR-AVL-007 requires synchronous commit to a standby, which D-14 excludes from this edition; confirm that documenting it as a production target is acceptable for go-live evidence.
 - [07: Per-MFI status page, incident notices and planned-maintenance announcements](../deploy/issues/07-status-page-maintenance-notices.md): NFR-AVL-002 says maintenance is "outside 22:00–05:00 EAT"; confirm whether maintenance is allowed only inside 22:00–05:00 (night window) or only outside it.
+- [10: `minimal` and `core` Compose profiles with optional dependencies](../deploy/issues/10-minimal-compose-profile.md): which services make up `minimal` (proposed: institution-iam, rule-engine, customer-origination, loan-servicing, collections, payment-tracker, finance, integration-hub, provider-sim, cdc-relay, audit) and the memory target (proposed ≤ 6 GB [Default]).
 
 ## provider-sim (3)
 
