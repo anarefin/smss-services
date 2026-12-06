@@ -6,11 +6,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Audit record schema lists the action vocabulary: login, failed login, sensitive view, create, update, approval, rejection, export, configuration change, support access, DFA sync.
-- [ ] POST /audit-records is documented as relay-only (service JWT) and idempotent by record ID.
-- [ ] Search uses cursor pagination and explicit filters; export is a state-changing call with Idempotency-Key.
-- [ ] Reporting view published (D-09).
-- [ ] CONTRACTS-INDEX row and CC ledger section with PENDING lines for smss-chassis, cdc-relay, institution-iam and web-workspace.
-- [ ] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+- [x] Audit record schema lists the action vocabulary: login, failed login, sensitive view, create, update, approval, rejection, export, configuration change, support access, DFA sync.
+- [x] POST /audit-records is documented as relay-only (service JWT) and idempotent by record ID.
+- [x] Search uses cursor pagination and explicit filters; export is a state-changing call with Idempotency-Key.
+- [x] Reporting view published (D-09).
+- [x] CONTRACTS-INDEX row and CC ledger section with PENDING lines for smss-chassis, cdc-relay, institution-iam and web-workspace.
+- [x] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+  - Note: list/search endpoints derived from SPEC.md and web-workspace#19 and shipped in CC-004; to be re-checked against the web-workspace#01 screen map once it is published.

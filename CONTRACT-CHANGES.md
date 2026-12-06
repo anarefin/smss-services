@@ -32,6 +32,7 @@ The single record of every **published** contract change and of which consuming 
 | CC-001 | 2026-12-05 | smss-chassis | smss-chassis public API 0.1.0 (`libs/smss-chassis/contracts/public-api.md`, `public-api.txt`) + §18.3 envelope, `exception.Raised`, `exception.Resolved`, `platform.UsageReported` — `libs/smss-chassis/contracts/events/*.json` | ADDITIVE | — → 0.1.0 / schemas v1 | smss-chassis#01, D-16, D-30, D-04, D-23 | PROPOSED |
 | CC-002 | 2026-12-05 | smss-loan-math | smss-loan-math public API 0.1.0 (`libs/smss-loan-math/contracts/public-api.md`, `public-api.txt`) + golden-vector bundle `libs/smss-loan-math/contracts/golden-vectors.json` and schema `golden-vectors.schema.json` | ADDITIVE | — → 0.1.0 / bundle 0.1.0 | smss-loan-math#01, §15, D-17, D-32 | PROPOSED |
 | CC-003 | 2026-12-06 | institution-iam | institution-iam API v1 (`services/institution-iam/contracts/openapi.yaml`) + events `institution.BranchDayOpened`, `BranchDayClosed`, `BranchDayProvisionallyClosed`, `DeviceEnrolled`, `DeviceBlocked`, `CentreChanged`, `PortfolioTransferred`, `TaskDecided`, `MfiStatusChanged`, `TenantPlacementChanged` — `services/institution-iam/contracts/events/*.json` + `reporting-view.yaml` | ADDITIVE | — → API 1.0.0 / schemas v1 / view 1 | institution-iam#01, CR #1, CR #12, D-09, D-11, D-12, D-18, D-20, D-22, D-23, D-24, G1, G3, G8 | PROPOSED |
+| CC-004 | 2026-12-06 | audit | audit API v1 (`services/audit/contracts/openapi.yaml`) + audit record schema `audit.RecordWritten` — `services/audit/contracts/events/AuditRecord.json` + `reporting-view.yaml` | ADDITIVE | — → API 1.0.0 / schema v1 / view 1 | audit#01, D-03, D-04, D-09, D-14, D-23, G8 | PROPOSED |
 
 ## Changes
 
@@ -144,5 +145,28 @@ The single record of every **published** contract change and of which consuming 
 - [ ] provider-sim: PENDING — — —
 - [ ] rule-engine: PENDING — — —
 - [ ] sector-reports: PENDING — — —
+- [ ] smss-chassis: PENDING — — —
+- [ ] web-workspace: PENDING — — —
+
+### CC-004 — Publish the audit contract (OpenAPI, audit record schema, reporting view)
+
+- **Owner:** audit
+- **Contract file(s):** `services/audit/contracts/openapi.yaml`, `services/audit/contracts/events/AuditRecord.json`, `services/audit/contracts/reporting-view.yaml`
+- **Kind / version:** ADDITIVE (first publication), API `/api/audit/v1` 1.0.0, audit record schema version 1 (`event_type` `audit.RecordWritten`, `event_version` 1), reporting view version 1
+- **Source:** audit#01 / D-03, D-04, D-09, D-14, D-23 / proposal G8
+- **Contract MR:** `contracts/audit/CC-004-publish-audit` (!—)
+- **What changed:** first audit contract. The audit record JSON Schema (§18.3 envelope, payload: `record_id` = envelope `event_id`, `mfi_id` = envelope `mfi_id`, `scope` TENANT/PLATFORM, `source_service`, `occurred_at`, `action` in the FR-SHR-070 vocabulary LOGIN, LOGIN_FAILED, SENSITIVE_VIEW, CREATE, UPDATE, APPROVAL, REJECTION, EXPORT, CONFIGURATION_CHANGE, SUPPORT_ACCESS, DFA_SYNC, optional `action_detail`, structured `actor`, `entity_type` / `entity_id`, `before` / `after` of changed fields only (masked by the chassis), `ip_address`, `device_id`, `user_agent`, `visibility_class` STANDARD/AML_RESTRICTED, optional `context`). OpenAPI 3.1: `POST /audit-records`, relay-only (client `cdc-relay`), idempotent by `record_id` (same content → 200 replay, other content → 409 AUDIT_RECORD_CONFLICT), tenant from the record's `mfi_id`, which must equal the envelope's (422 AUDIT_MFI_MISMATCH); cursor-paginated search `GET /audit-records` with required date range and explicit filters, and `GET /audit-records/{id}` with chain position; export as `POST /exports` with `Idempotency-Key` (format CSV or JSONL, async job with root-hash manifest, file stored through documents) plus `GET /exports`, `GET /exports/{id}`; daily root-hash reads and verification per MFI and day (`GET /root-hashes`, `GET /root-hashes/{date}` with root hash, previous root hash, record count, WORM object reference and latest result; `POST`/`GET /root-hashes/{date}/verifications`); `POST /events` (smss-chassis inbox). Search, export and root hashes are for internal-auditor, bot-examiner and external-auditor of the token's MFI (403 AUDIT_ROLE_REQUIRED otherwise); sse-operator only for platform-tenant records. Role-based visibility [Default], configurable: bot-examiner (and, pending confirmation, external-auditor) do not see AML_RESTRICTED records (tipping-off). Hash-chain algorithm `SMSS-AUDIT-CHAIN-1` (EAT day of append, gapless seq, SHA-256 over RFC 8785 canonical JSON, day root to MinIO WORM) is in `info.description`. Problem-code catalogue `components.x-problem-codes`. Reporting view: `audit_record` (without before/after, context, IP, device, user agent), `audit_daily_root`, `audit_export` (D-09). audit publishes no event of its own.
+- **Differences from smss-chassis `AuditEntry` (0.x, INCUBATING):** the chassis record has `action`, `entityType`, `entityId`, `before`, `after`, `ipOrDevice` and the writer adds actor, mfi_id and timestamp. This schema also needs `record_id`, `scope`, `source_service`, `action_detail`, `ip_address` and `device_id` as two fields instead of `ipOrDevice`, `user_agent`, `visibility_class`, `context` and the structured `actor` (type, user_id, username, roles, client_id, on_behalf_of, support_access_grant_id).
+- **Open items** (details in `services/audit/CONTRACTS.md`): export file storage through documents (documents#01 not published, so only `document_id` is defined); platform-tenant convention for records without an MFI (`audit.platform-mfi-id`); relay tenant taken from the record (audit#03); external-auditor and internal-auditor visibility defaults; screen map (G8) not yet published by web-workspace#01. G8 is a proposal in `.scratch/DECISIONS-PROPOSED.md`, not a decision.
+- **What consumers must do:** code and stub against the published files. smss-chassis extends `AuditEntry` / `AuditWriter` (smss-chassis#09) so each audit_outbox row validates against `events/AuditRecord.json`, with actor, IP, device and user agent from the request context and `visibility_class` settable by the caller (default STANDARD). cdc-relay delivers each audit_outbox row to `POST /audit-records` with its client-credentials token, treats 200/201 as delivered and retries / dead-letters anything else (cdc-relay#07). institution-iam writes LOGIN / LOGIN_FAILED records from the Keycloak event listener in this schema (`source_service` institution-iam) and never issues the platform tenant id. aml marks its case, alert, screening-review and STR records `AML_RESTRICTED`. collections writes DFA_SYNC records for accepted device syncs. web-workspace writes SENSITIVE_VIEW and EXPORT records (AML screens as `AML_RESTRICTED`) and builds the audit search, export and integrity screens (web-workspace#19) on the search, export and root-hash endpoints. compliance-reporting reads only the columns in `reporting-view.yaml`. Mark `N/A` with a reason if unused.
+- **Old version removal (BREAKING only):** n/a
+
+**Consumer adoption**
+
+- [ ] aml: PENDING — — —
+- [ ] cdc-relay: PENDING — — —
+- [ ] collections: PENDING — — —
+- [ ] compliance-reporting: PENDING — — —
+- [ ] institution-iam: PENDING — — —
 - [ ] smss-chassis: PENDING — — —
 - [ ] web-workspace: PENDING — — —

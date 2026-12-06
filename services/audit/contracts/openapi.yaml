@@ -1,0 +1,1544 @@
+# audit OpenAPI 3.1 contract (CC-004). Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: audit API
+  version: 1.0.0
+  summary: Append-only audit log (record delivery), search and export for internal auditors and BoT examiners, daily
+    root-hash chain and verification.
+  description: |-
+    Published by audit (CC-004). Requirements FR-SHR-070 (append-only log), FR-SHR-071 (daily hash chain, WORM root
+    hash), FR-SHR-072 (search and export for the MFI's internal auditors and BoT examiners); decisions D-03 (audit
+    outbox per service, delivered by cdc-relay), D-04, D-09, D-14, D-23. Conventions follow SRS §18.1 and
+    smss-chassis `public-api.md` (HTTP conventions):
+
+    - **Tenancy.** Search, export and root-hash endpoints take the tenant from the token's `mfi_id` claim only; there is
+      no `mfi_id` parameter. A record, export or day of another MFI is `404 NOT_FOUND` (never disclosed). The only
+      exception is `POST /audit-records`: the relay's service token has no tenant, so the tenant is the record's
+      `mfi_id`, which must equal the delivery envelope's `mfi_id` (`422 AUDIT_MFI_MISMATCH`); see open items in
+      `services/audit/CONTRACTS.md` (audit#03).
+
+    - **Who may read.** Search, record reads, exports and root hashes are open to `internal-auditor` (whole MFI,
+      read-only), `bot-examiner` and `external-auditor` (time-boxed guest tokens issued for the MFI, FR-SHR-072 and
+      SHARED-CORE §3.1). Any other role gets `403 AUDIT_ROLE_REQUIRED`. `sse-operator` (token without `mfi_id`) acts
+      only on the platform tenant (records with `scope: PLATFORM`); it never sees MFI records. Role-to-endpoint
+      mapping is configuration ([Default] as stated here).
+
+    - **Visibility classes (tipping-off).** Every record carries `visibility_class` (`STANDARD`, `AML_RESTRICTED`).
+      Roles listed in configuration `audit.visibility.hidden-classes` do not see records of the hidden classes in
+      search, record read or export: they are silently left out (a direct read is `404 NOT_FOUND`), and nothing in a
+      response reveals that they exist. [Default], configurable: `bot-examiner` and `external-auditor` do not see
+      `AML_RESTRICTED`; `internal-auditor` sees every class (SHARED-CORE §3.2 gives the internal auditor R (M) on AML
+      cases).
+
+    - **Writes.** `POST /exports` and `POST /root-hashes/{partitionDate}/verifications` require `Idempotency-Key`.
+      `POST /audit-records` and `POST /events` are relay deliveries, idempotent by `record_id` / `event_id` (the
+      envelope `event_id`), and do not need the header. Nothing in this API updates or deletes an audit record: there
+      is no PUT, PATCH or DELETE (FR-SHR-070).
+
+    - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
+      `components.x-problem-codes` and each operation lists its codes in `x-problem-codes`.
+
+    - **Lists.** Cursor pagination `?limit&cursor` (max 500), response `{items, next_cursor}`, explicit filters,
+      no unbounded queries.
+
+    - **Values.** Dates `YYYY-MM-DD`; timestamps UTC with offset; members snake_case; hashes lower-case hex SHA-256.
+
+    - **Hash chain (FR-SHR-071), algorithm `SMSS-AUDIT-CHAIN-1`.** Records are chained per MFI and per daily
+      partition. `partition_date` is the calendar day in Africa/Dar_es_Salaam (EAT) of `received_at` (audit's append
+      time from the chassis clock, SIM-007), so a record arriving late for a closed day goes into the current day with
+      its original `occurred_at`; closed days never change. Within a partition records get `seq` 1, 2, 3 … without
+      gaps. `record_hash = SHA-256(previous_record_hash_hex || "\n" || canonical_json(record))`, where
+      `canonical_json` is RFC 8785 (JCS) over the stored record fields (`record_id`, `mfi_id`, `scope`,
+      `source_service`, `occurred_at`, `received_at`, `partition_date`, `seq`, `action`, `action_detail`, `actor`,
+      `entity_type`, `entity_id`, `before`, `after`, `ip_address`, `device_id`, `user_agent`, `visibility_class`,
+      `context`, `correlation_id`), and the first record's `previous_record_hash` is the previous day's root hash.
+      At day close (chassis clock) the day is sealed: `root_hash` = the last record's `record_hash`, or for a day
+      with no records `SHA-256(previous_root_hash_hex || "\n" || partition_date)`. The first day of an MFI chains to
+      64 zeros. The root hash, previous root hash and record count are written once to the MinIO object-lock (WORM)
+      bucket; a second write for the same day is refused.
+
+    - **Events.** audit writes its own audit records (e.g. EXPORT, verification runs) through the smss-chassis audit
+      writer, raises and resolves exceptions with `exception.Raised` / `exception.Resolved` (D-04; e.g.
+      `AUDIT_CHAIN_BROKEN` when a verification fails) and publishes `platform.UsageReported` (D-23), all with the
+      smss-chassis schemas. It publishes no event of its own.
+
+    - **x-callers** names the intended callers (Keycloak roles or client ids); it documents, the token decides.
+servers:
+- url: /api/audit/v1
+  description: Base path (§18.1), behind APISIX.
+security:
+- keycloak: []
+tags:
+- name: Record delivery
+- name: Search
+- name: Export
+- name: Root hashes
+- name: Event inbox
+paths:
+  /audit-records:
+    post:
+      operationId: appendAuditRecord
+      summary: Append one audit record (relay delivery)
+      tags:
+      - Record delivery
+      description: |-
+        Delivery endpoint for audit_outbox rows (D-03), called only by cdc-relay with its Keycloak client-credentials
+        token (client `cdc-relay`, no tenant; any other caller gets 403 FORBIDDEN). The body is the §18.3 envelope with
+        an `audit.RecordWritten` payload, schema `events/AuditRecord.json`.
+
+        - The tenant is the payload `mfi_id`; it must equal the envelope `mfi_id`, else `422 AUDIT_MFI_MISMATCH` (no
+          record is stored). The record is stored under that tenant with RLS.
+        - Idempotent by `record_id` (= envelope `event_id`): a redelivery with the same content returns `200` with the
+          stored receipt and `Idempotent-Replayed: true`, and nothing is appended; the same `record_id` with different
+          content is `409 AUDIT_RECORD_CONFLICT` (the stored record is kept, and an exception is raised for the
+          producing service). Content is compared on the canonical JSON of the payload.
+        - `2xx` is returned only after the record is committed to the chain, so the relay retries anything else.
+        - `Idempotency-Key` is not required (the record id is the key); if sent it must equal `record_id`.
+
+        Requirements: FR-SHR-070, D-03.
+
+        Stable problem codes: `VALIDATION_FAILED`, `AUDIT_MFI_MISMATCH`, `AUDIT_RECORD_CONFLICT`, `UNAUTHENTICATED`,
+        `FORBIDDEN`, `REQUEST_TOO_LARGE`, `INTERNAL_ERROR`.
+      x-callers:
+      - cdc-relay
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - AUDIT_MFI_MISMATCH
+      - AUDIT_RECORD_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - REQUEST_TOO_LARGE
+      - INTERNAL_ERROR
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Optional; if present it must equal the payload record_id (else 400 VALIDATION_FAILED).
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./events/AuditRecord.json
+      responses:
+        '201':
+          description: Appended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppendReceipt'
+        '200':
+          description: Redelivery of a stored record with the same content; nothing appended.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppendReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: searchAuditRecords
+      summary: Search the MFI's audit log
+      tags:
+      - Search
+      description: |-
+        Cursor-paginated search over the caller's MFI (token `mfi_id`), newest first (`occurred_at` desc, then
+        `record_id` desc). `occurred_from` and `occurred_to` are required; the range may not exceed
+        `audit.search.max-range-days` ([Default] 366 days, configurable), else `400 SEARCH_RANGE_TOO_WIDE`. Every other
+        filter is optional and combined with AND; repeating `action` means any of them. Records of classes hidden from
+        the caller's role are left out without trace (see API description). Personal data in `before`, `after` and
+        `context` is as masked by the producer's chassis (FR-SHR-091). Running a search is not itself audited; opening
+        a record is not either (the audit log is the record); exports are.
+
+        Used by the web-workspace audit search screen (web-workspace#19, G8).
+
+        Requirements: FR-SHR-072.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `SEARCH_RANGE_TOO_WIDE`, `UNAUTHENTICATED`,
+        `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - SEARCH_RANGE_TOO_WIDE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/OccurredFrom'
+      - $ref: '#/components/parameters/OccurredTo'
+      - $ref: '#/components/parameters/ActorId'
+      - $ref: '#/components/parameters/ActorType'
+      - $ref: '#/components/parameters/ActionFilter'
+      - $ref: '#/components/parameters/ActionDetail'
+      - $ref: '#/components/parameters/EntityType'
+      - $ref: '#/components/parameters/EntityId'
+      - $ref: '#/components/parameters/SourceService'
+      - $ref: '#/components/parameters/IpAddress'
+      - $ref: '#/components/parameters/DeviceId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/SupportAccessGrantId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/AuditRecordView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /audit-records/{recordId}:
+    get:
+      operationId: getAuditRecord
+      summary: Get one audit record with its chain position
+      tags:
+      - Search
+      description: |-
+        One record of the caller's MFI, with `partition_date`, `seq`, `record_hash` and `previous_record_hash`. A record
+        of another MFI, or of a class hidden from the caller's role, is `404 NOT_FOUND`.
+
+        Requirements: FR-SHR-071, FR-SHR-072.
+
+        Stable problem codes: `UNAUTHENTICATED`, `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RecordId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditRecordView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /exports:
+    post:
+      operationId: requestAuditExport
+      summary: Request an export of audit records
+      tags:
+      - Export
+      description: |-
+        Starts an asynchronous export of the records matching `filters` (same filters and range limit as the search,
+        same visibility rules for the requesting role) in `CSV` or `JSONL`. Returns `202` with the export job; poll
+        `GET /exports/{exportId}`. The export writes its own audit record (action `EXPORT`, entity_type `audit_export`,
+        filters and format in `context`) in the same transaction as the job. The finished file is stored through the
+        documents service (audit#05) and the job then carries `document_id`; the manifest lists the root hashes of
+        every day the export covers so the examiner can check integrity. An export larger than
+        `audit.export.max-records` ([Default] 1 000 000, configurable) is refused with `422 EXPORT_TOO_LARGE`.
+
+        File layout: `CSV` (RFC 4180, UTF-8, header row) with one row per record and the columns `record_id`,
+        `occurred_at`, `received_at`, `partition_date`, `seq`, `mfi_id`, `scope`, `source_service`, `action`,
+        `action_detail`, `actor_type`, `actor_user_id`, `actor_username`, `actor_roles` (semicolon-separated),
+        `actor_client_id`, `actor_on_behalf_of`, `support_access_grant_id`, `entity_type`, `entity_id`, `before`,
+        `after`, `context` (each a JSON string), `ip_address`, `device_id`, `user_agent`, `visibility_class`,
+        `correlation_id`, `record_hash`, `previous_record_hash`; `JSONL` with one `AuditRecordView` per line. Order:
+        `partition_date`, `seq`.
+
+        Used by the web-workspace audit search screen (web-workspace#19, G8).
+
+        Requirements: FR-SHR-072.
+
+        Stable problem codes: `VALIDATION_FAILED`, `SEARCH_RANGE_TOO_WIDE`, `IDEMPOTENCY_KEY_REQUIRED`,
+        `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `EXPORT_TOO_LARGE`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - SEARCH_RANGE_TOO_WIDE
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - EXPORT_TOO_LARGE
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+      responses:
+        '202':
+          description: Accepted; the job runs asynchronously.
+          headers:
+            Location:
+              description: /api/audit/v1/exports/{exportId}
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listAuditExports
+      summary: List export jobs
+      tags:
+      - Export
+      description: |-
+        Export jobs of the caller's MFI, newest first. `internal-auditor` sees every export of the MFI; `bot-examiner`
+        and `external-auditor` see only their own ([Default], configurable).
+
+        Requirements: FR-SHR-072.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `AUDIT_ROLE_REQUIRED`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - INTERNAL_ERROR
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/ExportStatus'
+      - name: requested_by
+        in: query
+        required: false
+        description: Keycloak sub of the requester.
+        schema:
+          type: string
+          maxLength: 100
+      - name: requested_from
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Timestamp'
+      - name: requested_to
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Timestamp'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /exports/{exportId}:
+    get:
+      operationId: getAuditExport
+      summary: Get an export job and its manifest
+      tags:
+      - Export
+      description: |-
+        Status of one export; when `COMPLETED`, `document_id`, `file_sha256`, `record_count` and the manifest of root
+        hashes for the days covered. Another MFI's export, or another user's for roles that see only their own, is
+        `404 NOT_FOUND`.
+
+        Requirements: FR-SHR-072, FR-SHR-071.
+
+        Stable problem codes: `UNAUTHENTICATED`, `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - name: exportId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /root-hashes:
+    get:
+      operationId: listDailyRoots
+      summary: List daily root hashes and their verification status
+      tags:
+      - Root hashes
+      description: |-
+        One row per sealed daily partition of the caller's MFI between `from_date` and `to_date` (inclusive, at most
+        `audit.search.max-range-days`, [Default] 366), newest first. The current, unsealed day is not listed.
+
+        Used by the web-workspace audit integrity view (web-workspace#19, G8).
+
+        Requirements: FR-SHR-071.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `SEARCH_RANGE_TOO_WIDE`, `UNAUTHENTICATED`,
+        `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - SEARCH_RANGE_TOO_WIDE
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - INTERNAL_ERROR
+      parameters:
+      - name: from_date
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/Date'
+      - name: to_date
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/Date'
+      - name: verification_status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/VerificationStatus'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DailyRoot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /root-hashes/{partitionDate}:
+    get:
+      operationId: getDailyRoot
+      summary: Get one day's root hash, WORM reference and last verification
+      tags:
+      - Root hashes
+      description: |-
+        The sealed partition of the caller's MFI for `partitionDate` (EAT). A day not yet sealed is
+        `409 PARTITION_NOT_SEALED`; a day before the MFI's first partition is `404 NOT_FOUND`.
+
+        Requirements: FR-SHR-071.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `NOT_FOUND`,
+        `PARTITION_NOT_SEALED`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - NOT_FOUND
+      - PARTITION_NOT_SEALED
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/PartitionDate'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyRoot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /root-hashes/{partitionDate}/verifications:
+    post:
+      operationId: verifyDailyRoot
+      summary: Verify one day's chain against the WORM root hash
+      tags:
+      - Root hashes
+      description: |-
+        Recomputes the day's chain from the stored records (algorithm in the API description), reads the root object
+        from the WORM bucket and compares: `VERIFIED` when every record hash, the chain link to the previous day and
+        the root match; `BROKEN` when any differ (the first failing `seq` is reported, and audit raises
+        `exception.Raised` `AUDIT_CHAIN_BROKEN`, D-04); `WORM_OBJECT_MISSING` when the WORM object cannot be read.
+        Synchronous; returns `201` with the result. The run is stored and audited. A scheduled job verifies every day
+        as well ([Default] the previous day each night, configurable).
+
+        Requirements: FR-SHR-071.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `AUDIT_ROLE_REQUIRED`, `NOT_FOUND`, `PARTITION_NOT_SEALED`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - NOT_FOUND
+      - PARTITION_NOT_SEALED
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/PartitionDate'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Verification run recorded.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Verification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listDailyRootVerifications
+      summary: List the verification runs of one day
+      tags:
+      - Root hashes
+      description: |-
+        Every verification run of the day (scheduled and on request), newest first.
+
+        Requirements: FR-SHR-071.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `AUDIT_ROLE_REQUIRED`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - internal-auditor
+      - bot-examiner
+      - external-auditor
+      - sse-operator (platform tenant only)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - AUDIT_ROLE_REQUIRED
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/PartitionDate'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Verification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /events:
+    post:
+      operationId: receiveEvents
+      summary: Event inbox (cdc-relay delivery)
+      tags:
+      - Event inbox
+      description: |-
+        The smss-chassis inbox endpoint (`EventsEndpoint`, smss-chassis `public-api.md` "Inbox and POST /events"):
+        only the `cdc-relay` client-credentials token is accepted; the body is one §18.3 envelope
+        (`smss-chassis/events/EventEnvelope.json`); `204` only after the inbox row and the handler's work committed,
+        also for a redelivered `event_id`; non-2xx when the handler fails, so the relay retries. Unknown envelope and
+        payload fields are ignored; unsubscribed event types are acknowledged with `204` and not acted on.
+
+        Event types audit acts on: `customer.MemberReady`, `origination.LoanApproved`, `compliance.ReturnReady`,
+        `compliance.ReturnSubmitted`, `compliance.FileRejected` (§18.4; each is appended to the log as an audit
+        record with `actor.type` `SERVICE`, `source_service` the envelope source, `occurred_at` the envelope's, and
+        `record_id` derived from the `event_id`), and `exceptions.StatusChanged` for exceptions audit raised (D-04).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+      x-callers:
+      - cdc-relay
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../libs/smss-chassis/contracts/events/EventEnvelope.json
+      responses:
+        '204':
+          description: Committed to the inbox (or a redelivery).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    keycloak:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Keycloak realm smss access token (FR-SHR-020/021): users via OIDC code + PKCE through the web-workspace
+        BFF; guest roles (bot-examiner, external-auditor) carry a time-boxed token for one MFI; services via client credentials
+        (D-14). Claims used: sub, mfi_id, roles, azp (calling service).'
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'UUID chosen by the caller, required on every state-changing POST (§18.1, smss-chassis IdempotencyFilter).
+        A replay returns the stored response with Idempotent-Replayed: true; reuse with another body or principal gives 409
+        IDEMPOTENCY_CONFLICT. Kept 7 days [Default].'
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size 1..500 (default 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque next_cursor from the previous page; the other query parameters must be unchanged.
+      schema:
+        type: string
+    RecordId:
+      name: recordId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    PartitionDate:
+      name: partitionDate
+      in: path
+      required: true
+      description: Daily partition, calendar day in EAT (Africa/Dar_es_Salaam).
+      schema:
+        $ref: '#/components/schemas/Date'
+    OccurredFrom:
+      name: occurred_from
+      in: query
+      required: true
+      description: Inclusive lower bound on occurred_at.
+      schema:
+        $ref: '#/components/schemas/Timestamp'
+    OccurredTo:
+      name: occurred_to
+      in: query
+      required: true
+      description: Exclusive upper bound on occurred_at.
+      schema:
+        $ref: '#/components/schemas/Timestamp'
+    ActorId:
+      name: actor_id
+      in: query
+      required: false
+      description: Matches actor.user_id, actor.on_behalf_of or (for SERVICE actors) actor.client_id exactly.
+      schema:
+        type: string
+        maxLength: 100
+    ActorType:
+      name: actor_type
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/ActorType'
+    ActionFilter:
+      name: action
+      in: query
+      required: false
+      description: One or more actions (repeat the parameter); any of them matches.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 11
+        items:
+          $ref: '#/components/schemas/AuditAction'
+    ActionDetail:
+      name: action_detail
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 100
+    EntityType:
+      name: entity_type
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 100
+    EntityId:
+      name: entity_id
+      in: query
+      required: false
+      description: Exact match; combine with entity_type for one record's history.
+      schema:
+        type: string
+        maxLength: 200
+    SourceService:
+      name: source_service
+      in: query
+      required: false
+      schema:
+        type: string
+        pattern: ^[a-z][a-z0-9-]*$
+    IpAddress:
+      name: ip_address
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 45
+    DeviceId:
+      name: device_id
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 100
+    CorrelationId:
+      name: correlation_id
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 200
+    SupportAccessGrantId:
+      name: support_access_grant_id
+      in: query
+      required: false
+      description: Every record written under one SSE support-access grant (FR-SHR-005).
+      schema:
+        type: string
+        maxLength: 100
+  headers:
+    IdempotentReplayed:
+      description: true when the response is a replay of a stored one.
+      schema:
+        type: string
+        enum:
+        - 'true'
+  responses:
+    BadRequest:
+      description: VALIDATION_FAILED, INVALID_PAGINATION, SEARCH_RANGE_TOO_WIDE or IDEMPOTENCY_KEY_REQUIRED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unauthenticated:
+      description: 'UNAUTHENTICATED (WWW-Authenticate: Bearer).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: FORBIDDEN (wrong client or no data scope) or AUDIT_ROLE_REQUIRED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: NOT_FOUND; also for records of another MFI or of a class hidden from the caller (never reveals they
+        exist).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Conflict:
+      description: 'See the operation''s x-problem-codes: AUDIT_RECORD_CONFLICT, IDEMPOTENCY_CONFLICT, PARTITION_NOT_SEALED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooLarge:
+      description: REQUEST_TOO_LARGE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unprocessable:
+      description: 'See the operation''s x-problem-codes: AUDIT_MFI_MISMATCH, EXPORT_TOO_LARGE.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    InternalError:
+      description: INTERNAL_ERROR.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+    MfiId:
+      type: string
+      format: uuid
+      readOnly: true
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+      description: 'Tenant id: platform-issued UUIDv7 (FR-PLT-004), read-only, never accepted from a user request. Platform
+        records carry the configured platform tenant id.'
+    Date:
+      type: string
+      format: date
+      examples:
+      - '2026-12-05'
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC timestamp with offset.
+      examples:
+      - '2026-12-05T07:30:00Z'
+    Sha256Hex:
+      type: string
+      pattern: ^[0-9a-f]{64}$
+      description: SHA-256 digest, lower-case hex.
+    AuditAction:
+      type: string
+      enum:
+      - LOGIN
+      - LOGIN_FAILED
+      - SENSITIVE_VIEW
+      - CREATE
+      - UPDATE
+      - APPROVAL
+      - REJECTION
+      - EXPORT
+      - CONFIGURATION_CHANGE
+      - SUPPORT_ACCESS
+      - DFA_SYNC
+      description: FR-SHR-070 vocabulary; see events/AuditRecord.json.
+    ActorType:
+      type: string
+      enum:
+      - USER
+      - SERVICE
+      - SYSTEM
+      - ANONYMOUS
+    VisibilityClass:
+      type: string
+      enum:
+      - STANDARD
+      - AML_RESTRICTED
+    ExportFormat:
+      type: string
+      enum:
+      - CSV
+      - JSONL
+      description: CSV (text/csv) or JSON Lines (application/x-ndjson). Layout in POST /exports.
+    ExportStatus:
+      type: string
+      enum:
+      - QUEUED
+      - RUNNING
+      - COMPLETED
+      - FAILED
+    VerificationStatus:
+      type: string
+      enum:
+      - NOT_VERIFIED
+      - VERIFIED
+      - BROKEN
+      - WORM_OBJECT_MISSING
+      description: NOT_VERIFIED only on a sealed day no run has checked yet.
+    AppendReceipt:
+      type: object
+      required:
+      - record_id
+      - mfi_id
+      - partition_date
+      - seq
+      - record_hash
+      - received_at
+      properties:
+        record_id:
+          $ref: '#/components/schemas/Uuid'
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        partition_date:
+          $ref: '#/components/schemas/Date'
+        seq:
+          type: integer
+          minimum: 1
+        record_hash:
+          $ref: '#/components/schemas/Sha256Hex'
+        received_at:
+          $ref: '#/components/schemas/Timestamp'
+    Actor:
+      type: object
+      required:
+      - type
+      - roles
+      properties:
+        type:
+          $ref: '#/components/schemas/ActorType'
+        user_id:
+          type:
+          - string
+          - 'null'
+        username:
+          type:
+          - string
+          - 'null'
+        roles:
+          type: array
+          items:
+            type: string
+        client_id:
+          type:
+          - string
+          - 'null'
+        on_behalf_of:
+          type:
+          - string
+          - 'null'
+        support_access_grant_id:
+          type:
+          - string
+          - 'null'
+    AuditRecordView:
+      type: object
+      description: A stored audit record as returned by search, record read and JSONL export. Fields are those of the
+        delivered payload (events/AuditRecord.json) plus the chain fields set by audit. Never changes once stored.
+      required:
+      - record_id
+      - mfi_id
+      - scope
+      - source_service
+      - occurred_at
+      - received_at
+      - partition_date
+      - seq
+      - action
+      - actor
+      - entity_type
+      - entity_id
+      - before
+      - after
+      - visibility_class
+      - record_hash
+      - previous_record_hash
+      properties:
+        record_id:
+          $ref: '#/components/schemas/Uuid'
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        scope:
+          type: string
+          enum:
+          - TENANT
+          - PLATFORM
+        source_service:
+          type: string
+        occurred_at:
+          $ref: '#/components/schemas/Timestamp'
+        received_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: When audit appended the record (chassis clock).
+        partition_date:
+          $ref: '#/components/schemas/Date'
+        seq:
+          type: integer
+          minimum: 1
+          description: Position in the day's chain for this MFI, gapless from 1.
+        action:
+          $ref: '#/components/schemas/AuditAction'
+        action_detail:
+          type:
+          - string
+          - 'null'
+        actor:
+          $ref: '#/components/schemas/Actor'
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+        before:
+          type: object
+          description: Changed fields before the change (masked by the producer).
+        after:
+          type: object
+          description: Changed fields after the change (masked by the producer).
+        ip_address:
+          type:
+          - string
+          - 'null'
+        device_id:
+          type:
+          - string
+          - 'null'
+        user_agent:
+          type:
+          - string
+          - 'null'
+        visibility_class:
+          $ref: '#/components/schemas/VisibilityClass'
+        context:
+          type:
+          - object
+          - 'null'
+        correlation_id:
+          type:
+          - string
+          - 'null'
+          description: Envelope correlation_id of the delivery.
+        record_hash:
+          $ref: '#/components/schemas/Sha256Hex'
+        previous_record_hash:
+          $ref: '#/components/schemas/Sha256Hex'
+    SearchFilters:
+      type: object
+      description: The search filters as an object (same meaning and limits as the GET /audit-records query parameters).
+      required:
+      - occurred_from
+      - occurred_to
+      additionalProperties: false
+      properties:
+        occurred_from:
+          $ref: '#/components/schemas/Timestamp'
+        occurred_to:
+          $ref: '#/components/schemas/Timestamp'
+        actor_id:
+          type: string
+          maxLength: 100
+        actor_type:
+          $ref: '#/components/schemas/ActorType'
+        action:
+          type: array
+          maxItems: 11
+          items:
+            $ref: '#/components/schemas/AuditAction'
+        action_detail:
+          type: string
+          maxLength: 100
+        entity_type:
+          type: string
+          maxLength: 100
+        entity_id:
+          type: string
+          maxLength: 200
+        source_service:
+          type: string
+          pattern: ^[a-z][a-z0-9-]*$
+        ip_address:
+          type: string
+          maxLength: 45
+        device_id:
+          type: string
+          maxLength: 100
+        correlation_id:
+          type: string
+          maxLength: 200
+        support_access_grant_id:
+          type: string
+          maxLength: 100
+    ExportRequest:
+      type: object
+      required:
+      - filters
+      - format
+      additionalProperties: false
+      properties:
+        filters:
+          $ref: '#/components/schemas/SearchFilters'
+        format:
+          $ref: '#/components/schemas/ExportFormat'
+        purpose:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+          description: Free-text reason (e.g. examination reference); stored in the export's own audit record context.
+    ExportJob:
+      type: object
+      required:
+      - export_id
+      - mfi_id
+      - status
+      - format
+      - filters
+      - requested_by
+      - requested_at
+      properties:
+        export_id:
+          $ref: '#/components/schemas/Uuid'
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        status:
+          $ref: '#/components/schemas/ExportStatus'
+        format:
+          $ref: '#/components/schemas/ExportFormat'
+        filters:
+          $ref: '#/components/schemas/SearchFilters'
+        purpose:
+          type:
+          - string
+          - 'null'
+        requested_by:
+          $ref: '#/components/schemas/Actor'
+        requested_at:
+          $ref: '#/components/schemas/Timestamp'
+        completed_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+        record_count:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: Records in the file (after visibility filtering); set when COMPLETED.
+        document_id:
+          type:
+          - string
+          - 'null'
+          description: Id of the stored file in the documents service, set when COMPLETED. How it is downloaded is defined
+            by the documents contract (documents#01, not yet published); see open items.
+        file_sha256:
+          oneOf:
+          - $ref: '#/components/schemas/Sha256Hex'
+          - type: 'null'
+        audit_record_id:
+          $ref: '#/components/schemas/Uuid'
+          description: The EXPORT audit record written for this request.
+        root_hashes:
+          type: array
+          description: Manifest, set when COMPLETED; one entry per sealed day the export's range touches. Days not yet sealed
+            are listed with sealed false.
+          items:
+            $ref: '#/components/schemas/ManifestDay'
+        failure_code:
+          type:
+          - string
+          - 'null'
+          description: Stable code when FAILED (e.g. EXPORT_TOO_LARGE, INTERNAL_ERROR).
+    ManifestDay:
+      type: object
+      required:
+      - partition_date
+      - sealed
+      properties:
+        partition_date:
+          $ref: '#/components/schemas/Date'
+        sealed:
+          type: boolean
+        root_hash:
+          oneOf:
+          - $ref: '#/components/schemas/Sha256Hex'
+          - type: 'null'
+        previous_root_hash:
+          oneOf:
+          - $ref: '#/components/schemas/Sha256Hex'
+          - type: 'null'
+        worm_object_key:
+          type:
+          - string
+          - 'null'
+        verification_status:
+          $ref: '#/components/schemas/VerificationStatus'
+    WormObjectRef:
+      type: object
+      description: Where the day's root is held in the MinIO object-lock bucket (compliance mode).
+      required:
+      - bucket
+      - object_key
+      - retain_until
+      properties:
+        bucket:
+          type: string
+        object_key:
+          type: string
+          description: <mfi_id>/<partition_date>.json
+        version_id:
+          type:
+          - string
+          - 'null'
+        retain_until:
+          $ref: '#/components/schemas/Timestamp'
+        object_sha256:
+          $ref: '#/components/schemas/Sha256Hex'
+          description: Digest of the WORM object body, which is the canonical JSON of {mfi_id, partition_date, record_count,
+            previous_root_hash, root_hash, algorithm, sealed_at}.
+    DailyRoot:
+      type: object
+      required:
+      - mfi_id
+      - partition_date
+      - algorithm
+      - record_count
+      - root_hash
+      - previous_root_hash
+      - sealed_at
+      - worm
+      - verification_status
+      properties:
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        partition_date:
+          $ref: '#/components/schemas/Date'
+        algorithm:
+          type: string
+          const: SMSS-AUDIT-CHAIN-1
+        record_count:
+          type: integer
+          minimum: 0
+          description: Records in the partition (all visibility classes; the root covers them all).
+        root_hash:
+          $ref: '#/components/schemas/Sha256Hex'
+        previous_root_hash:
+          $ref: '#/components/schemas/Sha256Hex'
+          description: Root hash of the previous day (64 zeros on the MFI's first day).
+        sealed_at:
+          $ref: '#/components/schemas/Timestamp'
+        worm:
+          $ref: '#/components/schemas/WormObjectRef'
+        verification_status:
+          $ref: '#/components/schemas/VerificationStatus'
+          description: Result of the latest verification run.
+        last_verified_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+    Verification:
+      type: object
+      required:
+      - verification_id
+      - mfi_id
+      - partition_date
+      - result
+      - trigger
+      - verified_at
+      - records_checked
+      - computed_root_hash
+      - stored_root_hash
+      properties:
+        verification_id:
+          $ref: '#/components/schemas/Uuid'
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        partition_date:
+          $ref: '#/components/schemas/Date'
+        result:
+          type: string
+          enum:
+          - VERIFIED
+          - BROKEN
+          - WORM_OBJECT_MISSING
+        trigger:
+          type: string
+          enum:
+          - SCHEDULED
+          - ON_REQUEST
+        requested_by:
+          oneOf:
+          - $ref: '#/components/schemas/Actor'
+          - type: 'null'
+        verified_at:
+          $ref: '#/components/schemas/Timestamp'
+        records_checked:
+          type: integer
+          minimum: 0
+        computed_root_hash:
+          $ref: '#/components/schemas/Sha256Hex'
+        stored_root_hash:
+          oneOf:
+          - $ref: '#/components/schemas/Sha256Hex'
+          - type: 'null'
+          description: Root hash read from the WORM object; null when WORM_OBJECT_MISSING.
+        previous_root_matches:
+          type: boolean
+          description: The day's previous_root_hash equals the previous day's WORM root.
+        first_broken_seq:
+          type:
+          - integer
+          - 'null'
+          description: With BROKEN, the first seq whose recomputed hash differs; null when the difference is only in the
+            root or the previous-day link.
+        exception_id:
+          type:
+          - string
+          - 'null'
+          description: With BROKEN or WORM_OBJECT_MISSING, the exception raised (exception.Raised AUDIT_CHAIN_BROKEN).
+    CursorPage:
+      type: object
+      description: 'Cursor page (smss-chassis CursorPage): ?limit (1..500, default 50) and ?cursor; no unbounded mode.'
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items: {}
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor for the next page, null on the last page.
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
+        omitted. Title and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+          description: Bean-validation failures; never carries the rejected value.
+        record_id:
+          type: string
+          description: With AUDIT_RECORD_CONFLICT and AUDIT_MFI_MISMATCH.
+        max_range_days:
+          type: integer
+          description: With SEARCH_RANGE_TOO_WIDE.
+        max_records:
+          type: integer
+          description: With EXPORT_TOO_LARGE.
+  x-problem-codes:
+    VALIDATION_FAILED:
+      status: 400
+      when: Bean validation, unreadable body, bad parameter or header (chassis).
+    INVALID_PAGINATION:
+      status: 400
+      when: limit outside 1..500 or unreadable cursor (chassis).
+    IDEMPOTENCY_KEY_REQUIRED:
+      status: 400
+      when: POST without a UUID Idempotency-Key where one is required (chassis).
+    IDEMPOTENCY_CONFLICT:
+      status: 409
+      when: Idempotency-Key reused with another method, path, query or body, or by another principal (chassis).
+    REQUEST_TOO_LARGE:
+      status: 413
+      when: Body over the request size cap (chassis).
+    UNAUTHENTICATED:
+      status: 401
+      when: No or invalid bearer token (chassis).
+    FORBIDDEN:
+      status: 403
+      when: Token lacks the client or data scope, e.g. a caller other than cdc-relay on POST /audit-records or /events
+        (chassis).
+    NOT_FOUND:
+      status: 404
+      when: No such record, export or day for the caller's tenant, or a record of a class hidden from the caller's role
+        (chassis).
+    INTERNAL_ERROR:
+      status: 500
+      when: Unexpected; details only in the server log (chassis).
+    AUDIT_ROLE_REQUIRED:
+      status: 403
+      when: The caller holds none of the roles configured for audit search, export and root hashes ([Default]
+        internal-auditor, bot-examiner, external-auditor; sse-operator for the platform tenant) (FR-SHR-072).
+    AUDIT_MFI_MISMATCH:
+      status: 422
+      when: The record's mfi_id differs from the delivery envelope's mfi_id; nothing is stored (D-03, audit#03).
+    AUDIT_RECORD_CONFLICT:
+      status: 409
+      when: A record with this record_id is already stored with different content; the stored record is kept
+        (FR-SHR-070).
+    SEARCH_RANGE_TOO_WIDE:
+      status: 400
+      when: The date range exceeds audit.search.max-range-days ([Default] 366), or from is after to.
+    EXPORT_TOO_LARGE:
+      status: 422
+      when: The export would exceed audit.export.max-records ([Default] 1 000 000); narrow the filters.
+    PARTITION_NOT_SEALED:
+      status: 409
+      when: The day is still open (not yet sealed at day close), so it has no root hash yet (FR-SHR-071).

@@ -1,0 +1,79 @@
+# audit reporting view (D-09, CC-004).
+#
+# The stable column list compliance-reporting's projector may read through row-level CDC (cdc-relay).
+# Columns not listed here never leave the service: in particular before / after values, context,
+# IP address, device id and user agent of audit records stay in audit (personal data; read them through
+# the search API). Backward-compatible only: columns and tables may be added; removing, renaming or
+# retyping one needs a new view_version under CONTRACT-CHANGES.md rule 4, with the old version served
+# until the projector has moved.
+#
+# Types are PostgreSQL types. Every table carries mfi_id (platform-issued UUIDv7, FR-PLT-004; platform
+# records carry the configured platform tenant id) and is replicated into RLS-protected tables.
+# visibility_class is replicated so the reporting store can apply the same role filtering as audit
+# (bot-examiner / external-auditor do not see AML_RESTRICTED, [Default]); a reporting consumer that
+# cannot filter by role must exclude AML_RESTRICTED rows.
+# Rows are append-only: audit_record and audit_daily_root rows are never updated or deleted, except
+# audit_daily_root.verification_status / last_verified_at, which follow the latest verification run.
+view:
+  package: audit
+  schema: audit
+  view_version: 1
+  compatibility: backward-compatible
+
+tables:
+  - name: audit_record
+    scope: tenant
+    description: Append-only audit log entries (FR-SHR-070), one row per record, chained per MFI and day (FR-SHR-071).
+    primary_key: [mfi_id, record_id]
+    columns:
+      - {name: record_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: scope, type: text, nullable: false, description: "TENANT, PLATFORM"}
+      - {name: partition_date, type: date, nullable: false, description: EAT day of received_at}
+      - {name: seq, type: bigint, nullable: false, description: Gapless position in the day's chain for the MFI}
+      - {name: occurred_at, type: timestamptz, nullable: false}
+      - {name: received_at, type: timestamptz, nullable: false}
+      - {name: source_service, type: text, nullable: false}
+      - {name: action, type: text, nullable: false, description: "LOGIN, LOGIN_FAILED, SENSITIVE_VIEW, CREATE, UPDATE, APPROVAL, REJECTION, EXPORT, CONFIGURATION_CHANGE, SUPPORT_ACCESS, DFA_SYNC"}
+      - {name: action_detail, type: text, nullable: true}
+      - {name: actor_type, type: text, nullable: false, description: "USER, SERVICE, SYSTEM, ANONYMOUS"}
+      - {name: actor_user_id, type: text, nullable: true, description: Keycloak sub}
+      - {name: actor_client_id, type: text, nullable: true}
+      - {name: actor_on_behalf_of, type: text, nullable: true}
+      - {name: support_access_grant_id, type: text, nullable: true}
+      - {name: entity_type, type: text, nullable: false}
+      - {name: entity_id, type: text, nullable: false}
+      - {name: visibility_class, type: text, nullable: false, description: "STANDARD, AML_RESTRICTED"}
+      - {name: correlation_id, type: text, nullable: true}
+      - {name: record_hash, type: char(64), nullable: false}
+
+  - name: audit_daily_root
+    scope: tenant
+    description: Sealed daily partitions with root hash and WORM reference (FR-SHR-071).
+    primary_key: [mfi_id, partition_date]
+    columns:
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: partition_date, type: date, nullable: false}
+      - {name: algorithm, type: text, nullable: false, description: SMSS-AUDIT-CHAIN-1}
+      - {name: record_count, type: bigint, nullable: false}
+      - {name: root_hash, type: char(64), nullable: false}
+      - {name: previous_root_hash, type: char(64), nullable: false}
+      - {name: sealed_at, type: timestamptz, nullable: false}
+      - {name: worm_object_key, type: text, nullable: false}
+      - {name: verification_status, type: text, nullable: false, description: "NOT_VERIFIED, VERIFIED, BROKEN, WORM_OBJECT_MISSING (latest run)"}
+      - {name: last_verified_at, type: timestamptz, nullable: true}
+
+  - name: audit_export
+    scope: tenant
+    description: Export jobs requested by internal auditors and examiners (FR-SHR-072).
+    primary_key: [mfi_id, export_id]
+    columns:
+      - {name: export_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: requested_by, type: text, nullable: false, description: Keycloak sub}
+      - {name: requested_at, type: timestamptz, nullable: false}
+      - {name: format, type: text, nullable: false, description: "CSV, JSONL"}
+      - {name: status, type: text, nullable: false, description: "QUEUED, RUNNING, COMPLETED, FAILED"}
+      - {name: record_count, type: bigint, nullable: true}
+      - {name: completed_at, type: timestamptz, nullable: true}
+      - {name: document_id, type: text, nullable: true}
