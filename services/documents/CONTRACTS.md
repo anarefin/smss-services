@@ -4,15 +4,41 @@ Extracted from SRS §18.2, §18.4 and §19. Full list: `../../contracts/CONTRACT
 
 ## APIs this package provides
 
-None listed in §18.2. Every service still exposes `/events` (inbox endpoint for the relay) and health/readiness/metrics (NFR-OPS-001). Derive any further endpoints from SPEC.md and publish them before implementation.
+None listed in §18.2. Every service still exposes `/events` (inbox endpoint for the relay) and health/readiness/metrics (NFR-OPS-001). The endpoints derived from SPEC.md, the decisions and the callers' needs are published in `services/documents/contracts/openapi.yaml` (CC-006).
+
+## Published contract files (CC-006)
+
+| File | Content |
+|---|---|
+| `contracts/openapi.yaml` | OpenAPI 3.1, base path `/api/documents/v1`, every endpoint below; problem-code catalogue in `components.x-problem-codes` (`source: chassis` marks chassis codes), per-operation codes in `x-problem-codes`; tenancy, read access, upload limits and template flow in `info.description` |
+| `contracts/events/TemplatePublished.json` | JSON Schema 2020-12 of `documents.TemplatePublished` version 1 in the §18.3 envelope (`smss-chassis/events/EventEnvelope.json`); also the single definition of `TemplateType`, `Variant`, `Language`, `TemplateScope`, `BodyFormat`, which the OpenAPI file `$ref`s; carries an inline `examples` entry |
+| `contracts/events/examples/TemplatePublished.example.json` | The same example as a file, the contract-test fixture: it must validate against the schema (with the chassis envelope) and the negative variants must not |
+| `contracts/reporting-view.yaml` | Stable column list of the `documents` tables for the reporting projector (D-09), `view_version: 1` |
+
+### Endpoints (CC-006)
+
+All under `/api/documents/v1`. Every POST requires `Idempotency-Key` except `POST /events` (chassis inbox, idempotent by `event_id`); for multipart uploads documents binds the key to the file SHA-256 and the metadata part, because the chassis filter does not hash multipart bodies. There is no PUT, PATCH or DELETE: versions are immutable, a correction is a new version, and disposal at end of retention is an internal reviewed batch (NFR-RET-002). Errors are RFC 9457 problem+json with stable codes; lists are cursor-paginated (`?limit&cursor`, max 500, `{items, next_cursor}`). Tenant from the token's `mfi_id` only; an `mfi_id` in a body must equal it (`404 MFI_SCOPE_MISMATCH`); `sse-operator` without `mfi_id` is the only platform-level caller and handles PLATFORM templates only.
+
+| Method and path | Purpose | Callers |
+|---|---|---|
+| `POST /documents` (multipart: `file` + `metadata`) | Upload version 1: scan, type and size check, image compression, per-MFI encryption; metadata mfi_id, owner record, type, version, sha256, size, uploaded by, retention class (FR-SHR-060, FR-SHR-062) | owning services (client credentials) |
+| `GET /documents?owner_type&owner_id&owner_service&document_type&retention_class&created_from&created_to` | List by owner record and filters (G8, derived) | web-workspace users with a read role; services |
+| `GET /documents/{id}` | Metadata and current version | same |
+| `GET /documents/{id}/content?version=` | Download (user downloads audited as SENSITIVE_VIEW [Default]) | same |
+| `POST /documents/{id}/versions`, `GET /documents/{id}/versions` | New version (owning service only) and version history | owning service; readers |
+| `GET /retention-classes` | Configured retention-class codes and provisional periods (OI-06) | any |
+| `POST /templates`, `GET /templates`, `GET /templates/{id}`, `GET /templates/{id}/versions`, `GET /templates/{id}/versions/{v}` | Submit a version for maker-checker approval, list and read templates and versions (FR-SHR-061, web-workspace#21) | mfi-admin (MFI scope), sse-operator (PLATFORM); readers incl. collections |
+| `POST /templates/{id}/versions/{v}:preview` | Preview as PDF, not stored (web-workspace#21) | mfi-admin, sse-operator |
+| `POST /renders` | Render template type + variant + language (+ optional pinned `template_version_id`) with `data` to a stored PDF/A document; returns the document and the template version used | business services |
+| `POST /events` | Chassis inbox: `institution.TaskDecided` (own tasks), `exceptions.StatusChanged` | cdc-relay |
 
 ## Events this package publishes
 
-None in the §18.4 catalogue.
+None in the §18.4 catalogue. From the decisions: `documents.TemplatePublished` (D-12, schema `contracts/events/TemplatePublished.json`, CC-006) and the chassis events below.
 
 ## Events this package consumes
 
-None in the §18.4 catalogue.
+None in the §18.4 catalogue. From the decisions: `exceptions.StatusChanged` (D-04) and, for template maker-checker, `institution.TaskDecided` (D-24) for tasks whose `source_service` is documents (see open items: institution-iam does not yet list documents as a consumer).
 
 ## Synchronous dependencies (calls out)
 
@@ -45,3 +71,34 @@ None in the §18.4 catalogue.
 - Publish a daily `platform.UsageReported` for the meters you own.
 - Publish `services/documents/contracts/reporting-view.yaml` (stable column list for the reporting projector) and keep it backward-compatible.
 - Accept only service-to-service calls carrying a Keycloak client-credentials JWT; call others the same way.
+
+## Open items (CC-006)
+
+Every **[Default]** below is a configuration parameter of documents, not a hard-coded value; a later decision changes data, not code.
+
+- **Templates: scope and maker-checker (decided by the developer, CC-006; documents#05).** Two scopes: PLATFORM (maintained by `sse-operator`, token without `mfi_id`) and MFI (maintained by `mfi-admin`, overrides the platform default for that MFI only). Rendering uses the MFI's published version, else the platform default. Every version is published only after approval through institution-iam generic approval tasks (D-24): `POST /tasks` with type `documents.template.publish`, business key `documents:template-version:<template_version_id>`, deep link `/settings/templates/<template_id>/versions/<version>`; the decision arrives as `institution.TaskDecided` on `POST /events`. Still open, for institution-iam (no change request raised: a contract run may not add rows to `contracts/CHANGE-REQUESTS.md`; documents#05 raises them when it is built):
+  - (a) `institution.TaskDecided` lists its consumers as customer-origination, loan-servicing, collections, finance, compliance-reporting, aml, rule-engine; documents must be added so cdc-relay routes the event to documents. Fallback if refused: documents polls `GET /tasks/{taskId}` (open to services).
+  - (b) institution-iam's server-side task registry needs the entry (`documents`, `documents.template.publish`) with its required permission ([Default] proposal: an MFI template-approval permission held by a second `mfi-admin`).
+  - (c) PLATFORM templates need a platform-level task (maker and checker both `sse-operator`, no `mfi_id`). The CC-003 task API takes the tenant from the token and does not say whether platform tasks exist; confirm with institution-iam.
+- **TemplatePublished per MFI (decision for review, CC-006; D-12).** The event means "the effective template of this MFI changed" and is emitted under that MFI's `mfi_id`, so consumers stay inside RLS: an MFI version gives one event; a platform version is fanned out to one event per MFI without its own published version of that type, variant and language (MFI list from the institution-iam tenant directory). An MFI onboarded later receives no past events; collections loads its effective templates with `GET /templates?effective_only=true`. aggregate_id is `<type>:<variant>:<language>`, so aggregate_seq orders changes per MFI and template.
+- **Template body format (decision for review, CC-006).** `XHTML_MUSTACHE`: XHTML with logic-less Mustache placeholders, rendered server-side to PDF/A ([Default] PDF/A-2b). Chosen because the same template can be rendered on the device if dfa-mobile#17 renders KFS and agreements offline (open question there). Each version carries a JSON Schema 2020-12 `data_schema` and `sample_data`.
+- **Template ownership versus customer-origination (customer-origination#20).** This contract places template storage, versioning and approval in documents (FR-SHR-061, D-12). Whether KFS / agreement template versions must also be tied to a lending policy version stays with customer-origination, which can record the `template_version_id` used (returned by `POST /renders`).
+- **Variants and the notice catalogue.** `variant` (default `DEFAULT`) distinguishes sub-types, mainly notice kinds; the notice catalogue (incl. the reg. 56 paper letter, notifications#05) is not defined. Other letters callers mention (BoT submission letters, decision letters, board packs, validation reports, financial statements) are not FR-SHR-061 template types: callers upload them as files, or a later ADDITIVE CC adds template types.
+- **Retention classes (decided by the developer, CC-006; OI-06, documents#03).** `retention_class` is a code validated against configuration `documents.retention.classes` (`422 UNKNOWN_RETENTION_CLASS`), listed by `GET /retention-classes`. [Default] list, from NFR-RET-001, all provisional until counsel confirms (OI-06):
+
+  | Code | Period | Runs from |
+  |---|---|---|
+  | `CUSTOMER_LOAN_RECORD` | P10Y | RELATIONSHIP_END |
+  | `ACCOUNTING_RECORD` | P10Y | FINANCIAL_YEAR_END |
+  | `AML_RECORD` | pending (AML Act) | PENDING |
+  | `AUDIT_LOG` | P10Y | CREATION |
+  | `DFA_DEVICE_LOG` | P2Y | CREATION |
+
+  Still open: which document types map to which class (callers choose the class today); how documents learns that a relationship ended or a financial year closed (an event or call from the owner is needed before the disposal batch, NFR-RET-002, is built); legal hold.
+- **Upload limits and types (documents#04).** [Default], configurable: PDF and other non-image types up to 20 MB (20 971 520 bytes); images accepted up to 20 MB and stored at most 1 MB (1 048 576 bytes) after compression; transport cap 21 MB; allowed types PDF, JPEG, PNG, CSV, plain text (e.g. MT940), JSON, NDJSON, XML (e.g. STR), XLSX. Still open: (a) an image that cannot reach 1 MB at acceptable legibility is refused (`422 IMAGE_NOT_COMPRESSIBLE`) as the [Default]; storing at best effort is the alternative; (b) the type list and limits for files that are neither images nor PDFs (statements, return files, audit exports, migration files) need confirmation; (c) documents must raise the smss-chassis `IdempotencyFilter` multipart cap (`DEFAULT_MAX_MULTIPART_BODY_BYTES`, 10 MiB) to the transport cap, or exclude its upload paths from that filter and apply its own key binding (as published).
+- **Uploads only through the owning service.** `POST /documents` and `POST /documents/{id}/versions` are for service clients; `owner_service` is the caller's client id. web-workspace and dfa-mobile uploads (e.g. KYC images) go through the owning service's API. Confirm with customer-origination and collections that this suits their device and BFF flows.
+- **Read access.** Each document carries `access.read_roles` (users) and `access.read_clients` (other services), set by the owner; others get `404 NOT_FOUND` and lists omit the document. documents does not know branch data scope or per-user rules: an owner that needs them (e.g. audit: examiners see only their own exports) keeps `read_roles` empty and streams the content through its own API after its own check, using `GET /documents/{id}/content` with its service token. This answers audit's export-storage expectation (CC-004 open item): audit uploads the export with `POST /documents` and either lists the auditor roles or proxies the download.
+- **Usage meters (D-23, documents#06).** Not defined in D-23. [Default] proposal: `documents.stored` (versions stored that day), `documents.storage_bytes` (bytes held at end of day), `documents.rendered` (renders that day); confirm with institution-iam's usage statement.
+- **Exceptions raised (D-04).** `DOCUMENT_INFECTED` (malware found on upload), `DOCUMENT_RENDER_FAILED`, `SCANNER_SIGNATURES_STALE` (signature mirror older than `documents.scan.max-signature-age`, [Default] 48 hours, which also makes uploads `503 SCANNER_UNAVAILABLE`). Severities and owner roles to be set in documents#04 / #05.
+- **Contract test.** The executable contract test (JUnit, validating `events/examples/TemplatePublished.example.json` and the negative variants against the schema with the chassis envelope, following smss-chassis `Contracts.java`) lands in documents#02, because a contract run may not add code under `src/`. For CC-006 the same checks were run with Python `jsonschema` (draft 2020-12) and `./gradlew :services:documents:lintContracts`.
+- **Screen map (G8).** List and search endpoints are derived from SPEC.md, the callers and web-workspace#21 (template administration with preview) because web-workspace#01 has not published its screen map; the screen list still needs product-owner sign-off.

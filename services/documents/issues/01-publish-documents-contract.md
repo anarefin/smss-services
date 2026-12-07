@@ -6,14 +6,16 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] OpenAPI 3.1 covers document upload, metadata read, content download, list by owner record, new version of an existing document, template publish/list, and render-template-to-document
-- [ ] Document metadata in the contract: mfi_id, owner record, type, version, hash, size, uploaded by, retention class (FR-SHR-060)
-- [ ] Render request names template type (KFS, agreement, guarantor disclosure, refusal letter, notices, statements, settlement declaration, opening-balance certificate), language (English/Kiswahili), template version (optional, defaults to current) and data payload; response returns a stored PDF/A document reference
-- [ ] Upload responses document rejection codes for infected files, oversize files and unsupported types as RFC 9457 problem+json with stable codes
-- [ ] Every state-changing POST requires an `Idempotency-Key`
+- [x] OpenAPI 3.1 covers document upload, metadata read, content download, list by owner record, new version of an existing document, template publish/list, and render-template-to-document
+- [x] Document metadata in the contract: mfi_id, owner record, type, version, hash, size, uploaded by, retention class (FR-SHR-060)
+- [x] Render request names template type (KFS, agreement, guarantor disclosure, refusal letter, notices, statements, settlement declaration, opening-balance certificate), language (English/Kiswahili), template version (optional, defaults to current) and data payload; response returns a stored PDF/A document reference
+- [x] Upload responses document rejection codes for infected files, oversize files and unsupported types as RFC 9457 problem+json with stable codes
+- [x] Every state-changing POST requires an `Idempotency-Key`
 - [ ] JSON Schema for `documents.TemplatePublished` (template, language, version) in the §18.3 envelope, with a contract test
-- [ ] Reporting view column list published (D-09)
-- [ ] Delivered in a `contracts/documents/CC-NNN-...` branch with a CONTRACT-CHANGES ledger section and one PENDING line per consumer; CONTRACTS-INDEX updated
-- [ ] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+  - Not fully met: the schema (`contracts/events/TemplatePublished.json`, §18.3 envelope by `$ref`) and its example fixture (`contracts/events/examples/TemplatePublished.example.json`) are published, pass `lintContracts`, and the example (and four negative variants) were checked against the schema with Python `jsonschema` draft 2020-12. The build has no automated example-against-schema test (`lintContracts` only meta-validates), and a contract run may not add code under `src/`, so the executable JUnit contract test lands in documents#02 (see open items in `CONTRACTS.md`).
+- [x] Reporting view column list published (D-09)
+- [x] Delivered in a `contracts/documents/CC-NNN-...` branch with a CONTRACT-CHANGES ledger section and one PENDING line per consumer; CONTRACTS-INDEX updated
+- [x] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
+  - web-workspace#01 has not published its screen map: the list endpoints (`GET /documents` by owner record and filters, `GET /documents/{id}/versions`, `GET /templates`, `GET /templates/{id}/versions`, `GET /retention-classes`) are derived from SPEC, the callers' CONTRACTS.md and web-workspace#21, as in CC-003/CC-004; re-check against the screen map when it is published.

@@ -1,0 +1,2002 @@
+# documents OpenAPI 3.1 contract (CC-006). Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: documents API
+  version: 1.0.0
+  summary: Encrypted document store with metadata and versions, virus scan and size limits on upload, versioned
+    bilingual templates under maker-checker, and template rendering to PDF/A.
+  description: |-
+    Published by documents (CC-006). Requirements FR-SHR-060 (store and metadata), FR-SHR-061 (versioned bilingual
+    templates rendered to PDF/A), FR-SHR-062 (virus scan, image compression, size limits); decisions D-03, D-04,
+    D-09, D-12, D-14, D-23, D-24. Conventions follow SRS §18.1 and smss-chassis `public-api.md` (HTTP conventions):
+
+    - **Tenancy.** The tenant comes from the token's `mfi_id` claim only (users through the web-workspace BFF and
+      service clients alike). No operation takes `mfi_id` as a path or query parameter. Request bodies do not need
+      it; if a body (or the `metadata` part of an upload) carries `mfi_id`, it must equal the token's `mfi_id`,
+      otherwise `404 MFI_SCOPE_MISMATCH` and nothing is stored, so other tenants are not disclosed. A document,
+      version or MFI-scope template of another MFI is `404 NOT_FOUND`. **Platform-level callers:** `sse-operator`
+      with a token without `mfi_id` is the only platform-level caller; it publishes and reads PLATFORM-scope templates
+      (`/templates`) and never reads MFI documents or MFI-scope templates. Platform templates are stored under the
+      configured platform tenant id `documents.platform-mfi-id` ([Default] `00000000-0000-7000-8000-000000000000`,
+      the same convention as audit), which never appears in this API.
+
+    - **Who may read a document.** The uploading (owning) service client always may. Other service clients may if
+      the document's `access.read_clients` lists them. A user (through the BFF, token with `mfi_id`) may if the
+      token holds one of `access.read_roles`. Anyone else gets `404 NOT_FOUND`, and list results leave such documents
+      out without trace (tipping-off: aml sets AML-only roles on case documents and STR files). Branch data scope is
+      not known to documents; an owner that needs it serves the content through its own API (see open items).
+
+    - **Writes.** Every POST requires `Idempotency-Key` (UUID, 7 days [Default]; a replay returns the stored response
+      with `Idempotent-Replayed: true`, reuse with another request or principal is `409 IDEMPOTENCY_CONFLICT`). The
+      chassis filter does not hash `multipart/*` bodies, so for uploads documents binds the key to the principal, the
+      SHA-256 of the file part and the canonical JSON of the `metadata` part itself. `POST /events` is the
+      smss-chassis inbox, idempotent by the envelope `event_id`, and takes no key. There is no PUT, PATCH or DELETE:
+      a document version is never changed or deleted through the API; a correction is a new version. Disposal at the
+      end of the retention period is an internal reviewed batch (NFR-RET-002), not an API operation.
+
+    - **Upload limits (FR-SHR-062), all [Default] and configurable.** Every upload is virus scanned synchronously by
+      the self-hosted engine before anything is stored (`422 DOCUMENT_INFECTED`; `503 SCANNER_UNAVAILABLE` when the
+      engine is down; nothing is stored in either case). The type is detected from the content, not from the declared
+      header; allowed types `documents.upload.allowed-types` [Default] `application/pdf`, `image/jpeg`, `image/png`,
+      `text/csv`, `text/plain`, `application/json`, `application/x-ndjson`, `application/xml`,
+      `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (else `415 UNSUPPORTED_MEDIA_TYPE`).
+      PDFs up to `documents.upload.max-pdf-bytes` [Default] 20 MB (20 971 520 bytes); other non-image types up to
+      `documents.upload.max-other-bytes` [Default] 20 MB; images are accepted up to
+      `documents.upload.max-image-input-bytes` [Default] 20 MB and stored compressed to at most
+      `documents.upload.max-image-bytes` [Default] 1 MB (1 048 576 bytes); an image that cannot reach the limit at
+      the minimum quality `documents.upload.image-min-quality` is refused with `422 IMAGE_NOT_COMPRESSIBLE`
+      ([Default] refuse; open item). Over a per-type limit: `413 DOCUMENT_TOO_LARGE`; a request body over the
+      transport cap `documents.upload.max-request-bytes` ([Default] 21 MB): `413 REQUEST_TOO_LARGE`.
+
+    - **Storage.** Content goes to versioned S3-compatible buckets (MinIO) in the Tanzanian data centres, encrypted
+      with the MFI's own Vault Transit key (FR-SHR-060). Keys, bucket names and object keys never appear in this API.
+
+    - **Templates (FR-SHR-061, D-24).** A template is one (scope, MFI for MFI scope, template type, variant,
+      language). PLATFORM scope is maintained by `sse-operator`; MFI scope by `mfi-admin` of the token's MFI and
+      overrides the platform default for that MFI only. `POST /templates` stores a new version as
+      `PENDING_APPROVAL` and raises an institution-iam approval task (`POST /api/institution-iam/v1/tasks`, type
+      `documents.template.publish`, business key `documents:template-version:<template_version_id>`). documents
+      consumes `institution.TaskDecided` for its own tasks (`source_service` documents) on `POST /events`: `approved`
+      publishes the version (the previous published version of the template becomes `SUPERSEDED`) and emits
+      `documents.TemplatePublished` (`events/TemplatePublished.json`) in the same transaction; `rejected` and
+      `returned` close the version as `REJECTED` / `RETURNED`. A published version is read-only. Rendering resolves the
+      MFI's published version first, then the platform default.
+
+    - **Rendering.** `POST /renders` renders one template in one language to PDF/A ([Default] PDF/A-2b,
+      `documents.render.pdfa-level`), stores the result as a document (or a new version of one) and returns the
+      document with the template version used.
+
+    - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
+      `components.x-problem-codes` (`source: chassis` marks codes emitted by smss-chassis) and each operation lists
+      only the codes it can return in `x-problem-codes`.
+
+    - **Lists.** Cursor pagination `?limit&cursor` (1..500, default 50), response `{items, next_cursor}`, explicit
+      filters, no unbounded queries.
+
+    - **Values.** No money in this API. Timestamps UTC with offset; members snake_case; hashes lower-case hex SHA-256.
+
+    - **Events.** documents publishes `documents.TemplatePublished` (D-12) and, with the smss-chassis schemas,
+      `exception.Raised` / `exception.Resolved` (D-04), `platform.UsageReported` (D-23) and audit records (D-03).
+
+    - **x-callers** names the intended callers (Keycloak roles or client ids); it documents, the token decides.
+servers:
+- url: /api/documents/v1
+  description: Base path (§18.1), behind APISIX.
+security:
+- keycloak: []
+tags:
+- name: Documents
+- name: Retention classes
+- name: Templates
+- name: Rendering
+- name: Event inbox
+paths:
+  /documents:
+    post:
+      operationId: uploadDocument
+      summary: Upload a new document (version 1)
+      tags:
+      - Documents
+      description: |-
+        Stores a file as version 1 of a new document for the token's MFI. Called by the owning service with its
+        client-credentials token; `owner.owner_service` is the caller's client id (`azp`) and is never taken from the
+        request. Uploads from web-workspace or dfa-mobile go through the owning service's own API, which then calls
+        this endpoint. The file is scanned, type-checked and size-checked (and images compressed) before it is
+        stored; see the API description for limits. If `metadata.sha256` is given, it must equal the SHA-256 of the
+        received file part (`422 CONTENT_HASH_MISMATCH`). `retention_class` must be one of `GET /retention-classes`
+        (`422 UNKNOWN_RETENTION_CLASS`). The upload writes an audit record (CREATE) in the same transaction.
+
+        Requirements: FR-SHR-060, FR-SHR-062.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `MFI_SCOPE_MISMATCH`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`,
+        `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`,
+        `UNKNOWN_RETENTION_CLASS`, `SCANNER_UNAVAILABLE`, `INTERNAL_ERROR`.
+      x-callers:
+      - customer-origination
+      - loan-servicing
+      - collections
+      - finance
+      - compliance-reporting
+      - aml
+      - institution-iam
+      - migration-service
+      - audit
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - MFI_SCOPE_MISMATCH
+      - REQUEST_TOO_LARGE
+      - DOCUMENT_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - DOCUMENT_INFECTED
+      - IMAGE_NOT_COMPRESSIBLE
+      - CONTENT_HASH_MISMATCH
+      - UNKNOWN_RETENTION_CLASS
+      - SCANNER_UNAVAILABLE
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              - metadata
+              properties:
+                file:
+                  $ref: '#/components/schemas/FilePart'
+                metadata:
+                  $ref: '#/components/schemas/DocumentUpload'
+            encoding:
+              metadata:
+                contentType: application/json
+      responses:
+        '201':
+          description: Stored (scan clean).
+          headers:
+            Location:
+              description: /api/documents/v1/documents/{documentId}
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      operationId: listDocuments
+      summary: List documents of the token's MFI
+      tags:
+      - Documents
+      description: |-
+        Cursor-paginated list, newest first (`created_at` desc, then `document_id`). Filters are combined with AND;
+        `owner_type` and `owner_id` together list the documents of one owner record (e.g. a member's or a loan's
+        documents tab). Documents the caller may not read (see API description) are left out without trace.
+
+        Used by the web-workspace document lists on member, application, loan and case screens (derived from SPEC
+        and the consumers, G8 screen map not yet published).
+
+        Requirements: FR-SHR-060.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (users holding a read role)
+      - owning service clients
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/OwnerServiceFilter'
+      - $ref: '#/components/parameters/OwnerTypeFilter'
+      - $ref: '#/components/parameters/OwnerIdFilter'
+      - $ref: '#/components/parameters/DocumentTypeFilter'
+      - $ref: '#/components/parameters/RetentionClassFilter'
+      - $ref: '#/components/parameters/CreatedFrom'
+      - $ref: '#/components/parameters/CreatedTo'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /documents/{documentId}:
+    get:
+      operationId: getDocument
+      summary: Get a document's metadata and current version
+      tags:
+      - Documents
+      description: |-
+        Metadata of one document of the token's MFI with its current (highest) version. A document of another MFI, or
+        one the caller may not read, is `404 NOT_FOUND`.
+
+        Requirements: FR-SHR-060.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (users holding a read role)
+      - owning and listed service clients
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /documents/{documentId}/content:
+    get:
+      operationId: downloadDocumentContent
+      summary: Download a document's content
+      tags:
+      - Documents
+      description: |-
+        Streams the decrypted content of the current version, or of `version` when given. Same read rules as
+        `GET /documents/{documentId}`; an unknown version is `404 NOT_FOUND`. The response carries the stored
+        content type, `Content-Disposition: attachment` with the stored file name, `ETag` = the version's `sha256`
+        and `X-Content-SHA256`. Every download by a user writes an audit record (action `SENSITIVE_VIEW`,
+        `documents.audit.download-action` [Default], configurable per document type); a download by a service client
+        is not audited by documents (the calling service audits its own use).
+
+        Requirements: FR-SHR-060.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (users holding a read role)
+      - owning and listed service clients
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/DocumentId'
+      - name: version
+        in: query
+        required: false
+        description: Version number; the current version when absent.
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: The content, in the stored content type.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            ETag:
+              description: Quoted sha256 of the version.
+              schema:
+                type: string
+            X-Content-SHA256:
+              schema:
+                $ref: '#/components/schemas/Sha256Hex'
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/FilePart'
+            application/pdf:
+              schema:
+                $ref: '#/components/schemas/FilePart'
+            image/jpeg:
+              schema:
+                $ref: '#/components/schemas/FilePart'
+            image/png:
+              schema:
+                $ref: '#/components/schemas/FilePart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /documents/{documentId}/versions:
+    post:
+      operationId: addDocumentVersion
+      summary: Add a new version of an existing document
+      tags:
+      - Documents
+      description: |-
+        Stores a new file as the next version (current + 1) of the document; earlier versions stay unchanged and
+        readable. Only the owning service client may add a version (`403 DOCUMENT_OWNER_REQUIRED`); same scan, type,
+        size and hash checks as `POST /documents`. Owner record, type, retention class and access stay those of the
+        document. Writes an audit record (UPDATE) in the same transaction.
+
+        Requirements: FR-SHR-060, FR-SHR-062.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `DOCUMENT_OWNER_REQUIRED`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`,
+        `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`,
+        `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `SCANNER_UNAVAILABLE`, `INTERNAL_ERROR`.
+      x-callers:
+      - owning service client
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - DOCUMENT_OWNER_REQUIRED
+      - NOT_FOUND
+      - MFI_SCOPE_MISMATCH
+      - REQUEST_TOO_LARGE
+      - DOCUMENT_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - DOCUMENT_INFECTED
+      - IMAGE_NOT_COMPRESSIBLE
+      - CONTENT_HASH_MISMATCH
+      - SCANNER_UNAVAILABLE
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/DocumentId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              - metadata
+              properties:
+                file:
+                  $ref: '#/components/schemas/FilePart'
+                metadata:
+                  $ref: '#/components/schemas/DocumentVersionUpload'
+            encoding:
+              metadata:
+                contentType: application/json
+      responses:
+        '201':
+          description: Version stored (scan clean).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      operationId: listDocumentVersions
+      summary: List the versions of a document
+      tags:
+      - Documents
+      description: |-
+        Every version of the document, newest first. Same read rules as `GET /documents/{documentId}`.
+
+        Used by the web-workspace document history view (derived, G8 screen map not yet published).
+
+        Requirements: FR-SHR-060.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (users holding a read role)
+      - owning and listed service clients
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/DocumentId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DocumentVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /retention-classes:
+    get:
+      operationId: listRetentionClasses
+      summary: List the configured retention classes
+      tags:
+      - Retention classes
+      description: |-
+        The retention-class codes an upload or render may use, from configuration `documents.retention.classes`.
+        The [Default] list follows NFR-RET-001 and is provisional until counsel confirms the periods (OI-06); the
+        codes are stable, the periods are data. Ordered by `code`.
+
+        Requirements: FR-SHR-060, NFR-RET-001.
+
+        Stable problem codes: `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+      x-callers:
+      - any authenticated user or service
+      x-problem-codes:
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/RetentionClass'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /templates:
+    post:
+      operationId: submitTemplateVersion
+      summary: Submit a new template version for approval
+      tags:
+      - Templates
+      description: |-
+        Creates the next version of the template identified by (scope, template type, variant, language), creating
+        the template on its first version. The scope comes from the token: no `mfi_id` and role `sse-operator` →
+        PLATFORM; `mfi_id` and role `mfi-admin` → MFI scope for that MFI (roles `documents.template.roles`,
+        [Default]); anyone else gets `403 TEMPLATE_ROLE_REQUIRED`. The body is checked (it must parse in
+        `body_format`, `data_schema` must be a valid JSON Schema 2020-12 and `sample_data` must validate against it,
+        else `422 TEMPLATE_INVALID`). Only one version per template may be `PENDING_APPROVAL`
+        (`409 TEMPLATE_APPROVAL_PENDING`). The version is stored as `PENDING_APPROVAL` and an institution-iam
+        approval task is raised for it through the outbox-driven workflow (the response may show
+        `approval_task_id` null until the task is raised); the maker is the caller. The version is published only when
+        the task is approved (see API description). Writes an audit record (CREATE).
+
+        Used by the web-workspace template administration screen (web-workspace#21).
+
+        Requirements: FR-SHR-061, D-24.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `TEMPLATE_ROLE_REQUIRED`, `MFI_SCOPE_MISMATCH`, `REQUEST_TOO_LARGE`,
+        `TEMPLATE_APPROVAL_PENDING`, `TEMPLATE_INVALID`, `INTERNAL_ERROR`.
+      x-callers:
+      - mfi-admin (MFI scope, through web-workspace)
+      - sse-operator (PLATFORM scope, token without mfi_id)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - TEMPLATE_ROLE_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - REQUEST_TOO_LARGE
+      - TEMPLATE_APPROVAL_PENDING
+      - TEMPLATE_INVALID
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateVersionSubmit'
+      responses:
+        '201':
+          description: Version stored as PENDING_APPROVAL.
+          headers:
+            Location:
+              description: /api/documents/v1/templates/{templateId}/versions/{version}
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listTemplates
+      summary: List templates
+      tags:
+      - Templates
+      description: |-
+        One row per template with its current published version (if any) and pending version (if any), ordered by
+        template type, variant, language, then scope. A caller with `mfi_id` sees its MFI's MFI-scope templates and
+        the PLATFORM templates; `sse-operator` without `mfi_id` sees PLATFORM templates only. With
+        `effective_only=true` the list holds, per (type, variant, language), only the template rendering would use for
+        the caller's MFI (MFI version if published, else the platform default); collections uses this to load the
+        effective templates of an MFI it has not yet received events for (D-12).
+
+        Used by the web-workspace template administration screen (web-workspace#21).
+
+        Requirements: FR-SHR-061.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - mfi user (web-workspace)
+      - sse-operator (PLATFORM templates only)
+      - MFI-scoped service clients (e.g. collections)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - name: template_type
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/TemplateType'
+      - name: variant
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Variant'
+      - name: language
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Language'
+      - name: scope
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/TemplateScope'
+      - name: effective_only
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /templates/{templateId}:
+    get:
+      operationId: getTemplate
+      summary: Get a template
+      tags:
+      - Templates
+      description: |-
+        One template visible to the caller (see `GET /templates`); otherwise `404 NOT_FOUND`.
+
+        Requirements: FR-SHR-061.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - mfi user (web-workspace)
+      - sse-operator (PLATFORM templates only)
+      - MFI-scoped service clients
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /templates/{templateId}/versions:
+    get:
+      operationId: listTemplateVersions
+      summary: List the versions of a template
+      tags:
+      - Templates
+      description: |-
+        Every version of the template, newest first, without body, data schema or sample data (read one version for
+        those). Optional `status` filter.
+
+        Used by the web-workspace template administration screen (web-workspace#21).
+
+        Requirements: FR-SHR-061.
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - mfi user (web-workspace)
+      - sse-operator (PLATFORM templates only)
+      - MFI-scoped service clients
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/TemplateVersionStatus'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/TemplateVersionSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /templates/{templateId}/versions/{version}:
+    get:
+      operationId: getTemplateVersion
+      summary: Get one template version with its body
+      tags:
+      - Templates
+      description: |-
+        The version with body, data schema and sample data. collections reads the body of a published version here
+        after `documents.TemplatePublished` (D-12) and can check it against the event's `body_sha256`.
+
+        Requirements: FR-SHR-061.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - mfi user (web-workspace)
+      - sse-operator (PLATFORM templates only)
+      - MFI-scoped service clients (e.g. collections)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      - $ref: '#/components/parameters/TemplateVersionNumber'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /templates/{templateId}/versions/{version}:preview:
+    post:
+      operationId: previewTemplateVersion
+      summary: Preview a template version as PDF (not stored)
+      tags:
+      - Templates
+      description: |-
+        Renders the version (any status, including `PENDING_APPROVAL`, so the checker can see it) with `data`, or with
+        the version's `sample_data` when `data` is absent, and returns the PDF/A. Nothing is stored and no document is
+        created. Open to the roles in `documents.template.preview-roles` for the template's scope ([Default]
+        `mfi-admin` of the template's MFI for MFI scope, `sse-operator` for PLATFORM, so makers and checkers can both
+        preview); anyone else gets `403 TEMPLATE_ROLE_REQUIRED`.
+
+        Used by the web-workspace template administration screen (web-workspace#21).
+
+        Requirements: FR-SHR-061.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `TEMPLATE_ROLE_REQUIRED`, `NOT_FOUND`, `REQUEST_TOO_LARGE`,
+        `TEMPLATE_DATA_INVALID`, `RENDER_FAILED`, `INTERNAL_ERROR`.
+      x-callers:
+      - mfi-admin (MFI scope, through web-workspace)
+      - sse-operator (PLATFORM scope)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - TEMPLATE_ROLE_REQUIRED
+      - NOT_FOUND
+      - REQUEST_TOO_LARGE
+      - TEMPLATE_DATA_INVALID
+      - RENDER_FAILED
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      - $ref: '#/components/parameters/TemplateVersionNumber'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewRequest'
+      responses:
+        '200':
+          description: The rendered PDF/A.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/pdf:
+              schema:
+                $ref: '#/components/schemas/FilePart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /renders:
+    post:
+      operationId: renderDocument
+      summary: Render a template to a stored PDF/A document
+      tags:
+      - Rendering
+      description: |-
+        Resolves the template for the token's MFI: with `template_version_id`, exactly that version (it must be
+        `PUBLISHED` or `SUPERSEDED`, of the requested type, variant and language, and either PLATFORM or the caller's
+        MFI); without it, the current published MFI-scope version, else the current published PLATFORM version.
+        Nothing usable → `422 TEMPLATE_NOT_FOUND`. `data` is validated against the version's `data_schema`
+        (`422 TEMPLATE_DATA_INVALID`, field paths in `errors`, never values). The PDF/A is rendered synchronously,
+        stored like an upload (owner service = caller's client id, `document_type` = the template type unless given,
+        `source` RENDER) and returned with the template version used. With `document_id`, the PDF is stored as the next
+        version of that document instead (only its owning service, `403 DOCUMENT_OWNER_REQUIRED`). A rendered PDF over
+        the PDF limit is `413 DOCUMENT_TOO_LARGE`; a renderer or PDF/A conformance failure is `500 RENDER_FAILED`
+        (and documents raises `exception.Raised` `DOCUMENT_RENDER_FAILED`, D-04). Writes an audit record (CREATE or
+        UPDATE).
+
+        Requirements: FR-SHR-061, FR-SHR-060.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `DOCUMENT_OWNER_REQUIRED`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`,
+        `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNKNOWN_RETENTION_CLASS`, `TEMPLATE_NOT_FOUND`,
+        `TEMPLATE_DATA_INVALID`, `RENDER_FAILED`, `INTERNAL_ERROR`.
+      x-callers:
+      - customer-origination
+      - loan-servicing
+      - collections
+      - finance
+      - compliance-reporting
+      - aml
+      - institution-iam
+      - migration-service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - DOCUMENT_OWNER_REQUIRED
+      - NOT_FOUND
+      - MFI_SCOPE_MISMATCH
+      - REQUEST_TOO_LARGE
+      - DOCUMENT_TOO_LARGE
+      - UNKNOWN_RETENTION_CLASS
+      - TEMPLATE_NOT_FOUND
+      - TEMPLATE_DATA_INVALID
+      - RENDER_FAILED
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenderRequest'
+      responses:
+        '201':
+          description: Rendered and stored.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenderResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /events:
+    post:
+      operationId: receiveEvents
+      summary: Event inbox (cdc-relay delivery)
+      tags:
+      - Event inbox
+      description: |-
+        The smss-chassis inbox endpoint (`EventsEndpoint`, smss-chassis `public-api.md` "Inbox and POST /events"):
+        only the `cdc-relay` client-credentials token is accepted; the body is one §18.3 envelope
+        (`smss-chassis/events/EventEnvelope.json`); `204` only after the inbox row and the handler's work committed,
+        also for a redelivered `event_id` (idempotent by `event_id`, no `Idempotency-Key`); non-2xx when the handler
+        fails, so the relay retries. Unknown envelope and payload fields are ignored; unsubscribed event types are
+        acknowledged with `204` and not acted on.
+
+        Event types documents acts on: `institution.TaskDecided` whose `source_service` is `documents` (publishes,
+        rejects or returns the template version of the task's business key, D-24) and `exceptions.StatusChanged` for
+        exceptions documents raised (D-04).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+      x-callers:
+      - cdc-relay
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../libs/smss-chassis/contracts/events/EventEnvelope.json
+      responses:
+        '204':
+          description: Committed to the inbox (or a redelivery).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    keycloak:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Keycloak realm smss access token (FR-SHR-020/021): users via OIDC code + PKCE through the web-workspace
+        BFF; services via client credentials (D-14). Claims used: sub, mfi_id, roles, azp (calling service).'
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'UUID chosen by the caller, required on every POST except /events (§18.1). A replay returns the stored
+        response with Idempotent-Replayed: true; reuse with another request or by another principal gives 409
+        IDEMPOTENCY_CONFLICT. Kept 7 days [Default]. For multipart uploads documents binds the key to the file SHA-256 and
+        the metadata part (see API description).'
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size 1..500 (default 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque next_cursor from the previous page; the other query parameters must be unchanged.
+      schema:
+        type: string
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    TemplateVersionNumber:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    OwnerServiceFilter:
+      name: owner_service
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/ServiceName'
+    OwnerTypeFilter:
+      name: owner_type
+      in: query
+      required: false
+      description: Use with owner_id to list one owner record's documents.
+      schema:
+        $ref: '#/components/schemas/OwnerType'
+    OwnerIdFilter:
+      name: owner_id
+      in: query
+      required: false
+      description: Requires owner_type (400 VALIDATION_FAILED otherwise).
+      schema:
+        $ref: '#/components/schemas/OwnerId'
+    DocumentTypeFilter:
+      name: document_type
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/DocumentType'
+    RetentionClassFilter:
+      name: retention_class
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/RetentionClassCode'
+    CreatedFrom:
+      name: created_from
+      in: query
+      required: false
+      description: Inclusive lower bound on created_at.
+      schema:
+        $ref: '#/components/schemas/Timestamp'
+    CreatedTo:
+      name: created_to
+      in: query
+      required: false
+      description: Exclusive upper bound on created_at.
+      schema:
+        $ref: '#/components/schemas/Timestamp'
+  headers:
+    IdempotentReplayed:
+      description: true when the response is a replay of a stored one.
+      schema:
+        type: string
+        enum:
+        - 'true'
+  responses:
+    BadRequest:
+      description: 'See the operation''s x-problem-codes: VALIDATION_FAILED, INVALID_PAGINATION, IDEMPOTENCY_KEY_REQUIRED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unauthenticated:
+      description: 'UNAUTHENTICATED (WWW-Authenticate: Bearer).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: 'See the operation''s x-problem-codes: FORBIDDEN, DOCUMENT_OWNER_REQUIRED, TEMPLATE_ROLE_REQUIRED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: 'NOT_FOUND (also for records of another MFI or that the caller may not read; never reveals they exist)
+        or MFI_SCOPE_MISMATCH.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Conflict:
+      description: 'See the operation''s x-problem-codes: IDEMPOTENCY_CONFLICT, TEMPLATE_APPROVAL_PENDING.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooLarge:
+      description: 'See the operation''s x-problem-codes: REQUEST_TOO_LARGE, DOCUMENT_TOO_LARGE.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    UnsupportedMediaType:
+      description: UNSUPPORTED_MEDIA_TYPE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unprocessable:
+      description: 'See the operation''s x-problem-codes: DOCUMENT_INFECTED, IMAGE_NOT_COMPRESSIBLE, CONTENT_HASH_MISMATCH,
+        UNKNOWN_RETENTION_CLASS, TEMPLATE_INVALID, TEMPLATE_NOT_FOUND, TEMPLATE_DATA_INVALID.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    InternalError:
+      description: 'See the operation''s x-problem-codes: INTERNAL_ERROR, RENDER_FAILED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    ServiceUnavailable:
+      description: SCANNER_UNAVAILABLE (Retry-After may be set).
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+    MfiId:
+      type: string
+      format: uuid
+      readOnly: true
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+      description: 'Tenant id: platform-issued UUIDv7 (FR-PLT-004), read-only, taken from the token. If a request body
+        carries it, it must equal the token''s mfi_id (404 MFI_SCOPE_MISMATCH otherwise).'
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC timestamp with offset.
+      examples:
+      - '2026-12-07T07:30:00Z'
+    Sha256Hex:
+      type: string
+      pattern: ^[0-9a-f]{64}$
+      description: SHA-256 digest, lower-case hex.
+    FilePart:
+      type: string
+      contentMediaType: application/octet-stream
+      description: Raw file bytes.
+    ServiceName:
+      type: string
+      pattern: ^[a-z][a-z0-9-]*$
+      maxLength: 60
+      description: Package name from the root CLAUDE.md table (= Keycloak client id).
+    OwnerType:
+      type: string
+      pattern: ^[a-z][a-z0-9_]*$
+      maxLength: 60
+      description: Kind of owner record, chosen by the owning service, e.g. member, application, loan, case, return,
+        audit_export.
+    OwnerId:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Id of the owner record in the owning service.
+    DocumentType:
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]*$
+      maxLength: 60
+      description: Document type code chosen by the owning service (e.g. NATIONAL_ID_IMAGE, KFS, STATEMENT, STR_FILE,
+        AUDIT_EXPORT). Rendered documents default to their template type.
+    RetentionClassCode:
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]*$
+      maxLength: 60
+      description: A code from GET /retention-classes (422 UNKNOWN_RETENTION_CLASS otherwise).
+    Role:
+      type: string
+      pattern: ^[a-z][a-z0-9-]*$
+      maxLength: 60
+      description: Keycloak role name.
+    TemplateType:
+      $ref: ./events/TemplatePublished.json#/$defs/TemplateType
+    Variant:
+      $ref: ./events/TemplatePublished.json#/$defs/Variant
+    Language:
+      $ref: ./events/TemplatePublished.json#/$defs/Language
+    TemplateScope:
+      $ref: ./events/TemplatePublished.json#/$defs/TemplateScope
+    BodyFormat:
+      $ref: ./events/TemplatePublished.json#/$defs/BodyFormat
+    ActorRef:
+      type: object
+      description: Who did it, from the token (never from the request).
+      required:
+      - type
+      properties:
+        type:
+          type: string
+          enum:
+          - USER
+          - SERVICE
+        user_id:
+          type:
+          - string
+          - 'null'
+          description: Keycloak sub of the user (USER), or the on-behalf-of user of a service call when the token carries one.
+        client_id:
+          type:
+          - string
+          - 'null'
+          description: Calling client (azp).
+    Owner:
+      type: object
+      description: The owner record (FR-SHR-060). owner_service is the uploading client id and is read-only.
+      required:
+      - owner_type
+      - owner_id
+      properties:
+        owner_service:
+          allOf:
+          - $ref: '#/components/schemas/ServiceName'
+          readOnly: true
+        owner_type:
+          $ref: '#/components/schemas/OwnerType'
+        owner_id:
+          $ref: '#/components/schemas/OwnerId'
+    Access:
+      type: object
+      description: Who besides the owning service may read the document (see API description). Set by the owning service
+        on upload or render; fixed for the document's life.
+      required:
+      - read_roles
+      properties:
+        read_roles:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: Users of the MFI holding any of these roles may read. Empty means no user may read directly.
+          items:
+            $ref: '#/components/schemas/Role'
+        read_clients:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          default: []
+          description: Other service clients that may read (e.g. notifications to attach a statement).
+          items:
+            $ref: '#/components/schemas/ServiceName'
+    ScanResult:
+      type: object
+      description: Virus scan of the uploaded content (FR-SHR-062). Only clean content is stored, so result is always CLEAN.
+        Rendered versions are not scanned (scan null).
+      required:
+      - result
+      - engine
+      - signature_version
+      - scanned_at
+      properties:
+        result:
+          type: string
+          const: CLEAN
+        engine:
+          type: string
+          description: Scanner name and version.
+        signature_version:
+          type: string
+          description: Signature set loaded from the internal mirror.
+        scanned_at:
+          $ref: '#/components/schemas/Timestamp'
+    RenderInfo:
+      type: object
+      description: Template version a rendered version came from.
+      required:
+      - template_id
+      - template_version_id
+      - template_type
+      - variant
+      - language
+      - version
+      - scope
+      properties:
+        template_id:
+          $ref: '#/components/schemas/Uuid'
+        template_version_id:
+          $ref: '#/components/schemas/Uuid'
+        template_type:
+          $ref: '#/components/schemas/TemplateType'
+        variant:
+          $ref: '#/components/schemas/Variant'
+        language:
+          $ref: '#/components/schemas/Language'
+        version:
+          type: integer
+          minimum: 1
+        scope:
+          $ref: '#/components/schemas/TemplateScope'
+        pdfa_level:
+          type: string
+          description: PDF/A conformance level produced, e.g. PDF/A-2b ([Default]).
+    DocumentVersion:
+      type: object
+      description: One immutable version of a document (FR-SHR-060).
+      required:
+      - document_id
+      - version
+      - content_type
+      - size_bytes
+      - sha256
+      - file_name
+      - source
+      - compressed
+      - pdfa
+      - uploaded_by
+      - uploaded_at
+      properties:
+        document_id:
+          $ref: '#/components/schemas/Uuid'
+        version:
+          type: integer
+          minimum: 1
+          description: Gapless from 1 within the document.
+        content_type:
+          type: string
+          description: Stored media type, detected from the content (after compression for images).
+        size_bytes:
+          type: integer
+          minimum: 0
+          description: Size of the stored content.
+        sha256:
+          $ref: '#/components/schemas/Sha256Hex'
+          description: Digest of the stored content (after compression).
+        original_size_bytes:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: Size as uploaded, when the image was compressed.
+        original_sha256:
+          oneOf:
+          - $ref: '#/components/schemas/Sha256Hex'
+          - type: 'null'
+          description: Digest as uploaded, when the image was compressed.
+        compressed:
+          type: boolean
+        pdfa:
+          type: boolean
+          description: True for rendered PDF/A versions.
+        file_name:
+          type: string
+          maxLength: 255
+          description: File name as given by the uploader, sanitised (path parts removed); for renders
+            <template_type>-<language>.pdf.
+        source:
+          type: string
+          enum:
+          - UPLOAD
+          - RENDER
+        scan:
+          oneOf:
+          - $ref: '#/components/schemas/ScanResult'
+          - type: 'null'
+        render:
+          oneOf:
+          - $ref: '#/components/schemas/RenderInfo'
+          - type: 'null'
+        change_reason:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+        uploaded_by:
+          $ref: '#/components/schemas/ActorRef'
+        uploaded_at:
+          $ref: '#/components/schemas/Timestamp'
+    Document:
+      type: object
+      description: Document metadata (FR-SHR-060) with its current version.
+      required:
+      - document_id
+      - mfi_id
+      - owner
+      - document_type
+      - retention_class
+      - access
+      - current_version
+      - created_at
+      - created_by
+      - current
+      properties:
+        document_id:
+          $ref: '#/components/schemas/Uuid'
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        owner:
+          $ref: '#/components/schemas/Owner'
+        document_type:
+          $ref: '#/components/schemas/DocumentType'
+        language:
+          oneOf:
+          - $ref: '#/components/schemas/Language'
+          - type: 'null'
+          description: Language of the content when known (always set for rendered documents).
+        retention_class:
+          $ref: '#/components/schemas/RetentionClassCode'
+        access:
+          $ref: '#/components/schemas/Access'
+        current_version:
+          type: integer
+          minimum: 1
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        created_by:
+          $ref: '#/components/schemas/ActorRef'
+        current:
+          $ref: '#/components/schemas/DocumentVersion'
+    DocumentUpload:
+      type: object
+      description: The JSON metadata part of POST /documents.
+      required:
+      - owner
+      - document_type
+      - retention_class
+      - access
+      - file_name
+      additionalProperties: false
+      properties:
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        owner:
+          $ref: '#/components/schemas/Owner'
+        document_type:
+          $ref: '#/components/schemas/DocumentType'
+        language:
+          oneOf:
+          - $ref: '#/components/schemas/Language'
+          - type: 'null'
+        retention_class:
+          $ref: '#/components/schemas/RetentionClassCode'
+        access:
+          $ref: '#/components/schemas/Access'
+        file_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        sha256:
+          $ref: '#/components/schemas/Sha256Hex'
+          description: Optional digest of the file as sent; checked on receipt (422 CONTENT_HASH_MISMATCH).
+    DocumentVersionUpload:
+      type: object
+      description: The JSON metadata part of POST /documents/{documentId}/versions.
+      required:
+      - file_name
+      additionalProperties: false
+      properties:
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        file_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        sha256:
+          $ref: '#/components/schemas/Sha256Hex'
+          description: Optional digest of the file as sent (422 CONTENT_HASH_MISMATCH).
+        change_reason:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+    RetentionClass:
+      type: object
+      description: One configured retention class (NFR-RET-001; periods provisional until counsel confirms, OI-06).
+      required:
+      - code
+      - description
+      - trigger
+      - provisional
+      properties:
+        code:
+          $ref: '#/components/schemas/RetentionClassCode'
+        description:
+          type: string
+          description: In the caller's language (Accept-Language sw / en).
+        period:
+          type:
+          - string
+          - 'null'
+          description: ISO 8601 duration (e.g. P10Y); null while the period is pending (e.g. AML Act records).
+        trigger:
+          type: string
+          enum:
+          - CREATION
+          - RELATIONSHIP_END
+          - FINANCIAL_YEAR_END
+          - PENDING
+          description: Event from which the period runs.
+        provisional:
+          type: boolean
+          description: True until counsel confirms the value (OI-06).
+    TemplateVersionStatus:
+      type: string
+      enum:
+      - PENDING_APPROVAL
+      - PUBLISHED
+      - SUPERSEDED
+      - REJECTED
+      - RETURNED
+      description: PUBLISHED is the current version of its template (at most one); SUPERSEDED was published before; REJECTED
+        and RETURNED close a version that was not approved (a returned version is resubmitted as a new version).
+    TemplateVersionSubmit:
+      type: object
+      description: Body of POST /templates. The scope comes from the token (see the operation).
+      required:
+      - template_type
+      - language
+      - body_format
+      - body
+      - data_schema
+      - sample_data
+      additionalProperties: false
+      properties:
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        template_type:
+          $ref: '#/components/schemas/TemplateType'
+        variant:
+          allOf:
+          - $ref: '#/components/schemas/Variant'
+          default: DEFAULT
+        language:
+          $ref: '#/components/schemas/Language'
+        body_format:
+          $ref: '#/components/schemas/BodyFormat'
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1048576
+          description: Template source, UTF-8 (at most 1 MiB [Default]).
+        data_schema:
+          type: object
+          description: JSON Schema 2020-12 the render data must satisfy.
+        sample_data:
+          type: object
+          description: Example data, must validate against data_schema; used for preview.
+        change_note:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+    TemplateVersionSummary:
+      type: object
+      required:
+      - template_version_id
+      - template_id
+      - version
+      - status
+      - body_sha256
+      - submitted_by
+      - submitted_at
+      properties:
+        template_version_id:
+          $ref: '#/components/schemas/Uuid'
+        template_id:
+          $ref: '#/components/schemas/Uuid'
+        version:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/TemplateVersionStatus'
+        body_sha256:
+          $ref: '#/components/schemas/Sha256Hex'
+        change_note:
+          type:
+          - string
+          - 'null'
+        submitted_by:
+          $ref: '#/components/schemas/ActorRef'
+        submitted_at:
+          $ref: '#/components/schemas/Timestamp'
+        approval_task_id:
+          oneOf:
+          - $ref: '#/components/schemas/Uuid'
+          - type: 'null'
+          description: institution-iam task (D-24); null until the task is raised.
+        decided_by:
+          oneOf:
+          - $ref: '#/components/schemas/ActorRef'
+          - type: 'null'
+          description: Approver from institution.TaskDecided.
+        decided_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+        decision_comment:
+          type:
+          - string
+          - 'null'
+        published_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+    TemplateVersion:
+      description: A template version with its content. Read-only once PUBLISHED.
+      allOf:
+      - $ref: '#/components/schemas/TemplateVersionSummary'
+      - type: object
+        required:
+        - template_type
+        - variant
+        - language
+        - scope
+        - body_format
+        - body
+        - data_schema
+        - sample_data
+        properties:
+          template_type:
+            $ref: '#/components/schemas/TemplateType'
+          variant:
+            $ref: '#/components/schemas/Variant'
+          language:
+            $ref: '#/components/schemas/Language'
+          scope:
+            $ref: '#/components/schemas/TemplateScope'
+          body_format:
+            $ref: '#/components/schemas/BodyFormat'
+          body:
+            type: string
+          data_schema:
+            type: object
+          sample_data:
+            type: object
+    Template:
+      type: object
+      description: One template (scope, MFI, type, variant, language) with its current and pending versions.
+      required:
+      - template_id
+      - scope
+      - template_type
+      - variant
+      - language
+      - created_at
+      properties:
+        template_id:
+          $ref: '#/components/schemas/Uuid'
+        scope:
+          $ref: '#/components/schemas/TemplateScope'
+        template_type:
+          $ref: '#/components/schemas/TemplateType'
+        variant:
+          $ref: '#/components/schemas/Variant'
+        language:
+          $ref: '#/components/schemas/Language'
+        current:
+          oneOf:
+          - $ref: '#/components/schemas/TemplateVersionSummary'
+          - type: 'null'
+          description: The PUBLISHED version, or null before the first approval.
+        pending:
+          oneOf:
+          - $ref: '#/components/schemas/TemplateVersionSummary'
+          - type: 'null'
+          description: The PENDING_APPROVAL version, if any.
+        overridden_by_mfi:
+          type: boolean
+          description: For a PLATFORM template seen by an MFI caller, true when the MFI has its own published version for
+            the same type, variant and language. Always false for MFI templates and for sse-operator.
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+    PreviewRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: object
+          description: Render data; the version's sample_data when absent.
+    RenderRequest:
+      type: object
+      description: Body of POST /renders.
+      required:
+      - template_type
+      - language
+      - owner
+      - retention_class
+      - access
+      - data
+      additionalProperties: false
+      properties:
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        template_type:
+          $ref: '#/components/schemas/TemplateType'
+        variant:
+          allOf:
+          - $ref: '#/components/schemas/Variant'
+          default: DEFAULT
+        language:
+          $ref: '#/components/schemas/Language'
+        template_version_id:
+          oneOf:
+          - $ref: '#/components/schemas/Uuid'
+          - type: 'null'
+          description: Pin an exact template version; absent or null renders the current effective version for the MFI.
+        owner:
+          $ref: '#/components/schemas/Owner'
+        document_type:
+          oneOf:
+          - $ref: '#/components/schemas/DocumentType'
+          - type: 'null'
+          description: Defaults to the template type.
+        retention_class:
+          $ref: '#/components/schemas/RetentionClassCode'
+        access:
+          $ref: '#/components/schemas/Access'
+        document_id:
+          oneOf:
+          - $ref: '#/components/schemas/Uuid'
+          - type: 'null'
+          description: Store as the next version of this document (owning service only); a new document when absent.
+        change_reason:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+        data:
+          type: object
+          description: Render data; must validate against the template version's data_schema. At most 1 MiB [Default].
+    RenderResult:
+      type: object
+      required:
+      - document
+      - render
+      properties:
+        document:
+          $ref: '#/components/schemas/Document'
+          description: The stored document; current is the rendered version.
+        render:
+          $ref: '#/components/schemas/RenderInfo'
+    CursorPage:
+      type: object
+      description: 'Cursor page (smss-chassis CursorPage): ?limit (1..500, default 50) and ?cursor; no unbounded mode.'
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items: {}
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor for the next page, null on the last page.
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
+        omitted. Title and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
+        errors:
+          type: array
+          description: Validation failures (bean validation, or data_schema with TEMPLATE_DATA_INVALID / TEMPLATE_INVALID);
+            JSON pointer of the field and a code, never the rejected value.
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+        max_bytes:
+          type: integer
+          description: With DOCUMENT_TOO_LARGE and IMAGE_NOT_COMPRESSIBLE, the limit that applied.
+        detected_type:
+          type: string
+          description: With UNSUPPORTED_MEDIA_TYPE, the type detected from the content.
+        allowed_types:
+          type: array
+          items:
+            type: string
+          description: With UNSUPPORTED_MEDIA_TYPE.
+        pending_version:
+          type: integer
+          description: With TEMPLATE_APPROVAL_PENDING, the version awaiting approval.
+  x-problem-codes:
+    VALIDATION_FAILED:
+      status: 400
+      source: chassis
+      when: Bean validation, unreadable body, bad parameter, header or multipart part.
+    INVALID_PAGINATION:
+      status: 400
+      source: chassis
+      when: limit outside 1..500 or unreadable cursor.
+    IDEMPOTENCY_KEY_REQUIRED:
+      status: 400
+      source: chassis
+      when: POST without a UUID Idempotency-Key.
+    IDEMPOTENCY_CONFLICT:
+      status: 409
+      source: chassis
+      when: Idempotency-Key reused with another request (for uploads another file digest or metadata part) or by another
+        principal.
+    REQUEST_TOO_LARGE:
+      status: 413
+      source: chassis
+      when: Body over the transport cap (documents.upload.max-request-bytes, [Default] 21 MB, for multipart; the chassis
+        JSON cap otherwise).
+    UNAUTHENTICATED:
+      status: 401
+      source: chassis
+      when: No or invalid bearer token.
+    FORBIDDEN:
+      status: 403
+      source: chassis
+      when: Token lacks the client or data scope, e.g. a user token on an upload, or a caller other than cdc-relay on
+        /events.
+    NOT_FOUND:
+      status: 404
+      source: chassis
+      when: No such document, version or template for the caller's tenant, or one the caller may not read.
+    INTERNAL_ERROR:
+      status: 500
+      source: chassis
+      when: Unexpected; details only in the server log.
+    MFI_SCOPE_MISMATCH:
+      status: 404
+      when: A request body carries an mfi_id that differs from the token's mfi_id; nothing is stored and other tenants are
+        not disclosed (§18.1).
+    DOCUMENT_TOO_LARGE:
+      status: 413
+      when: The file (or a rendered PDF) exceeds its per-type limit ([Default] PDF and other types 20 MB, image input
+        20 MB) (FR-SHR-062).
+    UNSUPPORTED_MEDIA_TYPE:
+      status: 415
+      when: The type detected from the content is not in documents.upload.allowed-types (FR-SHR-062).
+    DOCUMENT_INFECTED:
+      status: 422
+      when: The virus scan found malware; nothing is stored, the file is discarded and an exception is raised
+        (DOCUMENT_INFECTED, D-04) (FR-SHR-062).
+    IMAGE_NOT_COMPRESSIBLE:
+      status: 422
+      when: An image cannot be compressed to documents.upload.max-image-bytes ([Default] 1 MB) at the minimum quality
+        (FR-SHR-062; refuse is the [Default], open item).
+    CONTENT_HASH_MISMATCH:
+      status: 422
+      when: The sha256 given in the metadata part differs from the digest of the received file.
+    UNKNOWN_RETENTION_CLASS:
+      status: 422
+      when: retention_class is not one of GET /retention-classes (FR-SHR-060).
+    SCANNER_UNAVAILABLE:
+      status: 503
+      when: The virus scanner cannot be reached or its signatures are older than documents.scan.max-signature-age
+        ([Default] 48 hours); nothing is stored; retry later (FR-SHR-062).
+    DOCUMENT_OWNER_REQUIRED:
+      status: 403
+      when: Only the owning service client may add a version to a document.
+    TEMPLATE_ROLE_REQUIRED:
+      status: 403
+      when: The caller may not maintain or preview templates of that scope ([Default] sse-operator for PLATFORM, mfi-admin
+        for MFI scope) (FR-SHR-061).
+    TEMPLATE_INVALID:
+      status: 422
+      when: The body does not parse in body_format, data_schema is not a valid JSON Schema 2020-12, or sample_data does not
+        validate against it.
+    TEMPLATE_APPROVAL_PENDING:
+      status: 409
+      when: Another version of the same template is already PENDING_APPROVAL.
+    TEMPLATE_NOT_FOUND:
+      status: 422
+      when: No published MFI or PLATFORM version exists for the requested type, variant and language, or the pinned
+        template_version_id is not usable for the caller (FR-SHR-061).
+    TEMPLATE_DATA_INVALID:
+      status: 422
+      when: The render data does not validate against the template version's data_schema.
+    RENDER_FAILED:
+      status: 500
+      when: The renderer failed or the output failed the PDF/A conformance check; an exception is raised
+        (DOCUMENT_RENDER_FAILED, D-04).
