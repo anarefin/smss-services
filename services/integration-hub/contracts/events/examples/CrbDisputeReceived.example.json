@@ -11,8 +11,8 @@
   "correlation_id": "0193b001-dddd-7eee-8fff-000000000001",
   "payload": {
     "dispute_id": "0193b001-aaaa-7bbb-8ccc-000000000001",
-    "bureau": "sim-crb-a",
-    "dispute_reference": "DSP-2026-000123",
+    "provider_profile": "sim-crb-a",
+    "provider_reference": "DSP-2026-000123",
     "subject": {
       "national_id": "19900101123450000123",
       "full_name": "Asha Juma Mwinyi"

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/integration-hub/events/SmsDeliveryReport.json",
   "title": "hub.SmsDeliveryReport (version 1)",
-  "description": "The final delivery status of an SMS sent through the Sms port (D-06). Only final statuses are published, once per message; a message whose provider never reports stays non-final and gets no event (FR-SHR-052). notifications matches it by message_id (the operation_id of POST /sms-messages). value_date = null. Envelope: source integration-hub, aggregate_id = message_id. Consumers ignore unknown payload fields. Example: examples/SmsDeliveryReport.example.json.",
+  "description": "The final delivery status of an SMS sent through the Sms port (D-06). Only final statuses are published, once per message; a message whose provider never reports stays non-final and gets no event (FR-SHR-052). notifications matches it by message_id (the operation_id of POST /sms-messages; kept although equal to aggregate_id because D-06 names it and it is typed as a UUID). value_date = null. Envelope: source integration-hub, aggregate_id = message_id. Consumers ignore unknown payload fields. Example: examples/SmsDeliveryReport.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -30,20 +30,10 @@
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
-    "Date": {
-      "type": "string",
-      "format": "date",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-    },
     "Timestamp": {
       "type": "string",
       "format": "date-time",
       "description": "UTC with offset, chassis clock (SIM-007)."
-    },
-    "Money": {
-      "type": "string",
-      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
-      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
     },
     "ProviderMode": {
       "type": "string",
@@ -89,13 +79,15 @@
           ]
         },
         "provider_profile": {
-          "$ref": "#/$defs/ProviderProfileId"
+          "$ref": "#/$defs/ProviderProfileId",
+          "description": "Provider profile of the SMS provider (opaque id)."
         },
         "provider_reference": {
           "oneOf": [
             {
               "type": "string",
-              "maxLength": 100
+              "maxLength": 100,
+              "description": "The provider's message id."
             },
             {
               "type": "null"

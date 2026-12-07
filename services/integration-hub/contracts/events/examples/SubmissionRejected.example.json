@@ -12,16 +12,15 @@
   "payload": {
     "port": "REGULATORY_SUBMISSION",
     "submission_kind": "REGULATORY_RETURN",
-    "correlation_id": "0193b004-aaaa-7bbb-8ccc-000000000004",
     "client_reference": "RET-MSR1-2026-11",
     "provider_profile": "sim-bot",
     "provider_reference": "BOT-SUB-5521",
     "reason_code": "REJECTED_BY_RECIPIENT",
-    "reason": "Rejected by the regulator.",
+    "reason": "Rejected by the recipient on review.",
     "reasons": [
       {
-        "code": "REJECTED_BY_REGULATOR",
-        "message": "Return rejected on review.",
+        "code": "REJECTED_BY_RECIPIENT",
+        "detail": "Return rejected on review.",
         "location": null
       }
     ],

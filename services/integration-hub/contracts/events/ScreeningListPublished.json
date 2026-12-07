@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/integration-hub/events/ScreeningListPublished.json",
   "title": "hub.ScreeningListPublished (version 1)",
-  "description": "A new version of a sanctions or PEP list was published by the list provider (D-06). One event per MFI bound to that provider for the ScreeningLists port, under that MFI's mfi_id. aml fetches the entries from entries_ref (integration-hub GET /screening-lists/{listId}/versions/{version}/entries, cursor-paginated) and rescreens. value_date = null. Published once per list version and MFI. Envelope: source integration-hub, aggregate_id = list_id. Consumers ignore unknown payload fields. Example: examples/ScreeningListPublished.example.json.",
+  "description": "A new version of a sanctions or PEP list was published by the list provider (D-06). One event per MFI bound to that provider for the ScreeningLists port, under that MFI's mfi_id. aml fetches the entries from entries_ref (integration-hub GET /screening-lists/{listId}/versions/{version}/entries, cursor-paginated) and rescreens. list_id is kept although equal to aggregate_id because it is the path parameter. value_date = null. Published once per list version and MFI. Envelope: source integration-hub, aggregate_id = list_id. Consumers ignore unknown payload fields. Example: examples/ScreeningListPublished.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -25,25 +25,10 @@
     }
   ],
   "$defs": {
-    "Uuid": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-    },
-    "Date": {
-      "type": "string",
-      "format": "date",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-    },
     "Timestamp": {
       "type": "string",
       "format": "date-time",
       "description": "UTC with offset, chassis clock (SIM-007)."
-    },
-    "Money": {
-      "type": "string",
-      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
-      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
     },
     "ProviderMode": {
       "type": "string",
@@ -70,12 +55,14 @@
         "removed",
         "entries_ref",
         "provider_profile",
+        "provider_reference",
         "provider_mode"
       ],
       "properties": {
         "list_id": {
           "type": "string",
-          "maxLength": 64
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "List id as used in integration-hub GET /screening-lists/{listId}/..."
         },
         "list_type": {
           "type": "string",
@@ -137,10 +124,24 @@
         },
         "entries_ref": {
           "type": "string",
-          "description": "integration-hub path of the entries of this version."
+          "pattern": "^/api/integration-hub/v1/screening-lists/[A-Za-z0-9_-]{1,64}/versions/[1-9][0-9]*/entries$",
+          "description": "integration-hub path of the entries of this version (list_id and version). Consumers build the path from the ids, or check it against this pattern; they never follow other URLs."
         },
         "provider_profile": {
-          "$ref": "#/$defs/ProviderProfileId"
+          "$ref": "#/$defs/ProviderProfileId",
+          "description": "Provider profile of the list provider (opaque id)."
+        },
+        "provider_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The provider's reference of the published list version."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "provider_mode": {
           "$ref": "#/$defs/ProviderMode"

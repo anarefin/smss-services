@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/integration-hub/events/SubmissionRejected.json",
   "title": "hub.SubmissionRejected (version 1)",
-  "description": "A recipient rejected a submission sent through a submission port (D-06). Consumers match it by correlation_id. reason_code is from the provider-neutral list of integration-hub (components.x-reason-codes); reasons[] carries the recipient's itemised findings. For FIU reports the payload carries nothing of the report (tipping-off). value_date = null. Published once per submission. Envelope: source integration-hub, aggregate_id = correlation_id. Consumers ignore unknown payload fields. Example: examples/SubmissionRejected.example.json.",
+  "description": "A recipient rejected a submission sent through a submission port (D-06). reason_code and every reasons[].code are from the provider-neutral list of integration-hub (components.x-reason-codes); reasons[] carries the itemised findings. For FIU reports the payload carries nothing of the report (tipping-off). value_date = null. Published once per submission. The correlation id (D-06) is the envelope correlation_id, which here is always the operation_id integration-hub returned when the submission was sent (also the aggregate_id); it is not repeated in the payload. Envelope: source integration-hub, aggregate_id = correlation_id (the submission operation_id). Consumers ignore unknown payload fields. Example: examples/SubmissionRejected.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -20,6 +20,9 @@
         },
         "payload": {
           "$ref": "#/$defs/Payload"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Uuid"
         }
       }
     }
@@ -30,20 +33,10 @@
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
-    "Date": {
-      "type": "string",
-      "format": "date",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-    },
     "Timestamp": {
       "type": "string",
       "format": "date-time",
       "description": "UTC with offset, chassis clock (SIM-007)."
-    },
-    "Money": {
-      "type": "string",
-      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
-      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
     },
     "ProviderMode": {
       "type": "string",
@@ -82,23 +75,44 @@
     "Reason": {
       "type": "object",
       "required": [
-        "code",
-        "message"
+        "code"
       ],
+      "description": "One itemised finding, mapped to integration-hub's provider-neutral reason codes (components.x-reason-codes); the recipient's own codes are never passed on.",
       "properties": {
         "code": {
           "type": "string",
-          "maxLength": 60
+          "enum": [
+            "FILE_STRUCTURE_INVALID",
+            "UNSUPPORTED_FORMAT_VERSION",
+            "TEMPLATE_UNKNOWN",
+            "PERIOD_MISMATCH",
+            "RECORDS_REJECTED",
+            "REJECTED_BY_RECIPIENT",
+            "DUPLICATE_SUBMISSION",
+            "POLICY_UNKNOWN",
+            "TOTALS_MISMATCH",
+            "RECORD_INVALID",
+            "FIELD_INVALID"
+          ]
         },
-        "message": {
-          "type": "string",
-          "maxLength": 1000
+        "detail": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "Optional neutral free text."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "location": {
           "oneOf": [
             {
               "type": "string",
-              "maxLength": 300
+              "maxLength": 300,
+              "description": "Path or XPath in the file."
             },
             {
               "type": "null"
@@ -112,7 +126,6 @@
       "required": [
         "port",
         "submission_kind",
-        "correlation_id",
         "client_reference",
         "provider_profile",
         "provider_reference",
@@ -144,10 +157,6 @@
             "CLAIM"
           ]
         },
-        "correlation_id": {
-          "$ref": "#/$defs/Uuid",
-          "description": "The operation_id integration-hub returned when the submission was sent (also the envelope correlation_id and aggregate_id)."
-        },
         "client_reference": {
           "oneOf": [
             {
@@ -161,7 +170,8 @@
           ]
         },
         "provider_profile": {
-          "$ref": "#/$defs/ProviderProfileId"
+          "$ref": "#/$defs/ProviderProfileId",
+          "description": "Provider profile of the recipient (bureau, regulator, FIU or insurer) (opaque id)."
         },
         "provider_reference": {
           "oneOf": [
@@ -186,7 +196,9 @@
             "REJECTED_BY_RECIPIENT",
             "DUPLICATE_SUBMISSION",
             "POLICY_UNKNOWN",
-            "TOTALS_MISMATCH"
+            "TOTALS_MISMATCH",
+            "RECORD_INVALID",
+            "FIELD_INVALID"
           ]
         },
         "reason": {
@@ -214,7 +226,8 @@
           "oneOf": [
             {
               "type": "string",
-              "description": "integration-hub path of the rejection file, when the recipient produced one."
+              "pattern": "^/api/integration-hub/v1/credit-bureau-files/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/rejection-file$",
+              "description": "integration-hub path of the rejection file (credit bureau files only). Consumers build the path from the ids, or check it against this pattern; they never follow other URLs."
             },
             {
               "type": "null"

@@ -20,6 +20,7 @@
     "removed": 1,
     "entries_ref": "/api/integration-hub/v1/screening-lists/SANCTIONS-01/versions/4/entries",
     "provider_profile": "sim-list",
+    "provider_reference": "SANCTIONS-01:4",
     "provider_mode": "SIMULATED"
   }
 }

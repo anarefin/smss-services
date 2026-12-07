@@ -3,7 +3,7 @@
 # The stable column list compliance-reporting's projector may read through row-level CDC (cdc-relay): provider-call
 # facts and metering facts. Columns not listed here never leave the service: in particular request and response
 # bodies, the raw callback store, raw statements and files, endpoints, credential references, personal data
-# (names, national ids, MSISDNs, account numbers, email addresses), FIU submission content (tipping-off) and the
+# (names, national ids, MSISDNs, account numbers, email addresses), FIU submission rows and content (tipping-off) and the
 # outbox/inbox/idempotency tables.
 # Backward-compatible only: columns and tables may be added; removing, renaming or retyping one needs a new
 # view_version under CONTRACT-CHANGES.md rule 4, with the old version served until the projector has moved.
@@ -12,11 +12,13 @@
 # FR-PLT-004) and is replicated into RLS-protected tables. Money is numeric(18,2) (D-31).
 # Rows are never deleted, but some columns change over a row's life (row-level CDC delivers the updates):
 #   port_operation.outcome, reason_code, evidence_source, provider_reference, completed_at, attempts, queued -
-#     follow the operation until it is final (UNKNOWN / ACCEPTED -> SUCCEEDED / FAILED);
+#     follow the operation until it is final (queued UNAVAILABLE / UNKNOWN / ACCEPTED -> SUCCEEDED / FAILED);
 #   provider_binding.status, is_default, updated_at - follow binding administration;
 #   provider_usage_daily.quantity, amount - grow during the usage day, fixed once the day's platform.UsageReported
 #     is published.
 # Every other column is fixed once the row is written.
+# Tipping-off: port_operation rows with port FIU_SUBMISSION are not replicated (same pattern as rule-engine's
+# "only status APPROVED is replicated"); FIU usage reaches reporting only in aggregate, in provider_usage_daily.
 view:
   package: integration-hub
   schema: integration_hub
@@ -29,12 +31,13 @@ tables:
     description: >-
       One row per port call (INT-001), including calls answered from a durable queue; the provider-call fact behind
       metering (INT-006) and the SIMULATED marking (INT-007). Callback-only facts (inbound payments, disputes,
-      referrals, list versions) are not operations.
+      referrals, list versions) are not operations. Rows with port FIU_SUBMISSION are never replicated (tipping-off,
+      FIU reports are seen only by aml): FIU usage appears only in aggregate in provider_usage_daily.
     primary_key: [operation_id]
     columns:
       - {name: operation_id, type: uuid, nullable: false}
       - {name: mfi_id, type: uuid, nullable: false}
-      - {name: port, type: text, nullable: false, description: "Port enum of the OpenAPI (IDENTITY_VERIFICATION ... SCREENING_LISTS)"}
+      - {name: port, type: text, nullable: false, description: "Port enum of the OpenAPI (IDENTITY_VERIFICATION ... SCREENING_LISTS), never FIU_SUBMISSION"}
       - {name: operation, type: text, nullable: false, description: "e.g. PAYOUT, STATUS_QUERY, SEND, SUBMIT, VERIFY, LOOKUP, FETCH"}
       - {name: provider_profile, type: text, nullable: false}
       - {name: binding_id, type: uuid, nullable: false}

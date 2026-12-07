@@ -10,9 +10,9 @@
   "value_date": "2026-12-07",
   "correlation_id": "PTX-0193b008-0042",
   "payload": {
-    "provider": "sim-mpesa",
+    "provider_profile": "sim-mpesa",
+    "provider_reference": "RVK9ABC456",
     "provider_txn_id": "QKL7XYZ123",
-    "reversal_reference": "RVK9ABC456",
     "reason": "REVERSAL",
     "original_direction": "PAYOUT",
     "original_operation_id": "0193b008-aaaa-7bbb-8ccc-000000000008",

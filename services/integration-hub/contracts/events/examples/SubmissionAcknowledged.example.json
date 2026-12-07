@@ -12,7 +12,6 @@
   "payload": {
     "port": "CREDIT_BUREAU_FILE",
     "submission_kind": "CREDIT_BUREAU_FILE",
-    "correlation_id": "0193b003-aaaa-7bbb-8ccc-000000000003",
     "client_reference": "CRB-2026-11",
     "provider_profile": "sim-crb-a",
     "provider_reference": "SUB-88123",

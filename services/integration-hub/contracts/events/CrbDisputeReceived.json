@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/integration-hub/events/CrbDisputeReceived.json",
   "title": "hub.CrbDisputeReceived (version 1)",
-  "description": "A credit bureau raised a dispute about a facility the MFI reported (FR-CMP-023, D-06). Published once per dispute (a duplicate callback is not published again), saved with its outbox row in the same transaction as the stored callback, under the MFI the receiving institution code is bound to. compliance-reporting opens the dispute case and answers through integration-hub POST /credit-bureau-disputes/{dispute_id}/resolution. value_date = raised_on; correlation_id = the hub's callback delivery id. Envelope: source integration-hub, aggregate_id = dispute_id. Consumers ignore unknown payload fields. Example: examples/CrbDisputeReceived.example.json.",
+  "description": "A credit bureau raised a dispute about a facility the MFI reported (FR-CMP-023, D-06). Published once per dispute (a duplicate callback is not published again), saved with its outbox row in the same transaction as the stored callback, under the MFI the receiving institution code is bound to. compliance-reporting opens the dispute case and answers through integration-hub POST /credit-bureau-disputes/{dispute_id}/resolution; dispute_id is kept in the payload (although equal to aggregate_id) because it is that path parameter. value_date = raised_on; correlation_id = the hub's callback delivery id. Envelope: source integration-hub, aggregate_id = dispute_id. Consumers ignore unknown payload fields. Example: examples/CrbDisputeReceived.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -43,11 +43,6 @@
       "format": "date-time",
       "description": "UTC with offset, chassis clock (SIM-007)."
     },
-    "Money": {
-      "type": "string",
-      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
-      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
-    },
     "ProviderMode": {
       "type": "string",
       "enum": [
@@ -64,8 +59,8 @@
       "type": "object",
       "required": [
         "dispute_id",
-        "bureau",
-        "dispute_reference",
+        "provider_profile",
+        "provider_reference",
         "subject",
         "account_number",
         "dispute_type",
@@ -79,13 +74,13 @@
         "dispute_id": {
           "$ref": "#/$defs/Uuid"
         },
-        "bureau": {
+        "provider_profile": {
           "$ref": "#/$defs/ProviderProfileId",
-          "description": "Provider profile of the bureau that raised the dispute."
+          "description": "Provider profile of the bureau that raised the dispute (opaque id)."
         },
-        "dispute_reference": {
+        "provider_reference": {
           "type": "string",
-          "maxLength": 64,
+          "maxLength": 100,
           "description": "The bureau's dispute reference."
         },
         "subject": {

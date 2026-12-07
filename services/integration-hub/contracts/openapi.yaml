@@ -35,9 +35,13 @@ info:
       **never resends** them; the status query, a callback or the statement resolves them. Idempotent operations
       (identity verification, credit enquiry, name lookup, status query, statement fetch, list reads) are retried by
       the hub within the profile's timeout and give UNAVAILABLE when they still fail. A circuit breaker per (MFI,
-      provider profile) opens on repeated failures: synchronous calls answer UNAVAILABLE `CIRCUIT_OPEN`; queueable
-      ones (payout, payment request, submissions, SMS, email) are stored in a durable queue and answered ACCEPTED with
-      `queued: true`; the queue drains when the circuit closes (no data loss).
+      provider profile) opens on repeated failures; every call then answers UNAVAILABLE `CIRCUIT_OPEN` (nothing was
+      sent). Queueable operations (credit bureau file, regulatory and FIU submissions, bordereau and claim, SMS, email)
+      are in addition held in a durable queue (`queued: true`, `provider_reference` null) and sent when the circuit
+      closes (no data loss); their later outcome is read with `GET /<port>/{operationId}` and, where they apply, the
+      events. **Payout and Collection are never queued** (`queued` always false): UNAVAILABLE means nothing was sent,
+      and payment-tracker (or collections) owns any retry, as a new attempt. ACCEPTED always means the provider took
+      the request.
 
     - **Tenancy.** Every port operation, binding and stored result belongs to one MFI (tables with `mfi_id NOT NULL` and
       forced RLS). The MFI is named in the `mfi` query parameter, as on provider-sim's control API: platform-level tokens
@@ -57,7 +61,10 @@ info:
     - **Bindings (INT-002).** Configuration per MFI and capability: provider profile, mode, endpoint, credential
       reference and the MFI's account identifiers at the provider. Mode `simulator` only; the value `live` is reserved
       and rejected (`422 BINDING_MODE_REJECTED`). Credentials live in Vault under the MFI's path; only their reference
-      appears in this API. A port call with no ACTIVE binding is `422 BINDING_MISSING` and makes no provider call.
+      appears in this API. A port call with no ACTIVE binding is `422 BINDING_MISSING` and makes no provider call. When
+      the MFI has several ACTIVE bindings for a port, a call may name one by its opaque `binding_id` (from
+      `GET /bindings`); otherwise the one marked `is_default` is used, else `422 BINDING_AMBIGUOUS`. Callers never name
+      provider profiles.
 
     - **Provider profiles and finality rules.** `GET /provider-profiles` and `GET /provider-profiles/{profile}` serve
       each profile's capabilities, timeouts, retryable operations, callback rules (signature scheme, timestamp
@@ -448,7 +455,7 @@ paths:
         The acceptance and rejection files are downloadable from the hub once the outcome is known. A file name already
         used for the MFI and period with other content is FAILED `DUPLICATE_SUBMISSION`. Non-idempotent at the provider:
         never resent on timeout (UNKNOWN, resolved from the status the hub polls). Queueable: while the circuit is open
-        the call is answered ACCEPTED with `queued: true`.
+        the call is answered UNAVAILABLE `CIRCUIT_OPEN` with `queued: true` and sent when the circuit closes.
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
       x-callers:
@@ -753,8 +760,9 @@ paths:
           `ACCOUNT_CLOSED`); `UNKNOWN` (`PROVIDER_TIMEOUT`, `PROVIDER_ERROR`) when the instruction may or may not have
           been taken: **the hub never resends a payout instruction** (INT-003, INT-010); the caller resolves it with
           `POST /payouts/{operationId}:status-query`, the callback or the statement. `UNAVAILABLE` only when nothing reached
-          the provider (outage answer). While the circuit is open the instruction is queued durably and answered `ACCEPTED`
-          with `queued: true`; it is sent when the circuit closes (no data loss).
+          the provider (outage answer, or `CIRCUIT_OPEN`). **A payout is never queued** (`queued` is always false):
+          UNAVAILABLE means nothing was sent, and payment-tracker owns any retry, as a new attempt with a new
+          `client_reference` and Idempotency-Key.
         - **Evidence (D-05).** Every later callback and status-query result for the payout is normalised to this port
           model and handed to payment-tracker `POST /api/payment-tracker/v1/payments/{ptxId}/evidence` (ptx id =
           `client_reference`) with its own idempotency key, so a duplicate, late or out-of-order callback is delivered once
@@ -762,8 +770,10 @@ paths:
           `provider_profile`, `profile_rules_version`, `provider_reference`, `value_date`, `amount` and `provider_mode`;
           payment-tracker decides finality with the profile's finality rules (`GET /provider-profiles/{profile}`).
         - **Reversal.** A provider reversal after success is published as `hub.PaymentReversalReported`.
-        - **Profile choice.** The binding for capability PAYOUT and the requested `channel` is used; when the MFI has
-          several (e.g. two mobile-money profiles) the request names `provider_profile`, else `422 BINDING_AMBIGUOUS`.
+        - **Binding choice.** The request may name `binding_id` (one of the MFI's ACTIVE PAYOUT bindings, from
+          `GET /bindings`); otherwise the single ACTIVE binding for the requested `channel`, or the one marked
+          `is_default`, is used; else `422 BINDING_AMBIGUOUS`. How a beneficiary's operator would select a binding is an
+          open item.
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
       x-callers:
@@ -941,7 +951,9 @@ paths:
         Collection port, outbound part: sends a payment request to the payer's mobile wallet for approval (push). Answer
         `ACCEPTED`; the payer's answer completes the operation: approved → `SUCCEEDED` (the money itself arrives as an
         inbound payment, below), declined → `FAILED` `PAYER_DECLINED`, no answer → `FAILED` `PAYER_NO_RESPONSE`; read it with
-        `GET /collection-requests/{operationId}`. Not resent on timeout (UNKNOWN).
+        `GET /collection-requests/{operationId}`. Not resent on timeout (UNKNOWN). Never queued: with the circuit open the
+        answer is UNAVAILABLE `CIRCUIT_OPEN`, nothing was sent, and the caller decides whether to ask again. The request may
+        name `binding_id` (as for Payout).
 
         Collection port, inbound part (no caller operation, D-05): every inbound payment the provider reports (wallet
         payment to the MFI's short code, bank credit to the MFI's account, including insurer proceeds) arrives at the
@@ -1063,7 +1075,7 @@ paths:
       - AccountNameLookup
       description: |-
         AccountNameLookup port: the name under which a mobile wallet is registered, so the caller can compare it with the
-        member's name before a payout (process A, E4). SUCCEEDED with `result.registered_name`; FAILED `ACCOUNT_NOT_FOUND`
+        member's name before a payout (process A, E4). The request may name `binding_id`. SUCCEEDED with `result.registered_name`; FAILED `ACCOUNT_NOT_FOUND`
         for an unregistered wallet; the comparison itself is the caller's. Idempotent (retried on transport errors). A
         profile without name lookup (bank profiles) is `422 OPERATION_NOT_SUPPORTED_BY_PROFILE`.
 
@@ -1340,7 +1352,8 @@ paths:
         `SENDER_ID_NOT_REGISTERED` / `MESSAGE_TOO_LONG` (more than 2 segments). The final delivery report is published as
         `hub.SmsDeliveryReport` (DELIVERED → SUCCEEDED; UNDELIVERABLE / EXPIRED → FAILED). Some recipients never produce a
         report: the message then stays `ACCEPTED` (non-final, FR-SHR-052); the hub does not invent a final status.
-        Queueable: while the circuit is open the message is answered ACCEPTED with `queued: true`. Not resent on timeout
+        Queueable: while the circuit is open the message is answered UNAVAILABLE `CIRCUIT_OPEN` with `queued: true` and sent
+        when the circuit closes (its later state by `GET /sms-messages/{operationId}` and the event). Not resent on timeout
         (UNKNOWN). MSISDNs are masked in logs.
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
@@ -1568,7 +1581,7 @@ paths:
         validated by the recipient). Answered `ACCEPTED`; `operation_id` is the correlation id of the outcome event:
         acknowledged → `hub.SubmissionAcknowledged` (acknowledgement reference), rejected → `hub.SubmissionRejected`
         (reason code and reasons). A regulator complaint referral arrives through the callback intake and is published as
-        `hub.ComplaintReferralReceived`. Not resent on timeout; queueable while the circuit is open.
+        `hub.ComplaintReferralReceived`. Not resent on timeout; queueable while the circuit is open (UNAVAILABLE `CIRCUIT_OPEN`, `queued: true`).
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
       x-callers:
@@ -1702,7 +1715,7 @@ paths:
         `smss-interim-str-goaml` (OI-14, SIM-011). Answered `ACCEPTED`; `operation_id` is the correlation id of
         `hub.SubmissionAcknowledged` (FIU reference) or `hub.SubmissionRejected` (reason code and reasons). Only the aml
         service may call this port and read its results (tipping-off: no other caller, and the report content never
-        appears in logs or events). Not resent on timeout; queueable while the circuit is open.
+        appears in logs or events). Not resent on timeout; queueable while the circuit is open (UNAVAILABLE `CIRCUIT_OPEN`, `queued: true`).
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
       x-callers:
@@ -1829,7 +1842,7 @@ paths:
         Insurance port: the monthly bordereau of a master policy (D-13). Answered `ACCEPTED`; `operation_id` is the
         correlation id of `hub.SubmissionAcknowledged` (insurer reference) or `hub.SubmissionRejected` (e.g.
         `POLICY_UNKNOWN`, `TOTALS_MISMATCH`), port `INSURANCE`, `submission_kind` `BORDEREAU`. Not resent on timeout;
-        queueable while the circuit is open.
+        queueable while the circuit is open (UNAVAILABLE `CIRCUIT_OPEN`, `queued: true`).
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
       x-callers:
@@ -2051,9 +2064,10 @@ paths:
       - ScreeningLists
       description: |-
         ScreeningLists port: the sanctions and PEP lists of the bound list provider with their current version. A new
-        version is announced as `hub.ScreeningListPublished` (one event per MFI bound to the provider). Read operation.
+        version is announced as `hub.ScreeningListPublished` (one event per MFI bound to the provider). Read operation;
+        cursor-paginated like every list.
 
-        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`, `INVALID_PAGINATION`.
       x-callers:
       - aml
       x-problem-codes:
@@ -2066,11 +2080,14 @@ paths:
       - MFI_SCOPE_MISMATCH
       - BINDING_MISSING
       - BINDING_AMBIGUOUS
+      - INVALID_PAGINATION
       parameters:
       - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
-          description: Port result with the lists when SUCCEEDED.
+          description: Port result with one page of lists when SUCCEEDED.
           content:
             application/json:
               schema:
@@ -2693,7 +2710,7 @@ components:
       required: true
       schema:
         type: string
-        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]{1,64}$
     ListVersion:
       name: version
       in: path
@@ -3016,11 +3033,11 @@ components:
       - UNAVAILABLE
       description: |-
         The single outcome taxonomy of every port (INT-001):
-        - ACCEPTED: the provider took the request; the final result follows (callback, status query, statement, event).
+        - ACCEPTED: the provider took the request (provider_reference set when the provider gave one); the final result follows (callback, status query, statement, event). Never used for a call that has not reached the provider.
         - SUCCEEDED: done (for a payout per the evidence; payment-tracker decides finality with the profile rules).
         - FAILED: refused or failed; always with a reason_code from ReasonCode.
         - UNKNOWN: it may or may not have happened (timeout, server error on a non-idempotent call); never resent blindly.
-        - UNAVAILABLE: nothing was done at the provider (outage, circuit open, statement not ready); safe to try later.
+        - UNAVAILABLE: nothing was done at the provider (outage, circuit open, statement not ready). With queued: true (circuit open, queueable port) the hub will send the call when the circuit closes; read its later outcome with GET /<port>/{operationId}. Without it, the caller may try later.
     ReasonCode:
       type: string
       enum:
@@ -3051,6 +3068,8 @@ components:
       - UNSUPPORTED_FORMAT_VERSION
       - TEMPLATE_UNKNOWN
       - PERIOD_MISMATCH
+      - RECORD_INVALID
+      - FIELD_INVALID
       - RECORDS_REJECTED
       - REJECTED_BY_RECIPIENT
       - DUPLICATE_SUBMISSION
@@ -3071,6 +3090,10 @@ components:
       pattern: ^[a-z][a-z0-9-]{1,39}$
       description: Opaque id of a configured provider profile (e.g. the binding's profile). Callers never branch on its value;
         they use it only to look up the profile's rules.
+    BindingRef:
+      $ref: '#/components/schemas/Uuid'
+      description: 'Optional: which of the MFI''s ACTIVE bindings for this port to use (opaque id from GET /bindings). Omitted:
+        the single ACTIVE binding or the one marked is_default; else 422 BINDING_AMBIGUOUS.'
     EvidenceSource:
       type: string
       enum:
@@ -3124,8 +3147,9 @@ components:
           - type: 'null'
         queued:
           type: boolean
-          description: true when the call is held in the hub's durable queue while the circuit is open (outcome ACCEPTED);
-            sent when it closes.
+          description: true only when the call is held in the hub's durable queue because the circuit is open (outcome UNAVAILABLE,
+            reason CIRCUIT_OPEN, provider_reference null); the hub sends it when the circuit closes and the operation's state
+            then moves on (read with GET /<port>/{operationId}). Always false for Payout and Collection.
         provider_mode:
           $ref: '#/components/schemas/ProviderMode'
         provider_profile:
@@ -3144,17 +3168,33 @@ components:
           - $ref: '#/components/schemas/Timestamp'
           - type: 'null'
     PortResultRules:
-      description: outcome FAILED requires a non-null reason_code.
-      if:
-        properties:
-          outcome:
-            const: FAILED
-        required:
-        - outcome
-      then:
-        properties:
-          reason_code:
-            $ref: '#/components/schemas/ReasonCode'
+      description: outcome FAILED requires a non-null reason_code; queued true only with the current outcome UNAVAILABLE,
+        reason CIRCUIT_OPEN and no provider_reference (while still queued).
+      allOf:
+      - if:
+          properties:
+            outcome:
+              const: FAILED
+          required:
+          - outcome
+        then:
+          properties:
+            reason_code:
+              $ref: '#/components/schemas/ReasonCode'
+      - if:
+          properties:
+            queued:
+              const: true
+          required:
+          - queued
+        then:
+          properties:
+            outcome:
+              const: UNAVAILABLE
+            reason_code:
+              const: CIRCUIT_OPEN
+            provider_reference:
+              type: 'null'
     IdentityVerificationRequest:
       type: object
       required:
@@ -3574,17 +3614,22 @@ components:
       additionalProperties: false
     SubmissionReason:
       type: object
+      description: One itemised finding of the recipient, mapped to the provider-neutral reason-code list.
       required:
       - code
-      - message
       properties:
         code:
-          type: string
-        message:
-          type: string
+          $ref: '#/components/schemas/ReasonCode'
+        detail:
+          oneOf:
+          - type: string
+            maxLength: 1000
+            description: Optional neutral free text (no provider codes).
+          - type: 'null'
         location:
           oneOf:
           - type: string
+            maxLength: 300
             description: Path or XPath in the file.
           - type: 'null'
     RecordCounts:
@@ -3651,12 +3696,16 @@ components:
                 acceptance_file_ref:
                   oneOf:
                   - type: string
-                    description: Hub path of the acceptance file, when one exists.
+                    pattern: ^/api/integration-hub/v1/credit-bureau-files/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/acceptance-file$
+                    description: Hub path of the acceptance file, when one exists (credit bureau files only). Build the path
+                      from operation_id; never follow other URLs.
                   - type: 'null'
                 rejection_file_ref:
                   oneOf:
                   - type: string
-                    description: Hub path of the rejection file, when one exists.
+                    pattern: ^/api/integration-hub/v1/credit-bureau-files/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/rejection-file$
+                    description: Hub path of the rejection file, when one exists (credit bureau files only). Build the path
+                      from operation_id; never follow other URLs.
                   - type: 'null'
             - type: 'null'
     DisputeResolutionRequest:
@@ -3739,8 +3788,8 @@ components:
           - INTERNAL
           description: 'BANK_ACCOUNT only: instant interbank, standard (deferred) interbank, or within the same bank. Settlement
             per route is in the profile''s finality rules.'
-        provider_profile:
-          $ref: '#/components/schemas/ProviderProfileId'
+        binding_id:
+          $ref: '#/components/schemas/BindingRef'
         amount:
           $ref: '#/components/schemas/Money'
         currency:
@@ -3795,7 +3844,7 @@ components:
                 account_number: true
       additionalProperties: false
     PayoutResult:
-      description: Payout state. The top-level outcome is the latest evidence that does not regress a final state.
+      description: Payout state. The top-level outcome is the latest evidence that does not regress a final state. Never queued.
       allOf:
       - $ref: '#/components/schemas/PortResult'
       - $ref: '#/components/schemas/PortResultRules'
@@ -3869,6 +3918,9 @@ components:
                       provider_mode:
                         $ref: '#/components/schemas/ProviderMode'
             - type: 'null'
+      - properties:
+          queued:
+            const: false
     CollectionRequest:
       type: object
       required:
@@ -3879,8 +3931,8 @@ components:
       properties:
         client_reference:
           $ref: '#/components/schemas/ClientReference'
-        provider_profile:
-          $ref: '#/components/schemas/ProviderProfileId'
+        binding_id:
+          $ref: '#/components/schemas/BindingRef'
         payer_msisdn:
           $ref: '#/components/schemas/Msisdn'
         amount:
@@ -3896,7 +3948,7 @@ components:
           maxLength: 60
       additionalProperties: false
     CollectionRequestResult:
-      description: Payment request state.
+      description: Payment request state. Never queued.
       allOf:
       - $ref: '#/components/schemas/PortResult'
       - $ref: '#/components/schemas/PortResultRules'
@@ -3925,6 +3977,9 @@ components:
                   - $ref: '#/components/schemas/Date'
                   - type: 'null'
             - type: 'null'
+      - properties:
+          queued:
+            const: false
     AccountNameLookupRequest:
       type: object
       required:
@@ -3938,8 +3993,8 @@ components:
           type: string
           enum:
           - MOBILE_WALLET
-        provider_profile:
-          $ref: '#/components/schemas/ProviderProfileId'
+        binding_id:
+          $ref: '#/components/schemas/BindingRef'
         msisdn:
           $ref: '#/components/schemas/Msisdn'
       additionalProperties: false
@@ -4420,6 +4475,7 @@ components:
       properties:
         list_id:
           type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
         list_type:
           type: string
           enum:
@@ -4435,7 +4491,7 @@ components:
           - $ref: '#/components/schemas/Timestamp'
           - type: 'null'
     ScreeningListsResult:
-      description: Available lists.
+      description: One page of the available lists.
       allOf:
       - $ref: '#/components/schemas/PortResult'
       - $ref: '#/components/schemas/PortResultRules'
@@ -4447,12 +4503,17 @@ components:
             oneOf:
             - type: object
               required:
-              - lists
+              - items
+              - next_cursor
               properties:
-                lists:
+                items:
                   type: array
                   items:
                     $ref: '#/components/schemas/ScreeningList'
+                next_cursor:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
             - type: 'null'
     ScreeningListEntry:
       type: object
@@ -4548,6 +4609,7 @@ components:
               properties:
                 list_id:
                   type: string
+                  pattern: ^[A-Za-z0-9_-]{1,64}$
                 list_type:
                   type: string
                   enum:
@@ -5040,13 +5102,14 @@ components:
     BINDING_MISSING:
       status: 422
       source: integration-hub
-      when: The MFI has no ACTIVE binding for the port (capability) called, or none for the channel or account named (INT-002).
-        No provider call is made and nothing is metered.
+      when: The MFI has no ACTIVE binding for the port (capability) called, or none for the channel or account named, or the
+        binding_id sent is not an ACTIVE binding of the MFI for this port (INT-002). No provider call is made and nothing
+        is metered.
     BINDING_AMBIGUOUS:
       status: 422
       source: integration-hub
-      when: The MFI has several ACTIVE bindings that could serve the call (e.g. two mobile-money profiles for Payout) and
-        the request names no provider_profile.
+      when: The MFI has several ACTIVE bindings that could serve the call (e.g. two mobile-money bindings for Payout), none
+        of them is marked is_default, and the request names no binding_id.
     BINDING_MODE_REJECTED:
       status: 422
       source: integration-hub
@@ -5133,8 +5196,9 @@ components:
       - UNAVAILABLE
       ports:
       - '*'
-      meaning: 'The circuit breaker for (MFI, provider profile) is open (INT-003); no call was made. Queueable operations
-        are answered ACCEPTED with queued: true instead and drain when it closes.'
+      meaning: 'The circuit breaker for (MFI, provider profile) is open (INT-003); nothing was sent. For a queueable operation
+        the call is also held in the hub''s durable queue (queued: true) and sent when the circuit closes; its later outcome
+        is read with GET /<port>/{operationId} (and the events, where they apply). Payout and Collection are never queued.'
     STATEMENT_NOT_READY:
       outcomes:
       - UNAVAILABLE
@@ -5286,6 +5350,24 @@ components:
       ports:
       - REGULATORY_SUBMISSION
       meaning: The reporting period in the file differs from the submission metadata.
+    RECORD_INVALID:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      - INSURANCE
+      meaning: 'Itemised finding (SubmissionReason): one record or row of the submission is invalid.'
+    FIELD_INVALID:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      - INSURANCE
+      meaning: 'Itemised finding (SubmissionReason): one field is missing or has an invalid value.'
     RECORDS_REJECTED:
       outcomes:
       - FAILED

@@ -10,10 +10,9 @@
   "value_date": "2026-12-07",
   "correlation_id": "0193b005-aaaa-7bbb-8ccc-000000000005",
   "payload": {
-    "correlation_id": "0193b005-aaaa-7bbb-8ccc-000000000005",
     "client_reference": "CLM-000045",
-    "insurer": "sim-ins",
-    "claim_reference": "CLM-INS-77012",
+    "provider_profile": "sim-ins",
+    "provider_reference": "CLM-INS-77012",
     "policy_number": "MP-2026-001",
     "certificate_number": "CERT-004512",
     "decision": "PARTIALLY_APPROVED",

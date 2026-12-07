@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/integration-hub/events/ClaimDecisionReceived.json",
   "title": "hub.ClaimDecisionReceived (version 1)",
-  "description": "An insurer decided a claim notified through the Insurance port (D-06, D-13). loan-servicing applies it to the claim it opened (matched by correlation_id or claim_reference). Proceeds of an approved claim are paid to the MFI's bank account and arrive separately as an inbound payment (payment-tracker). Amounts are Money strings. value_date = decided_on. Published once per decision. Envelope: source integration-hub, aggregate_id = correlation_id (the claim operation_id). Consumers ignore unknown payload fields. Example: examples/ClaimDecisionReceived.example.json.",
+  "description": "An insurer decided a claim notified through the Insurance port (D-06, D-13). loan-servicing applies it to the claim it opened, matched by the envelope correlation_id (always the operation_id of POST /insurance-claims, not repeated in the payload) or by provider_reference. Proceeds of an approved claim are paid to the MFI's bank account and arrive separately as an inbound payment (payment-tracker). Amounts are Money strings. value_date = decided_on. Published once per decision. Envelope: source integration-hub, aggregate_id = the claim operation_id. Consumers ignore unknown payload fields. Example: examples/ClaimDecisionReceived.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -23,6 +23,9 @@
         },
         "value_date": {
           "$ref": "#/$defs/Date"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Uuid"
         }
       }
     }
@@ -63,10 +66,9 @@
     "Payload": {
       "type": "object",
       "required": [
-        "correlation_id",
         "client_reference",
-        "insurer",
-        "claim_reference",
+        "provider_profile",
+        "provider_reference",
         "policy_number",
         "certificate_number",
         "decision",
@@ -79,10 +81,6 @@
         "provider_mode"
       ],
       "properties": {
-        "correlation_id": {
-          "$ref": "#/$defs/Uuid",
-          "description": "operation_id of POST /insurance-claims."
-        },
         "client_reference": {
           "oneOf": [
             {
@@ -94,13 +92,13 @@
             }
           ]
         },
-        "insurer": {
+        "provider_profile": {
           "$ref": "#/$defs/ProviderProfileId",
-          "description": "Provider profile of the insurer."
+          "description": "Provider profile of the insurer (opaque id)."
         },
-        "claim_reference": {
+        "provider_reference": {
           "type": "string",
-          "maxLength": 64,
+          "maxLength": 100,
           "description": "The insurer's claim reference."
         },
         "policy_number": {
@@ -166,7 +164,8 @@
               "properties": {
                 "payment_reference": {
                   "type": "string",
-                  "maxLength": 64
+                  "maxLength": 64,
+                  "description": "The insurer's payment reference; the inbound credit carries it."
                 },
                 "account_number": {
                   "type": "string",

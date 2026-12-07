@@ -11,8 +11,8 @@
   "correlation_id": "0193b002-dddd-7eee-8fff-000000000002",
   "payload": {
     "referral_id": "0193b002-aaaa-7bbb-8ccc-000000000002",
-    "regulator": "sim-bot",
-    "referral_reference": "REF-2026-0456",
+    "provider_profile": "sim-bot",
+    "provider_reference": "REF-2026-0456",
     "referred_at": "2026-12-07T09:10:00Z",
     "received_by_regulator_on": "2026-12-05",
     "complainant": {
