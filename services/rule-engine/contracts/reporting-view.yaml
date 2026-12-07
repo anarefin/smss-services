@@ -12,8 +12,13 @@
 # tenant, mfi_id platform-issued UUIDv7, FR-PLT-004) and are replicated into RLS-protected tables.
 # Only rule versions that reached approval are replicated (status APPROVED); drafts, pending, returned,
 # rejected and discarded versions stay inside rule-engine. value is jsonb in the shape of value_type, with
-# decimals and money as JSON strings. Rows are append-only: rule_version.effective_to, rule_version.status and
-# mfi_tightening.status / effective_to follow the lifecycle (a later approval ends the earlier version).
+# decimals and money as JSON strings (money with exactly two decimals).
+# Rows are never deleted, but some columns change over a row's life (row-level CDC delivers the updates):
+#   rule_version.effective_to  - set when a later approved version ends this one;
+#   mfi_tightening.status, approval_ref, decided_at, approved_by, return_reason - follow the maker-checker
+#     decision (PENDING_APPROVAL -> APPROVED / RETURNED / REJECTED, APPROVED -> LAPSED);
+#   mfi_tightening.effective_to - set when the tightening is superseded, reverted or lapses.
+# Every other column is fixed once the row is written.
 # Evaluations are not stored by rule-engine: each consumer records rule_key and rule_version on its own
 # decision rows and publishes them in its own reporting view (FR-SHR-012).
 view:
@@ -43,7 +48,7 @@ tables:
     columns:
       - {name: rule_version_id, type: uuid, nullable: false}
       - {name: rule_key, type: text, nullable: false}
-      - {name: version, type: integer, nullable: false, description: Gapless per rule_key}
+      - {name: rule_version, type: integer, nullable: false, description: Gapless per rule_key (same name as in the API and the event)}
       - {name: jurisdiction, type: text, nullable: false, description: "TZ-MAINLAND, TZ-ZANZIBAR"}
       - {name: provider_types, type: "text[]", nullable: false, description: "Provider type codes or *"}
       - {name: value, type: jsonb, nullable: false, description: Value or table; decimals as strings}
@@ -57,6 +62,7 @@ tables:
       - {name: approval_ref, type: text, nullable: false, description: "institution-iam task id, or seed:<migration>"}
       - {name: created_at, type: timestamptz, nullable: false}
       - {name: created_by, type: text, nullable: false, description: Keycloak sub of the maker or SYSTEM id}
+      - {name: submitted_by, type: text, nullable: false, description: Always equal to created_by}
       - {name: approved_by, type: "text[]", nullable: false, description: Keycloak subs of the checker(s)}
       - {name: approved_at, type: timestamptz, nullable: false}
 
@@ -77,6 +83,7 @@ tables:
       - {name: status, type: text, nullable: false, description: "PENDING_APPROVAL, RETURNED, REJECTED, APPROVED, LAPSED"}
       - {name: approval_ref, type: text, nullable: true, description: institution-iam task id}
       - {name: created_at, type: timestamptz, nullable: false}
-      - {name: created_by, type: text, nullable: false, description: Keycloak sub of the maker}
+      - {name: created_by, type: text, nullable: false, description: Keycloak sub of the maker (= submitted_by)}
       - {name: decided_at, type: timestamptz, nullable: true}
-      - {name: approved_by, type: "text[]", nullable: true}
+      - {name: approved_by, type: "text[]", nullable: true, description: Keycloak sub of the checker}
+      - {name: return_reason, type: text, nullable: true, description: "CHECKER_RETURNED, EFFECTIVE_DATE_PASSED"}

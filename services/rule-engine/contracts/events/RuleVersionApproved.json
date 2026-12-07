@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/rule-engine/events/RuleVersionApproved.json",
   "title": "rule.RuleVersionApproved (version 1)",
-  "description": "Emitted when an approved change to a rule affects one MFI: a platform rule version or the MFI's own tightening was approved under maker-checker (FR-SHR-011, D-12, D-24). Consumer: collections (dfa-sync keeps the rules each MFI's devices apply offline). It is emitted at approval, also for a future-dated version, so consumers see it before it takes effect (FR-SHR-014). One event per affected MFI, always under that MFI's envelope mfi_id (platform-issued UUIDv7, FR-PLT-004; not repeated in the payload): a tightening gives one event for its MFI; a platform version (kept in a G1 global table, no mfi_id of its own) is fanned out to one event per MFI whose jurisdiction matches and whose provider type is listed (or '*'), MFI list from the institution-iam tenant directory (exited MFIs excluded). effective_value is what the MFI is evaluated under from effective_from: the stricter of the platform value and the MFI's tightening (value_origin says which); a tightening that is no longer stricter than the new platform value lapses and the event shows the platform value. A version stays in force for the MFI until effective_to or until a later event for the same rule_key takes effect. Envelope: source rule-engine, aggregate_id = rule_key (so aggregate_seq orders the changes of one rule per MFI), value_date = effective_from. Decimal and money values are strings, never JSON numbers. Consumers ignore unknown payload fields. An MFI onboarded later receives no past events: it loads its rules with GET /api/rule-engine/v1/effective-rules. Example: examples/RuleVersionApproved.example.json.",
+  "description": "Emitted when an approved change to a rule affects one MFI: a platform rule version or the MFI's own tightening was approved under maker-checker (FR-SHR-011, D-12, D-24). Consumer: collections (dfa-sync keeps the rules each MFI's devices apply offline). It is emitted at approval, also for a future-dated version, so consumers see it before it takes effect (FR-SHR-014). One event per affected MFI, always under that MFI's envelope mfi_id (platform-issued UUIDv7, FR-PLT-004; not repeated in the payload): a tightening gives one event for its MFI; a platform version (kept in a G1 global table, no mfi_id of its own) is fanned out to one event per MFI whose jurisdiction matches and whose provider type is listed (or '*'), MFI list from the institution-iam tenant directory (exited MFIs excluded). effective_value is what the MFI is evaluated under from effective_from: the stricter of the platform value and the MFI's tightening (value_origin says which); a tightening that is no longer stricter than the new platform value lapses and the event shows the platform value. A version stays in force for the MFI until effective_to or until a later event for the same rule_key takes effect. Envelope: source rule-engine, aggregate_id = rule_key (so aggregate_seq orders the changes of one rule per MFI), value_date = effective_from. Values follow value_type (ValueMatchesType): DECIMAL and MONEY are strings (MONEY with exactly two decimals), never JSON numbers. Consumers ignore unknown payload fields. An MFI onboarded later receives no past events: it loads its rules with GET /api/rule-engine/v1/effective-rules. Example: examples/RuleVersionApproved.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -19,30 +19,30 @@
           "const": "rule-engine"
         },
         "aggregate_id": {
-          "$ref": "#/$defs/ruleKey"
+          "$ref": "#/$defs/RuleKey"
         },
         "value_date": {
           "type": "string",
           "format": "date"
         },
         "payload": {
-          "$ref": "#/$defs/payload"
+          "$ref": "#/$defs/Payload"
         }
       }
     }
   ],
   "$defs": {
-    "uuid": {
+    "Uuid": {
       "type": "string",
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
-    "date": {
+    "Date": {
       "type": "string",
       "format": "date",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     },
-    "ruleKey": {
+    "RuleKey": {
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\\.[A-Z0-9_]+)*$",
       "maxLength": 80,
@@ -50,7 +50,10 @@
     },
     "Jurisdiction": {
       "type": "string",
-      "enum": ["TZ-MAINLAND", "TZ-ZANZIBAR"]
+      "enum": [
+        "TZ-MAINLAND",
+        "TZ-ZANZIBAR"
+      ]
     },
     "ProviderTypeOrAll": {
       "type": "string",
@@ -59,19 +62,380 @@
     },
     "ValueType": {
       "type": "string",
-      "enum": ["DECIMAL", "MONEY", "INTEGER", "BOOLEAN", "CODE", "CODE_LIST", "DURATION", "TABLE"],
+      "enum": [
+        "DECIMAL",
+        "MONEY",
+        "INTEGER",
+        "BOOLEAN",
+        "CODE",
+        "CODE_LIST",
+        "DURATION",
+        "TABLE"
+      ],
       "description": "Shape of the value; see the rule-engine OpenAPI ValueType. DECIMAL and MONEY are strings, TABLE an object with columns and rows."
     },
-    "RuleValue": {
-      "type": ["string", "integer", "boolean", "array", "object"],
-      "description": "Value or table, shaped by value_type. JSON numbers with a fraction are not allowed: decimals are strings."
+    "ValueOrigin": {
+      "type": "string",
+      "enum": [
+        "PLATFORM",
+        "MFI_TIGHTENING"
+      ],
+      "description": "PLATFORM: the platform rule version (its approval, or the platform value applies). MFI_TIGHTENING: the MFI's own stricter value (its approval, or it applies). Used by scope and value_origin."
     },
     "Unit": {
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9_]*$",
       "maxLength": 30
     },
-    "payload": {
+    "Decimal": {
+      "type": "string",
+      "pattern": "^-?[0-9]{1,16}(\\.[0-9]{1,8})?$",
+      "description": "Rate, ratio or percentage as a decimal string (value_type DECIMAL), e.g. \"0.05\"."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^-?[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, NUMERIC(18,2), string with exactly two decimals (value_type MONEY, §18.1)."
+    },
+    "Code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "maxLength": 60
+    },
+    "CodeList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/Code"
+      }
+    },
+    "Duration": {
+      "type": "string",
+      "pattern": "^P(?=[0-9]|T[0-9])([0-9]+Y)?([0-9]+M)?([0-9]+W)?([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$",
+      "description": "ISO-8601 duration, e.g. PT72H or P30D."
+    },
+    "TableValue": {
+      "type": "object",
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "description": "TABLE value; cells follow the column type (DECIMAL as Decimal string, MONEY as Money string, INTEGER as integer, null for an open bound).",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "DECIMAL",
+                  "MONEY",
+                  "INTEGER",
+                  "BOOLEAN",
+                  "CODE"
+                ]
+              },
+              "unit": {
+                "$ref": "#/$defs/Unit"
+              }
+            }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "RuleValue": {
+      "description": "Value or table; its exact shape follows value_type (ValueMatchesType). JSON numbers with a fraction are never used.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money"
+        },
+        {
+          "$ref": "#/$defs/Decimal"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/Code"
+        },
+        {
+          "$ref": "#/$defs/CodeList"
+        },
+        {
+          "$ref": "#/$defs/Duration"
+        },
+        {
+          "$ref": "#/$defs/TableValue"
+        }
+      ]
+    },
+    "ValueMatchesType": {
+      "description": "The values must have the shape of value_type: effective_value always, platform_value when not null.",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "DECIMAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "$ref": "#/$defs/Decimal"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "MONEY"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "$ref": "#/$defs/Money"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "INTEGER"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "type": "integer"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "BOOLEAN"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "type": "boolean"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "CODE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "$ref": "#/$defs/Code"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Code"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "CODE_LIST"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "$ref": "#/$defs/CodeList"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/CodeList"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "DURATION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "$ref": "#/$defs/Duration"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Duration"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "value_type"
+            ],
+            "properties": {
+              "value_type": {
+                "const": "TABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "effective_value": {
+                "$ref": "#/$defs/TableValue"
+              },
+              "platform_value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/TableValue"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Payload": {
       "type": "object",
       "required": [
         "rule_key",
@@ -86,15 +450,21 @@
         "value_type",
         "unit",
         "effective_value",
+        "platform_value",
         "value_origin",
         "pending_confirmation",
         "source_reference",
         "approval_ref",
         "approved_at"
       ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/ValueMatchesType"
+        }
+      ],
       "properties": {
         "rule_key": {
-          "$ref": "#/$defs/ruleKey"
+          "$ref": "#/$defs/RuleKey"
         },
         "rule_version": {
           "type": "integer",
@@ -102,15 +472,17 @@
           "description": "Platform version in force for the MFI from effective_from (for scope MFI_TIGHTENING, the version the tightening was checked against). With rule_key, what consumers record on decisions (FR-SHR-012)."
         },
         "rule_version_id": {
-          "$ref": "#/$defs/uuid"
+          "$ref": "#/$defs/Uuid"
         },
         "scope": {
-          "type": "string",
-          "enum": ["PLATFORM", "MFI_TIGHTENING"],
-          "description": "PLATFORM: a platform rule version was approved. MFI_TIGHTENING: this MFI's tightening (or its revert to the platform value) was approved."
+          "$ref": "#/$defs/ValueOrigin",
+          "description": "What was approved: PLATFORM a platform rule version, MFI_TIGHTENING this MFI's tightening (or its revert to the platform value)."
         },
         "tightening_version": {
-          "type": ["integer", "null"],
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1,
           "description": "The MFI's tightening version that applies from effective_from, or null when the platform value applies."
         },
@@ -125,13 +497,17 @@
           }
         },
         "effective_from": {
-          "$ref": "#/$defs/date",
+          "$ref": "#/$defs/Date",
           "description": "Inclusive business date (EAT) from which effective_value applies."
         },
         "effective_to": {
           "oneOf": [
-            { "$ref": "#/$defs/date" },
-            { "type": "null" }
+            {
+              "$ref": "#/$defs/Date"
+            },
+            {
+              "type": "null"
+            }
           ],
           "description": "Exclusive end, null = open-ended."
         },
@@ -147,14 +523,18 @@
         },
         "platform_value": {
           "oneOf": [
-            { "$ref": "#/$defs/RuleValue" },
-            { "type": "null" }
+            {
+              "$ref": "#/$defs/RuleValue"
+            },
+            {
+              "type": "null"
+            }
           ],
           "description": "The platform value when value_origin is MFI_TIGHTENING, else null."
         },
         "value_origin": {
-          "type": "string",
-          "enum": ["PLATFORM", "MFI_TIGHTENING"]
+          "$ref": "#/$defs/ValueOrigin",
+          "description": "Where effective_value comes from."
         },
         "pending_confirmation": {
           "type": "boolean",

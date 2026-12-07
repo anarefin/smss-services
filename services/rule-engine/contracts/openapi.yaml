@@ -37,32 +37,39 @@ info:
 
     - **Who may do what.** Reads of rules, approved versions, explanations and upcoming versions: any authenticated
       user or service client. Drafts, pending, returned, rejected and discarded versions: only the SSE compliance
-      administrator role (`sse-compliance-admin` [Default] role name, not yet in institution-iam's contract: see
-      open items); for everyone else they do not exist (`404 NOT_FOUND`, left out of lists). Platform rule
+      administrator role (`sse-compliance-admin`, decided for CC-007; institution-iam is asked to add it, see open
+      items); for everyone else they do not exist (`404 NOT_FOUND`, left out of lists). Platform rule
       administration: `sse-compliance-admin` with a token without `mfi_id`. MFI tightening: `mfi-admin` of the
       token's MFI (SHARED-CORE §3.2, "parameters within platform limits", approved by a second admin). Evaluate:
       service clients (client credentials, D-14). Wrong role on an administrative call: `403 RULE_ADMIN_ROLE_REQUIRED`.
 
-    - **Maker-checker (FR-SHR-011, D-24).** A rule version is drafted by one SSE compliance administrator and takes
-      effect only after a second, different SSE compliance administrator approves it ([Default]: maker plus one
-      checker, the two SSE compliance administrators of FR-SHR-011; see open items). `:submit` raises an
-      institution-iam approval task on behalf of the maker (`POST /api/institution-iam/v1/tasks`, type
-      `rule-engine.rule-version.activate`, business key `rule-engine:rule-version:<rule_version_id>`, deep link
-      `/admin/rules/<rule_key>/versions/<version>`). An MFI tightening raises an MFI task (type
-      `rule-engine.tightening.activate`, business key `rule-engine:tightening:<tightening_id>`, deep link
-      `/settings/rules/<rule_key>/tightenings/<tightening_version>`) approved by a second `mfi-admin`. The decision
-      arrives as `institution.TaskDecided` on `POST /events`. Before acting rule-engine checks that (1) the envelope
-      `mfi_id` is the tightening's tenant, or, for a rule version, that the task was raised as a platform task;
-      (2) the payload `task_id` equals the stored `approval_ref`; (3) the record is still `PENDING_APPROVAL`;
-      (4) the approver (and any `on_behalf_of`) is not the maker; (5) its own guard still holds: no overlapping
-      approved version, and for a tightening, the value is still stricter than the platform value in force. If any
-      check fails it ignores the decision (the inbox row still commits) and raises `exception.Raised`
-      `RULE_DECISION_REJECTED` (D-04). `approved` sets the version to `APPROVED`, records `approval_ref` and
-      `approved_by`, ends the previous overlapping version at the new `effective_from`, writes the audit record and
-      emits `rule.RuleVersionApproved` (`events/RuleVersionApproved.json`) in the same transaction; `rejected` and
-      `returned` set `REJECTED` / `RETURNED`. An approval processed after the requested `effective_from` makes the
-      version effective from the approval business date; the requested date stays in `requested_effective_from`
-      ([Default]: never back-dated). A pending, returned or rejected version is never applied by evaluate.
+    - **Maker-checker (FR-SHR-011, D-24).** A rule version takes effect only after maker-checker approval by two
+      different SSE compliance administrators: the maker and one checker (FR-SHR-011, developer decision CC-007).
+      The maker is the version's `created_by`. Only the maker may change (`PATCH`), `:submit` or `:discard` the
+      version; anyone else gets `403 RULE_VERSION_MAKER_ONLY`; `submitted_by` is recorded and always equals
+      `created_by`. `:submit` raises an institution-iam approval task on behalf of the maker
+      (`POST /api/institution-iam/v1/tasks`, type `rule-engine.rule-version.activate`, business key
+      `rule-engine:rule-version:<rule_version_id>:<submission_no>`, so a resubmission after RETURNED raises a new
+      task, deep link `/admin/rules/<rule_key>/versions/<version>`). An MFI tightening has no draft: `POST
+      /tightenings` submits it at once, its maker is the requesting `mfi-admin` (`created_by` = `submitted_by`),
+      and it raises an MFI task (type `rule-engine.tightening.activate`, business key
+      `rule-engine:tightening:<tightening_id>`, deep link `/settings/rules/<rule_key>/tightenings/<tightening_version>`)
+      approved by a second, different `mfi-admin`; a returned or rejected tightening is closed and a new request is
+      a new tightening. The decision arrives as `institution.TaskDecided` on `POST /events`. Before acting
+      rule-engine checks that (1) the envelope `mfi_id` is the tightening's tenant, or, for a rule version, that the
+      task was raised as a platform task; (2) the payload `task_id` equals the stored `approval_ref`; (3) the record
+      is still `PENDING_APPROVAL`; (4) neither the approver nor any `on_behalf_of` is the record's `created_by`
+      (separation of duties, FR-SHR-001); (5) its own guard still holds: no overlapping approved version, and for a
+      tightening, the value is still stricter than the platform value in force. If any check fails it ignores the
+      decision (the inbox row still commits) and raises `exception.Raised` `RULE_DECISION_REJECTED` (D-04).
+      `approved` sets the record to `APPROVED`, records `approval_ref` and `approved_by`, ends the previous
+      overlapping version at the new `effective_from`, writes the audit record and emits `rule.RuleVersionApproved`
+      (`events/RuleVersionApproved.json`) in the same transaction; `rejected` and `returned` set `REJECTED` /
+      `RETURNED` with the task comment as `decision_comment`. **Late approval ([Default]).** Effective dates are
+      never moved and never back-dated: an approval processed after the record's `effective_from` does not
+      activate it; the record becomes `RETURNED` with `return_reason` `EFFECTIVE_DATE_PASSED` (the maker re-dates and
+      resubmits a version; a tightening is requested again) and rule-engine raises `exception.Raised`
+      `RULE_DECISION_REJECTED`. A pending, returned or rejected record is never applied by evaluate.
 
     - **Tightening (FR-SHR-011).** Only a rule version marked `mfi_may_tighten` can be tightened, and only in its
       `tighten.direction` (e.g. `HIGHER_IS_STRICTER` for a notice period, `LOWER_IS_STRICTER` for a response
@@ -85,9 +92,10 @@ info:
       returns the stored response with `Idempotent-Replayed: true`; reuse with another request or principal is
       `409 IDEMPOTENCY_CONFLICT`). Two POSTs take no key: `POST /evaluate`, which stores and changes nothing (only
       the in-memory usage counter of D-23; a repeat with the same `as_of` gives the same answer), and `POST /events`
-      (the smss-chassis inbox, idempotent by the envelope `event_id`). Draft updates use `If-Match` with the
-      version's `row_version` (§18.1). There is no DELETE and no change to a submitted version: a correction is a
-      new version.
+      (the smss-chassis inbox, idempotent by the envelope `event_id`). Every call that changes an existing rule
+      version (`PATCH`, `:submit`, `:discard`) requires `If-Match` with the version's `row_version` (the `ETag`;
+      §18.1): missing `428 IF_MATCH_REQUIRED`, stale `412 VERSION_CONFLICT` (chassis). There is no DELETE and no
+      change to a submitted version: a correction is a new version.
 
     - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
       `components.x-problem-codes` (`source: chassis` marks codes emitted by smss-chassis) and each operation lists
@@ -114,10 +122,15 @@ security:
 - keycloak: []
 tags:
 - name: Evaluate
+  description: Synchronous rule evaluation for services (FR-SHR-012, FR-SHR-013).
 - name: Rules
+  description: Rule catalogue, versions, explanations, upcoming and effective rules (FR-SHR-010, FR-SHR-013, FR-SHR-014).
 - name: Rule administration
+  description: Defining rules and drafting, submitting and discarding versions by SSE compliance administrators (FR-SHR-011).
 - name: MFI tightening
+  description: Stricter MFI values for rules marked mfi_may_tighten (FR-SHR-011).
 - name: Event inbox
+  description: smss-chassis inbox for cdc-relay deliveries.
 paths:
   /evaluate:
     post:
@@ -555,13 +568,15 @@ paths:
       tags:
       - Rule administration
       description: |-
-        Only in status `DRAFT` or `RETURNED` (`409 INVALID_TRANSITION` otherwise), only by an SSE compliance
-        administrator, with `If-Match: <row_version>`. A `RETURNED` version goes back to `DRAFT`. Members left out
-        are unchanged. Writes an audit record (UPDATE, before/after). Requirements: FR-SHR-011.
+        Only in status `DRAFT` or `RETURNED` (`409 INVALID_TRANSITION` otherwise), only by the version's maker
+        (`created_by`; anyone else `403 RULE_VERSION_MAKER_ONLY`), with `If-Match: <row_version>`. A `RETURNED`
+        version goes back to `DRAFT`. Members left out are unchanged. Writes an audit record (UPDATE, before/after).
+        Requirements: FR-SHR-011, FR-SHR-001.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `NOT_FOUND`,
-        `INVALID_TRANSITION`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `RULE_VALUE_INVALID`, `INTERNAL_ERROR`.
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `RULE_VERSION_MAKER_ONLY`, `MFI_ID_NOT_ACCEPTED`,
+        `NOT_FOUND`, `INVALID_TRANSITION`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `RULE_VALUE_INVALID`,
+        `INTERNAL_ERROR`.
       x-callers:
       - sse-compliance-admin
       x-problem-codes:
@@ -571,6 +586,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - RULE_ADMIN_ROLE_REQUIRED
+      - RULE_VERSION_MAKER_ONLY
       - MFI_ID_NOT_ACCEPTED
       - NOT_FOUND
       - INVALID_TRANSITION
@@ -627,7 +643,9 @@ paths:
       - Rule administration
       description: |-
         Moves a `DRAFT` version to `PENDING_APPROVAL` and raises the institution-iam approval task
-        (type `rule-engine.rule-version.activate`) on behalf of the caller, who becomes the maker. Refused when
+        (type `rule-engine.rule-version.activate`, business key with the next `submission_no`) on behalf of the
+        maker. Only the version's maker (`created_by`) may submit (`403 RULE_VERSION_MAKER_ONLY`); `submitted_by` is
+        recorded and equals `created_by`. Requires `If-Match: <row_version>`. Refused when
         `effective_from` is before today's business date (`422 EFFECTIVE_DATE_IN_PAST`), when the period overlaps
         an approved or pending version for the same jurisdiction and any shared provider type, other than the
         version it supersedes by starting later (`409 RULE_VERSION_OVERLAP`), or when institution-iam cannot take
@@ -635,9 +653,9 @@ paths:
         Requirements: FR-SHR-011, D-24.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `NOT_FOUND`, `INVALID_TRANSITION`,
-        `RULE_VERSION_OVERLAP`, `EFFECTIVE_DATE_IN_PAST`, `RULE_VALUE_INVALID`, `APPROVAL_TASK_UNAVAILABLE`,
-        `INTERNAL_ERROR`.
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `RULE_VERSION_MAKER_ONLY`, `NOT_FOUND`,
+        `INVALID_TRANSITION`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `RULE_VERSION_OVERLAP`,
+        `EFFECTIVE_DATE_IN_PAST`, `RULE_VALUE_INVALID`, `APPROVAL_TASK_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
       - sse-compliance-admin
       x-problem-codes:
@@ -647,8 +665,11 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - RULE_ADMIN_ROLE_REQUIRED
+      - RULE_VERSION_MAKER_ONLY
       - NOT_FOUND
       - INVALID_TRANSITION
+      - IF_MATCH_REQUIRED
+      - VERSION_CONFLICT
       - RULE_VERSION_OVERLAP
       - EFFECTIVE_DATE_IN_PAST
       - RULE_VALUE_INVALID
@@ -658,6 +679,7 @@ paths:
       - $ref: '#/components/parameters/RuleKey'
       - $ref: '#/components/parameters/RuleVersionNumber'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Pending approval.
@@ -678,8 +700,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -691,11 +717,12 @@ paths:
       tags:
       - Rule administration
       description: |-
-        `DRAFT` or `RETURNED` → `DISCARDED` (kept, never deleted). Writes an audit record.
+        `DRAFT` or `RETURNED` → `DISCARDED` (kept, never deleted). Only the version's maker (`created_by`,
+        `403 RULE_VERSION_MAKER_ONLY`), with `If-Match: <row_version>`. Writes an audit record.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `NOT_FOUND`, `INVALID_TRANSITION`,
-        `INTERNAL_ERROR`.
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `RULE_VERSION_MAKER_ONLY`, `NOT_FOUND`,
+        `INVALID_TRANSITION`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `INTERNAL_ERROR`.
       x-callers:
       - sse-compliance-admin
       x-problem-codes:
@@ -705,13 +732,17 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - RULE_ADMIN_ROLE_REQUIRED
+      - RULE_VERSION_MAKER_ONLY
       - NOT_FOUND
       - INVALID_TRANSITION
+      - IF_MATCH_REQUIRED
+      - VERSION_CONFLICT
       - INTERNAL_ERROR
       parameters:
       - $ref: '#/components/parameters/RuleKey'
       - $ref: '#/components/parameters/RuleVersionNumber'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Discarded.
@@ -732,6 +763,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalError'
   /rules/{ruleKey}/versions/{version}/explanation:
@@ -945,10 +980,12 @@ paths:
         `tighten.direction`, the request is refused with `422 RULE_BLOCKED` carrying that `rule_key` and
         `rule_version`. `revert_to_platform: true` (no `value`) ends the MFI's tightening so the platform value
         applies again; it also needs approval. One pending tightening per rule key and MFI
-        (`409 TIGHTENING_PENDING`). Writes an audit record. Requirements: FR-SHR-011, D-24.
+        (`409 TIGHTENING_PENDING`). There is no draft: the caller is the maker (`created_by` = `submitted_by`) and
+        can never be its checker. Refused for a suspended or read-only MFI (`409 MFI_SUSPENDED`, `MFI_READ_ONLY`,
+        smss-chassis MFI status guard, G3). Writes an audit record. Requirements: FR-SHR-011, FR-SHR-001, D-24.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `MFI_SUSPENDED`, `MFI_READ_ONLY`,
         `UNKNOWN_RULE_KEY`, `NO_RULE_VERSION_IN_FORCE`, `RULE_BLOCKED`, `RULE_VALUE_INVALID`,
         `EFFECTIVE_DATE_IN_PAST`, `TIGHTENING_PENDING`, `APPROVAL_TASK_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
@@ -961,6 +998,7 @@ paths:
       - FORBIDDEN
       - RULE_ADMIN_ROLE_REQUIRED
       - MFI_ID_NOT_ACCEPTED
+      - MFI_SUSPENDED
       - MFI_READ_ONLY
       - UNKNOWN_RULE_KEY
       - NO_RULE_VERSION_IN_FORCE
@@ -1114,8 +1152,10 @@ paths:
 
         Event types rule-engine acts on: `institution.TaskDecided` whose `source_service` is `rule-engine`
         (approves, rejects or returns the rule version or tightening of the task's business key, D-24, only after
-        the five checks in the API description; a failed check is ignored with `204` and raises `exception.Raised`
-        `RULE_DECISION_REJECTED`) and `exceptions.StatusChanged` for exceptions rule-engine raised (D-04).
+        the five checks in the API description, incl. approver and `on_behalf_of` ≠ `created_by`; a failed check is
+        ignored with `204` and raises `exception.Raised` `RULE_DECISION_REJECTED`; an approval after `effective_from`
+        returns the record with `return_reason` `EFFECTIVE_DATE_PASSED` and also raises `RULE_DECISION_REJECTED`)
+        and `exceptions.StatusChanged` for exceptions rule-engine raised (D-04).
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
       x-callers:
@@ -1166,7 +1206,8 @@ components:
       name: If-Match
       in: header
       required: true
-      description: 'The row_version read with the draft (§18.1). Missing: 428 IF_MATCH_REQUIRED; stale: 412 VERSION_CONFLICT.'
+      description: 'The row_version (ETag) of the rule version, required on PATCH, :submit and :discard (§18.1). Missing: 428
+        IF_MATCH_REQUIRED; stale: 412 VERSION_CONFLICT (chassis).'
       schema:
         type: string
     AcceptLanguage:
@@ -1246,7 +1287,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetail'
     Forbidden:
-      description: 'See the operation''s x-problem-codes: FORBIDDEN, RULE_ADMIN_ROLE_REQUIRED.'
+      description: 'See the operation''s x-problem-codes: FORBIDDEN, RULE_ADMIN_ROLE_REQUIRED, RULE_VERSION_MAKER_ONLY.'
       content:
         application/problem+json:
           schema:
@@ -1260,7 +1301,7 @@ components:
             $ref: '#/components/schemas/ProblemDetail'
     Conflict:
       description: 'See the operation''s x-problem-codes: IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, RULE_KEY_EXISTS,
-        RULE_VERSION_OVERLAP, TIGHTENING_PENDING, MFI_READ_ONLY.'
+        RULE_VERSION_OVERLAP, TIGHTENING_PENDING, MFI_SUSPENDED, MFI_READ_ONLY.'
       content:
         application/problem+json:
           schema:
@@ -1328,7 +1369,33 @@ components:
     Decimal:
       type: string
       pattern: ^-?[0-9]{1,16}(\.[0-9]{1,8})?$
-      description: Decimal as a string (never a JSON number), e.g. "0.05" or "20000000.00".
+      description: Decimal as a string (never a JSON number) for rates, ratios and percentages, e.g. "0.05" (value_type
+        DECIMAL). Money uses Money.
+    Money:
+      type: string
+      pattern: ^-?[0-9]{1,16}\.[0-9]{2}$
+      description: TZS amount as a decimal string with exactly two decimals, NUMERIC(18,2) (§18.1; smss-chassis Money,
+        CC-001 publishes no OpenAPI component for it), e.g. "20000000.00". Never a JSON number. Used wherever value_type or
+        a table column type is MONEY.
+      examples:
+      - '20000000.00'
+    Code:
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]*$
+      maxLength: 60
+      description: value_type CODE, e.g. REDUCING_BALANCE.
+    CodeList:
+      type: array
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/Code'
+      description: value_type CODE_LIST, e.g. mandatory application fields or banned fee types.
+    Duration:
+      type: string
+      pattern: ^P(?=[0-9]|T[0-9])([0-9]+Y)?([0-9]+M)?([0-9]+W)?([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$
+      description: value_type DURATION, ISO-8601 duration, e.g. PT72H (72 hours) or P30D.
+      examples:
+      - PT72H
     RuleKey:
       type: string
       pattern: ^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\.[A-Z0-9_]+)*$
@@ -1409,20 +1476,138 @@ components:
       description: Unit of the value, e.g. TZS, FRACTION, CALENDAR_DAYS, WORKING_DAYS, HOURS, MONTHS, YEARS, COUNT,
         NONE. For a TABLE each column carries its own unit; the version unit is NONE.
     RuleValue:
-      description: The value or table, shaped by value_type. Decimals and money are strings (Decimal); JSON numbers with
-        a fraction are never used. CODE and DURATION are strings, CODE_LIST an array of strings, TABLE a TableValue.
+      description: The value or table. Its exact shape follows value_type (enforced by ValueMatchesType where value_type is
+        in the same object) - DECIMAL Decimal, MONEY Money, INTEGER integer, BOOLEAN boolean, CODE Code, CODE_LIST
+        CodeList, DURATION Duration, TABLE TableValue. JSON numbers with a fraction are never used.
       anyOf:
+      - $ref: '#/components/schemas/Money'
       - $ref: '#/components/schemas/Decimal'
-      - type: string
       - type: integer
       - type: boolean
-      - type: array
-        items:
-          type: string
+      - $ref: '#/components/schemas/Code'
+      - $ref: '#/components/schemas/CodeList'
+      - $ref: '#/components/schemas/Duration'
       - $ref: '#/components/schemas/TableValue'
+    ValueMatchesType:
+      description: Applied (allOf) to objects that carry value_type next to value (and platform_value) - the value must have
+        the shape of its value_type.
+      allOf:
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: DECIMAL
+        then:
+          properties:
+            value:
+              $ref: '#/components/schemas/Decimal'
+            platform_value:
+              oneOf:
+              - $ref: '#/components/schemas/Decimal'
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: MONEY
+        then:
+          properties:
+            value:
+              $ref: '#/components/schemas/Money'
+            platform_value:
+              oneOf:
+              - $ref: '#/components/schemas/Money'
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: INTEGER
+        then:
+          properties:
+            value:
+              type: integer
+            platform_value:
+              oneOf:
+              - type: integer
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: BOOLEAN
+        then:
+          properties:
+            value:
+              type: boolean
+            platform_value:
+              oneOf:
+              - type: boolean
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: CODE
+        then:
+          properties:
+            value:
+              $ref: '#/components/schemas/Code'
+            platform_value:
+              oneOf:
+              - $ref: '#/components/schemas/Code'
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: CODE_LIST
+        then:
+          properties:
+            value:
+              $ref: '#/components/schemas/CodeList'
+            platform_value:
+              oneOf:
+              - $ref: '#/components/schemas/CodeList'
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: DURATION
+        then:
+          properties:
+            value:
+              $ref: '#/components/schemas/Duration'
+            platform_value:
+              oneOf:
+              - $ref: '#/components/schemas/Duration'
+              - type: 'null'
+      - if:
+          required:
+          - value_type
+          properties:
+            value_type:
+              const: TABLE
+        then:
+          properties:
+            value:
+              $ref: '#/components/schemas/TableValue'
+            platform_value:
+              oneOf:
+              - $ref: '#/components/schemas/TableValue'
+              - type: 'null'
     TableValue:
       type: object
-      description: Value of a TABLE rule. Cells follow the column type (DECIMAL and MONEY as strings).
+      description: Value of a TABLE rule. Cells follow the column type - DECIMAL as Decimal string, MONEY as Money string with
+        two decimals, INTEGER as JSON integer, null for an open bound.
       required:
       - columns
       - rows
@@ -1604,7 +1789,7 @@ components:
           - integer
           - 'null'
           minimum: 1
-          description: The MFI tightening version that applied, if any.
+          description: The MFI tightening version that applied, if any (null when the platform value applied).
     RuleCreate:
       type: object
       additionalProperties: false
@@ -1666,43 +1851,45 @@ components:
           - $ref: '#/components/schemas/ActorRef'
           readOnly: true
     RuleVersionSummary:
-      type: object
-      required:
-      - rule_version
-      - jurisdiction
-      - provider_types
-      - value
-      - unit
-      - effective_from
-      - effective_to
-      - mfi_may_tighten
-      - pending_confirmation
-      properties:
-        rule_version:
-          type: integer
-          minimum: 1
-        jurisdiction:
-          $ref: '#/components/schemas/Jurisdiction'
-        provider_types:
-          type: array
-          items:
-            $ref: '#/components/schemas/ProviderTypeOrAll'
-        value:
-          $ref: '#/components/schemas/RuleValue'
-        unit:
-          $ref: '#/components/schemas/Unit'
-        effective_from:
-          $ref: '#/components/schemas/Date'
-        effective_to:
-          oneOf:
-          - $ref: '#/components/schemas/Date'
-          - type: 'null'
-        mfi_may_tighten:
-          type: boolean
-        pending_confirmation:
-          type: boolean
-        source:
-          $ref: '#/components/schemas/SourceCitation'
+      allOf:
+      - $ref: '#/components/schemas/RuleRef'
+      - $ref: '#/components/schemas/ValueMatchesType'
+      - type: object
+        required:
+        - jurisdiction
+        - provider_types
+        - value_type
+        - value
+        - unit
+        - effective_from
+        - effective_to
+        - mfi_may_tighten
+        - pending_confirmation
+        properties:
+          jurisdiction:
+            $ref: '#/components/schemas/Jurisdiction'
+          provider_types:
+            type: array
+            items:
+              $ref: '#/components/schemas/ProviderTypeOrAll'
+          value_type:
+            $ref: '#/components/schemas/ValueType'
+          value:
+            $ref: '#/components/schemas/RuleValue'
+          unit:
+            $ref: '#/components/schemas/Unit'
+          effective_from:
+            $ref: '#/components/schemas/Date'
+          effective_to:
+            oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+          mfi_may_tighten:
+            type: boolean
+          pending_confirmation:
+            type: boolean
+          source:
+            $ref: '#/components/schemas/SourceCitation'
     RuleVersionDraft:
       type: object
       additionalProperties: false
@@ -1808,136 +1995,159 @@ components:
         block_message:
           $ref: '#/components/schemas/LocalisedText'
     RuleVersion:
-      type: object
-      description: A rule version with the ten FR-SHR-010 fields (rule_key, jurisdiction, provider_types, value, unit,
-        source, effective_from/effective_to, approval_ref, created_by, approved_by).
-      required:
-      - rule_version_id
-      - rule_key
-      - rule_version
-      - jurisdiction
-      - provider_types
-      - value_type
-      - value
-      - unit
-      - source
-      - effective_from
-      - effective_to
-      - status
-      - mfi_may_tighten
-      - pending_confirmation
-      - title
-      - statement
-      - block_message
-      - approval_ref
-      - created_by
-      - approved_by
-      - row_version
-      properties:
-        rule_version_id:
-          $ref: '#/components/schemas/Uuid'
-          readOnly: true
-        rule_key:
-          $ref: '#/components/schemas/RuleKey'
-          readOnly: true
-        rule_version:
-          type: integer
-          minimum: 1
-          readOnly: true
-          description: Gapless per rule_key across jurisdictions.
-        jurisdiction:
-          $ref: '#/components/schemas/Jurisdiction'
-        provider_types:
-          type: array
-          minItems: 1
-          items:
-            $ref: '#/components/schemas/ProviderTypeOrAll'
-        value_type:
-          $ref: '#/components/schemas/ValueType'
-        value:
-          $ref: '#/components/schemas/RuleValue'
-        unit:
-          $ref: '#/components/schemas/Unit'
-        source:
-          $ref: '#/components/schemas/SourceCitation'
-        effective_from:
-          $ref: '#/components/schemas/Date'
-        effective_to:
-          oneOf:
-          - $ref: '#/components/schemas/Date'
-          - type: 'null'
-          description: Exclusive; null = open-ended. Set when a later version is approved.
-        requested_effective_from:
-          oneOf:
-          - $ref: '#/components/schemas/Date'
-          - type: 'null'
-          readOnly: true
-          description: Set only when the approval came after the requested date and effective_from moved to the approval
-            date ([Default]).
-        check:
-          oneOf:
-          - $ref: '#/components/schemas/Check'
-          - type: 'null'
-        mfi_may_tighten:
-          type: boolean
-        tighten:
-          oneOf:
-          - $ref: '#/components/schemas/Tighten'
-          - type: 'null'
-        pending_confirmation:
-          type: boolean
-        title:
-          $ref: '#/components/schemas/LocalisedText'
-        statement:
-          $ref: '#/components/schemas/LocalisedText'
-        block_message:
-          $ref: '#/components/schemas/LocalisedText'
-        status:
-          $ref: '#/components/schemas/RuleVersionStatus'
-        in_force_state:
-          $ref: '#/components/schemas/InForceState'
-        approval_ref:
-          type:
-          - string
-          - 'null'
-          maxLength: 100
-          readOnly: true
-          description: The institution-iam approval task id (set on submit), or seed:<migration> for the seeded rule set.
-        created_by:
-          allOf:
-          - $ref: '#/components/schemas/ActorRef'
-          readOnly: true
-          description: The maker.
-        created_at:
-          $ref: '#/components/schemas/Timestamp'
-          readOnly: true
-        submitted_at:
-          oneOf:
-          - $ref: '#/components/schemas/Timestamp'
-          - type: 'null'
-          readOnly: true
-        approved_by:
-          type: array
-          readOnly: true
-          description: The checker(s), empty until approved ([Default] one checker; an array so a second checker can be
-            added without a breaking change).
-          items:
-            $ref: '#/components/schemas/ActorRef'
-        decided_at:
-          oneOf:
-          - $ref: '#/components/schemas/Timestamp'
-          - type: 'null'
-          readOnly: true
-        decision_comment:
-          type:
-          - string
-          - 'null'
-          readOnly: true
-        row_version:
-          type: integer
-          minimum: 0
-          readOnly: true
-          description: Optimistic-lock version for If-Match.
+      allOf:
+      - $ref: '#/components/schemas/ValueMatchesType'
+      - type: object
+        description: A rule version with the ten FR-SHR-010 fields (rule_key, jurisdiction, provider_types, value, unit,
+          source, effective_from/effective_to, approval_ref, created_by, approved_by).
+        required:
+        - rule_version_id
+        - rule_key
+        - rule_version
+        - jurisdiction
+        - provider_types
+        - value_type
+        - value
+        - unit
+        - source
+        - effective_from
+        - effective_to
+        - status
+        - mfi_may_tighten
+        - pending_confirmation
+        - title
+        - statement
+        - block_message
+        - approval_ref
+        - created_by
+        - submitted_by
+        - submission_no
+        - approved_by
+        - return_reason
+        - row_version
+        properties:
+          rule_version_id:
+            $ref: '#/components/schemas/Uuid'
+            readOnly: true
+          rule_key:
+            $ref: '#/components/schemas/RuleKey'
+            readOnly: true
+          rule_version:
+            type: integer
+            minimum: 1
+            readOnly: true
+            description: Gapless per rule_key across jurisdictions.
+          jurisdiction:
+            $ref: '#/components/schemas/Jurisdiction'
+          provider_types:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/ProviderTypeOrAll'
+          value_type:
+            $ref: '#/components/schemas/ValueType'
+          value:
+            $ref: '#/components/schemas/RuleValue'
+          unit:
+            $ref: '#/components/schemas/Unit'
+          source:
+            $ref: '#/components/schemas/SourceCitation'
+          effective_from:
+            $ref: '#/components/schemas/Date'
+          effective_to:
+            oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+            description: Exclusive; null = open-ended. Set when a later version is approved.
+          check:
+            oneOf:
+            - $ref: '#/components/schemas/Check'
+            - type: 'null'
+          mfi_may_tighten:
+            type: boolean
+          tighten:
+            oneOf:
+            - $ref: '#/components/schemas/Tighten'
+            - type: 'null'
+          pending_confirmation:
+            type: boolean
+          title:
+            $ref: '#/components/schemas/LocalisedText'
+          statement:
+            $ref: '#/components/schemas/LocalisedText'
+          block_message:
+            $ref: '#/components/schemas/LocalisedText'
+          status:
+            $ref: '#/components/schemas/RuleVersionStatus'
+          in_force_state:
+            $ref: '#/components/schemas/InForceState'
+          approval_ref:
+            type:
+            - string
+            - 'null'
+            maxLength: 100
+            readOnly: true
+            description: The institution-iam approval task id of the latest submission (set on submit), or seed:<migration>
+              for the seeded rule set.
+          created_by:
+            allOf:
+            - $ref: '#/components/schemas/ActorRef'
+            readOnly: true
+            description: The maker. Only the maker may PATCH, submit or discard the version, and the maker can never approve
+              it (FR-SHR-001).
+          created_at:
+            $ref: '#/components/schemas/Timestamp'
+            readOnly: true
+          submitted_by:
+            oneOf:
+            - $ref: '#/components/schemas/ActorRef'
+            - type: 'null'
+            readOnly: true
+            description: Who submitted the latest submission; always equal to created_by; null before the first submission.
+          submitted_at:
+            oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+            readOnly: true
+          submission_no:
+            type: integer
+            minimum: 0
+            readOnly: true
+            description: Number of submissions so far (0 for a fresh draft); part of the approval task business key, so a
+              resubmission after RETURNED raises a new task.
+          approved_by:
+            type: array
+            readOnly: true
+            description: The checker, empty until approved (maker plus one different checker, FR-SHR-011; an array so the
+              record stays the same shape if the checker rule ever changes).
+            items:
+              $ref: '#/components/schemas/ActorRef'
+          decided_at:
+            oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+            readOnly: true
+          decision_comment:
+            type:
+            - string
+            - 'null'
+            readOnly: true
+          return_reason:
+            type:
+            - string
+            - 'null'
+            enum:
+            - CHECKER_RETURNED
+            - EFFECTIVE_DATE_PASSED
+            - null
+            readOnly: true
+            description: Set when status is RETURNED - the checker returned it, or the approval arrived after effective_from
+              and the version was not activated ([Default]); the maker re-dates and resubmits.
+          row_version:
+            type: integer
+            minimum: 0
+            readOnly: true
+            description: Optimistic-lock version for If-Match.
     EvaluateRequest:
       type: object
       additionalProperties: false
@@ -2005,93 +2215,85 @@ components:
           items:
             $ref: '#/components/schemas/RuleRef'
     RuleResult:
-      type: object
-      required:
-      - rule_key
-      - rule_version
-      - rule_version_id
-      - value_type
-      - value
-      - unit
-      - value_origin
-      - outcome
-      - effective_from
-      - effective_to
-      - pending_confirmation
-      - source
-      properties:
-        rule_key:
-          $ref: '#/components/schemas/RuleKey'
-        rule_version:
-          type: integer
-          minimum: 1
-          description: The platform version applied; record it with rule_key (FR-SHR-012).
-        rule_version_id:
-          $ref: '#/components/schemas/Uuid'
-        tightening_version:
-          type:
-          - integer
-          - 'null'
-          minimum: 1
-          description: The MFI tightening version applied, if the MFI's stricter value was used; record it too.
-        value_type:
-          $ref: '#/components/schemas/ValueType'
-        value:
-          allOf:
-          - $ref: '#/components/schemas/RuleValue'
-          description: The effective value (tightened when value_origin is MFI_TIGHTENING).
-        platform_value:
-          description: The platform value when a tightening applied.
-          oneOf:
-          - $ref: '#/components/schemas/RuleValue'
-          - type: 'null'
-        unit:
-          $ref: '#/components/schemas/Unit'
-        value_origin:
-          type: string
-          enum:
-          - PLATFORM
-          - MFI_TIGHTENING
-        check:
-          oneOf:
-          - $ref: '#/components/schemas/Check'
-          - type: 'null'
-        outcome:
-          type: string
-          enum:
-          - VALUE
-          - PASS
-          - BLOCK
-        reason_code:
-          type:
-          - string
-          - 'null'
-          enum:
-          - ABOVE_MAXIMUM
-          - BELOW_MINIMUM
-          - NOT_EQUAL
-          - NOT_ALLOWED
-          - NOT_IN_ALLOWED_SET
-          - MISSING_REQUIRED
-          - MUST_BE_TRUE
-          - MUST_BE_FALSE
-          - null
-          description: Set when outcome is BLOCK.
-        lookup_result:
-          type:
-          - object
-          - 'null'
-          description: For LOOKUP checks, the matching table row.
-        effective_from:
-          $ref: '#/components/schemas/Date'
-        effective_to:
-          oneOf:
-          - $ref: '#/components/schemas/Date'
-          - type: 'null'
-        pending_confirmation:
-          type: boolean
-        source:
-          $ref: '#/components/schemas/SourceCitation'
+      allOf:
+      - $ref: '#/components/schemas/RuleRef'
+      - $ref: '#/components/schemas/ValueMatchesType'
+      - type: object
+        description: rule_key, rule_version and tightening_version (the MFI tightening applied, if any) come from RuleRef;
+          record them on the decision (FR-SHR-012).
+        required:
+        - rule_version_id
+        - tightening_version
+        - value_type
+        - value
+        - unit
+        - value_origin
+        - outcome
+        - effective_from
+        - effective_to
+        - pending_confirmation
+        - source
+        properties:
+          rule_version_id:
+            $ref: '#/components/schemas/Uuid'
+          value_type:
+            $ref: '#/components/schemas/ValueType'
+          value:
+            allOf:
+            - $ref: '#/components/schemas/RuleValue'
+            description: The effective value (tightened when value_origin is MFI_TIGHTENING).
+          platform_value:
+            description: The platform value when a tightening applied.
+            oneOf:
+            - $ref: '#/components/schemas/RuleValue'
+            - type: 'null'
+          unit:
+            $ref: '#/components/schemas/Unit'
+          value_origin:
+            type: string
+            enum:
+            - PLATFORM
+            - MFI_TIGHTENING
+          check:
+            oneOf:
+            - $ref: '#/components/schemas/Check'
+            - type: 'null'
+          outcome:
+            type: string
+            enum:
+            - VALUE
+            - PASS
+            - BLOCK
+          reason_code:
+            type:
+            - string
+            - 'null'
+            enum:
+            - ABOVE_MAXIMUM
+            - BELOW_MINIMUM
+            - NOT_EQUAL
+            - NOT_ALLOWED
+            - NOT_IN_ALLOWED_SET
+            - MISSING_REQUIRED
+            - MUST_BE_TRUE
+            - MUST_BE_FALSE
+            - null
+            description: Set when outcome is BLOCK.
+          lookup_result:
+            type:
+            - object
+            - 'null'
+            description: For LOOKUP checks, the matching table row.
+          effective_from:
+            $ref: '#/components/schemas/Date'
+          effective_to:
+            oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+          pending_confirmation:
+            type: boolean
+          source:
+            $ref: '#/components/schemas/SourceCitation'
     Explanation:
       type: object
       required:
@@ -2238,71 +2440,73 @@ components:
         source:
           $ref: '#/components/schemas/SourceCitation'
     EffectiveRule:
-      type: object
-      required:
-      - rule_key
-      - title
-      - as_of
-      - rule_version
-      - value_type
-      - value
-      - unit
-      - value_origin
-      - effective_from
-      - mfi_may_tighten
-      - pending_confirmation
-      - source
-      properties:
-        rule_key:
-          $ref: '#/components/schemas/RuleKey'
-        title:
-          $ref: '#/components/schemas/LocalisedText'
-        as_of:
-          $ref: '#/components/schemas/Date'
-        rule_version:
-          type: integer
-          minimum: 1
-        tightening_version:
-          type:
-          - integer
-          - 'null'
-          minimum: 1
-        value_type:
-          $ref: '#/components/schemas/ValueType'
-        value:
-          $ref: '#/components/schemas/RuleValue'
-        platform_value:
-          oneOf:
-          - $ref: '#/components/schemas/RuleValue'
-          - type: 'null'
-        unit:
-          $ref: '#/components/schemas/Unit'
-        value_origin:
-          type: string
-          enum:
-          - PLATFORM
-          - MFI_TIGHTENING
-        effective_from:
-          $ref: '#/components/schemas/Date'
-        effective_to:
-          oneOf:
-          - $ref: '#/components/schemas/Date'
-          - type: 'null'
-        mfi_may_tighten:
-          type: boolean
-        tighten:
-          oneOf:
-          - $ref: '#/components/schemas/Tighten'
-          - type: 'null'
-        pending_confirmation:
-          type: boolean
-        source:
-          $ref: '#/components/schemas/SourceCitation'
-        next:
-          description: The next approved change for the MFI, if scheduled.
-          oneOf:
-          - $ref: '#/components/schemas/UpcomingRuleVersion'
-          - type: 'null'
+      allOf:
+      - $ref: '#/components/schemas/ValueMatchesType'
+      - type: object
+        required:
+        - rule_key
+        - title
+        - as_of
+        - rule_version
+        - value_type
+        - value
+        - unit
+        - value_origin
+        - effective_from
+        - mfi_may_tighten
+        - pending_confirmation
+        - source
+        properties:
+          rule_key:
+            $ref: '#/components/schemas/RuleKey'
+          title:
+            $ref: '#/components/schemas/LocalisedText'
+          as_of:
+            $ref: '#/components/schemas/Date'
+          rule_version:
+            type: integer
+            minimum: 1
+          tightening_version:
+            type:
+            - integer
+            - 'null'
+            minimum: 1
+          value_type:
+            $ref: '#/components/schemas/ValueType'
+          value:
+            $ref: '#/components/schemas/RuleValue'
+          platform_value:
+            oneOf:
+            - $ref: '#/components/schemas/RuleValue'
+            - type: 'null'
+          unit:
+            $ref: '#/components/schemas/Unit'
+          value_origin:
+            type: string
+            enum:
+            - PLATFORM
+            - MFI_TIGHTENING
+          effective_from:
+            $ref: '#/components/schemas/Date'
+          effective_to:
+            oneOf:
+            - $ref: '#/components/schemas/Date'
+            - type: 'null'
+          mfi_may_tighten:
+            type: boolean
+          tighten:
+            oneOf:
+            - $ref: '#/components/schemas/Tighten'
+            - type: 'null'
+          pending_confirmation:
+            type: boolean
+          source:
+            $ref: '#/components/schemas/SourceCitation'
+          next:
+            description: The next approved change for the MFI, if scheduled.
+            oneOf:
+            - $ref: '#/components/schemas/UpcomingRuleVersion'
+            - type: 'null'
     TighteningStatus:
       type: string
       enum:
@@ -2314,11 +2518,30 @@ components:
     TighteningRequest:
       type: object
       additionalProperties: false
-      description: Exactly one of value or revert_to_platform true.
+      description: revert_to_platform false with a stricter value, or revert_to_platform true without a value (enforced by
+        oneOf). The value must have the
+        shape of the rule's value_type (else 422 RULE_VALUE_INVALID).
       required:
       - rule_key
       - effective_from
       - reason
+      oneOf:
+      - title: Stricter value
+        required:
+        - revert_to_platform
+        - value
+        properties:
+          value:
+            $ref: '#/components/schemas/RuleValue'
+          revert_to_platform:
+            const: false
+      - title: Revert to the platform value
+        required:
+        - revert_to_platform
+        properties:
+          revert_to_platform:
+            const: true
+          value: false
       properties:
         rule_key:
           $ref: '#/components/schemas/RuleKey'
@@ -2326,7 +2549,6 @@ components:
           $ref: '#/components/schemas/RuleValue'
         revert_to_platform:
           type: boolean
-          default: false
         effective_from:
           $ref: '#/components/schemas/Date'
         reason:
@@ -2349,8 +2571,10 @@ components:
       - reason
       - approval_ref
       - created_by
+      - submitted_by
       - created_at
       - approved_by
+      - return_reason
       properties:
         tightening_id:
           $ref: '#/components/schemas/Uuid'
@@ -2398,12 +2622,19 @@ components:
           allOf:
           - $ref: '#/components/schemas/ActorRef'
           readOnly: true
+          description: The maker (the requesting mfi-admin); can never approve it (FR-SHR-001).
+        submitted_by:
+          allOf:
+          - $ref: '#/components/schemas/ActorRef'
+          readOnly: true
+          description: Always equal to created_by (a tightening is submitted when it is requested).
         created_at:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
         approved_by:
           type: array
           readOnly: true
+          description: The checker (a second, different mfi-admin), empty until approved.
           items:
             $ref: '#/components/schemas/ActorRef'
         decided_at:
@@ -2411,6 +2642,21 @@ components:
           - $ref: '#/components/schemas/Timestamp'
           - type: 'null'
           readOnly: true
+        decision_comment:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+        return_reason:
+          type:
+          - string
+          - 'null'
+          enum:
+          - CHECKER_RETURNED
+          - EFFECTIVE_DATE_PASSED
+          - null
+          readOnly: true
+          description: Set when status is RETURNED; a returned tightening is closed, the MFI requests a new one.
     CursorPage:
       type: object
       description: 'Cursor page (smss-chassis CursorPage): ?limit (1..500, default 50) and ?cursor; no unbounded mode.'
@@ -2527,10 +2773,17 @@ components:
       status: 500
       source: chassis
       when: Unexpected; details only in the server log.
+    MFI_SUSPENDED:
+      status: 409
+      source: institution-iam
+      when: The MFI is suspended (FR-PLT-030). Code defined by institution-iam (CC-003, G3) and emitted by the smss-chassis
+        MFI status guard (smss-chassis#17, not yet in CC-001); applied to POST /tightenings ([Default] - a suspended MFI
+        changes no parameters). POSTING_NOT_ALLOWED does not apply - rule-engine makes no postings.
     MFI_READ_ONLY:
       status: 409
-      source: chassis
-      when: The MFI is read-only (G3, smss-chassis MFI status guard); writes are refused.
+      source: institution-iam
+      when: The MFI is read-only (exit / retention, FR-PLT-032); every write is refused. Code defined by institution-iam
+        (CC-003, G3), emitted by the smss-chassis MFI status guard (smss-chassis#17).
     MFI_ID_NOT_ACCEPTED:
       status: 400
       when: A request body carries mfi_id; the tenant comes from the token only (FR-PLT-004, §18.1). Nothing is stored.
@@ -2551,6 +2804,10 @@ components:
       status: 403
       when: Platform rule administration without sse-compliance-admin (and a token without mfi_id), or a tightening request
         without mfi-admin.
+    RULE_VERSION_MAKER_ONLY:
+      status: 403
+      when: PATCH, :submit or :discard of a rule version by anyone other than its maker (created_by) (FR-SHR-001,
+        FR-SHR-011).
     RULE_KEY_EXISTS:
       status: 409
       when: POST /rules with a rule_key that is already defined.
