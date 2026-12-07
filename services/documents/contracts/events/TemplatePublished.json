@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/documents/events/TemplatePublished.json",
   "title": "documents.TemplatePublished (version 1)",
-  "description": "Emitted when the effective template for one MFI, template type, variant and language changes because a template version was approved under maker-checker (FR-SHR-061, D-12, D-24). Consumer: collections (dfa-sync keeps the effective template per MFI for device pull). One event per affected MFI, under that MFI's envelope mfi_id: an MFI-scope version gives one event for its MFI; a platform-scope version gives one event for every MFI that has no published MFI-scope version for the same type, variant and language (an MFI that overrides the platform default is not told, because its effective template did not change). Envelope: source documents, aggregate_id = '<template_type>:<variant>:<language>' (so aggregate_seq orders the changes of one effective template per MFI), value_date null. mfi_id is the envelope's (platform-issued UUIDv7, FR-PLT-004) and is not repeated in the payload. The body itself is not in the event: read it with GET /api/documents/v1/templates/{template_id}/versions/{version}. Consumers ignore unknown payload fields. This file is also the single definition of TemplateType, Language, Variant and TemplateScope, which openapi.yaml references.",
+  "description": "Emitted when the effective template for one MFI, template type, variant and language changes because a template version was approved under maker-checker (FR-SHR-061, D-12, D-24). Consumer: collections (dfa-sync keeps the effective template per MFI for device pull). One event per affected MFI, always under that MFI's envelope mfi_id (platform-issued UUIDv7, FR-PLT-004; not repeated in the payload): an MFI-scope version gives one event for its MFI; a PLATFORM-scope version (kept in a G1 global table, no mfi_id of its own) is fanned out to one event per MFI that has no published MFI-scope version for the same type, variant and language (an MFI that overrides the platform default is not told, because its effective template did not change). Envelope: source documents, aggregate_id = '<template_type>:<variant>:<language>' (so aggregate_seq orders the changes of one effective template per MFI), value_date null. The body is not in the event: read it with GET /api/documents/v1/templates/{template_id}/versions/{version} and check it against body_sha256. Consumers ignore unknown payload fields. Example: examples/TemplatePublished.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -73,7 +73,7 @@
         "PLATFORM",
         "MFI"
       ],
-      "description": "PLATFORM: platform default maintained by SSE operators. MFI: the MFI's own version, which overrides the platform default for that MFI only."
+      "description": "PLATFORM: platform default maintained by SSE operators (G1 global table). MFI: the MFI's own version, which overrides the platform default for that MFI only."
     },
     "BodyFormat": {
       "type": "string",
@@ -99,7 +99,7 @@
       "properties": {
         "template_id": {
           "$ref": "#/$defs/uuid",
-          "description": "The template (scope, owning MFI for MFI scope, type, variant, language)."
+          "description": "The template (scope, MFI for MFI scope, type, variant, language); with version it addresses GET /templates/{template_id}/versions/{version}."
         },
         "template_version_id": {
           "$ref": "#/$defs/uuid"
@@ -121,34 +121,12 @@
         "scope": {
           "$ref": "#/$defs/TemplateScope"
         },
-        "previous_template_version_id": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/uuid"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The version that was effective for this MFI before, or null if none was. It may belong to another scope (an MFI's first own version replaces the platform default)."
-        },
         "body_format": {
           "$ref": "#/$defs/BodyFormat"
         },
         "body_sha256": {
           "$ref": "#/$defs/sha256Hex",
           "description": "Digest of the template body as stored (UTF-8 bytes), so a consumer can verify what it downloads."
-        },
-        "approval_task_id": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/uuid"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "institution-iam approval task that approved the version (D-24)."
         },
         "published_at": {
           "type": "string",
@@ -157,33 +135,5 @@
         }
       }
     }
-  },
-  "examples": [
-    {
-      "event_id": "01939a2e-6b1c-7f4a-9d2e-3c4b5a6d7e8f",
-      "event_type": "documents.TemplatePublished",
-      "event_version": 1,
-      "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
-      "source": "documents",
-      "aggregate_id": "NOTICE:ARREARS_REMINDER:sw",
-      "aggregate_seq": 3,
-      "occurred_at": "2026-12-07T09:15:00Z",
-      "value_date": null,
-      "correlation_id": "0193a0c1-1111-7222-8333-444455556666",
-      "payload": {
-        "template_id": "0193a0b0-aaaa-7bbb-8ccc-dddd00001111",
-        "template_version_id": "0193a0b0-aaaa-7bbb-8ccc-dddd00002222",
-        "template_type": "NOTICE",
-        "variant": "ARREARS_REMINDER",
-        "language": "sw",
-        "version": 3,
-        "scope": "MFI",
-        "previous_template_version_id": "0193a0b0-aaaa-7bbb-8ccc-dddd00001234",
-        "body_format": "XHTML_MUSTACHE",
-        "body_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        "approval_task_id": "0193a0c0-9999-7888-8777-666655554444",
-        "published_at": "2026-12-07T09:15:00Z"
-      }
-    }
-  ]
+  }
 }

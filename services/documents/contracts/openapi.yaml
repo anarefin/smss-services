@@ -11,23 +11,27 @@ info:
     D-09, D-12, D-14, D-23, D-24. Conventions follow SRS §18.1 and smss-chassis `public-api.md` (HTTP conventions):
 
     - **Tenancy.** The tenant comes from the token's `mfi_id` claim only (users through the web-workspace BFF and
-      service clients alike). No operation takes `mfi_id` as a path or query parameter. Request bodies do not need
-      it; if a body (or the `metadata` part of an upload) carries `mfi_id`, it must equal the token's `mfi_id`,
-      otherwise `404 MFI_SCOPE_MISMATCH` and nothing is stored, so other tenants are not disclosed. A document,
-      version or MFI-scope template of another MFI is `404 NOT_FOUND`. **Platform-level callers:** `sse-operator`
-      with a token without `mfi_id` is the only platform-level caller; it publishes and reads PLATFORM-scope templates
-      (`/templates`) and never reads MFI documents or MFI-scope templates. Platform templates are stored under the
-      configured platform tenant id `documents.platform-mfi-id` ([Default] `00000000-0000-7000-8000-000000000000`,
-      the same convention as audit), which never appears in this API.
+      service clients alike). No operation takes `mfi_id` as a path or query parameter, and no request schema has an
+      `mfi_id` member: a request body (or the `metadata` part of an upload) that carries `mfi_id` is refused with
+      `400 MFI_ID_NOT_ACCEPTED` and nothing is stored (same rule as institution-iam, FR-PLT-004). A document, version
+      or MFI-scope template of another MFI is `404 NOT_FOUND`. **Platform-level callers:** `sse-operator` with a
+      token without `mfi_id` is the only platform-level caller; it publishes and reads PLATFORM-scope templates
+      (`/templates`) and never reads MFI documents or MFI-scope templates. PLATFORM templates and their versions are
+      kept in smss-chassis G1 global tables (`GlobalTableRegistry`, `globalTableMigrationSql`: no `mfi_id`, readable by
+      every tenant, written only by documents' platform writer role); MFI-scope templates, documents and versions are
+      tenant-scoped rows (`mfi_id NOT NULL`, forced RLS).
 
     - **Who may read a document.** The uploading (owning) service client always may. Other service clients may if
       the document's `access.read_clients` lists them. A user (through the BFF, token with `mfi_id`) may if the
       token holds one of `access.read_roles`. Anyone else gets `404 NOT_FOUND`, and list results leave such documents
-      out without trace (tipping-off: aml sets AML-only roles on case documents and STR files). Branch data scope is
+      out without trace (tipping-off: aml sets AML-only roles and `access.restricted` on case documents and STR files;
+      the reporting view carries `access_restricted` so reporting consumers hide them too). Branch data scope is
       not known to documents; an owner that needs it serves the content through its own API (see open items).
 
-    - **Writes.** Every POST requires `Idempotency-Key` (UUID, 7 days [Default]; a replay returns the stored response
-      with `Idempotent-Replayed: true`, reuse with another request or principal is `409 IDEMPOTENCY_CONFLICT`). The
+    - **Writes.** Every state-changing POST requires `Idempotency-Key` (UUID, 7 days [Default]; a replay returns the
+      stored response with `Idempotent-Replayed: true`, reuse with another request or principal is
+      `409 IDEMPOTENCY_CONFLICT`). Two POSTs take no key: `POST /templates/{templateId}/versions/{version}:preview`,
+      which stores and changes nothing (a repeat simply renders again), and `POST /events` (below). The
       chassis filter does not hash `multipart/*` bodies, so for uploads documents binds the key to the principal, the
       SHA-256 of the file part and the canonical JSON of the `metadata` part itself. `POST /events` is the
       smss-chassis inbox, idempotent by the envelope `event_id`, and takes no key. There is no PUT, PATCH or DELETE:
@@ -56,7 +60,13 @@ info:
       overrides the platform default for that MFI only. `POST /templates` stores a new version as
       `PENDING_APPROVAL` and raises an institution-iam approval task (`POST /api/institution-iam/v1/tasks`, type
       `documents.template.publish`, business key `documents:template-version:<template_version_id>`). documents
-      consumes `institution.TaskDecided` for its own tasks (`source_service` documents) on `POST /events`: `approved`
+      consumes `institution.TaskDecided` for its own tasks (`source_service` documents) on `POST /events`. Before acting
+      it checks that (1) the envelope `mfi_id` is the template's tenant for an MFI-scope version, or, for a PLATFORM
+      version, that the task was raised as a platform task; (2) the payload `task_id` equals the version's stored
+      `approval_task_id`; (3) the version is still `PENDING_APPROVAL`; (4) the approver (and any `on_behalf_of`) is
+      not the version's maker. If any check fails, documents ignores the event (it still commits to the inbox) and
+      raises `exception.Raised` `TEMPLATE_DECISION_REJECTED` (D-04). PLATFORM versions are approved only by a second
+      `sse-operator`. Then `approved`
       publishes the version (the previous published version of the template becomes `SUPERSEDED`) and emits
       `documents.TemplatePublished` (`events/TemplatePublished.json`) in the same transaction; `rejected` and
       `returned` close the version as `REJECTED` / `RETURNED`. A published version is read-only. Rendering resolves the
@@ -65,6 +75,14 @@ info:
     - **Rendering.** `POST /renders` renders one template in one language to PDF/A ([Default] PDF/A-2b,
       `documents.render.pdfa-level`), stores the result as a document (or a new version of one) and returns the
       document with the template version used.
+
+    - **Renderer sandbox (render and preview).** Rendering never resolves an external resource. A template may
+      reference only `data:` URIs and the fonts and images bundled with documents (`bundled:` names from
+      `documents.render.bundled-assets`); any other URI scheme (`http`, `https`, `file`, `ftp`, protocol-relative `//`
+      and relative paths), a DOCTYPE or any XML entity declaration, and unescaped (triple-brace) Mustache placeholders
+      are refused at submission with `422 TEMPLATE_INVALID`. Render data is always inserted HTML-escaped. The
+      renderer resolves no entities, loads no resource outside the bundle and runs with no network egress; if it is
+      asked for any other resource the render fails (`500 RENDER_FAILED`).
 
     - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
       `components.x-problem-codes` (`source: chassis` marks codes emitted by smss-chassis) and each operation lists
@@ -109,7 +127,7 @@ paths:
         Requirements: FR-SHR-060, FR-SHR-062.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `MFI_SCOPE_MISMATCH`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`,
         `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`,
         `UNKNOWN_RETENTION_CLASS`, `SCANNER_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
@@ -128,7 +146,7 @@ paths:
       - IDEMPOTENCY_CONFLICT
       - UNAUTHENTICATED
       - FORBIDDEN
-      - MFI_SCOPE_MISMATCH
+      - MFI_ID_NOT_ACCEPTED
       - REQUEST_TOO_LARGE
       - DOCUMENT_TOO_LARGE
       - UNSUPPORTED_MEDIA_TYPE
@@ -177,8 +195,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '413':
@@ -377,7 +393,7 @@ paths:
         Requirements: FR-SHR-060, FR-SHR-062.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `DOCUMENT_OWNER_REQUIRED`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `DOCUMENT_OWNER_REQUIRED`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`,
         `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`,
         `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `SCANNER_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
@@ -390,7 +406,7 @@ paths:
       - FORBIDDEN
       - DOCUMENT_OWNER_REQUIRED
       - NOT_FOUND
-      - MFI_SCOPE_MISMATCH
+      - MFI_ID_NOT_ACCEPTED
       - REQUEST_TOO_LARGE
       - DOCUMENT_TOO_LARGE
       - UNSUPPORTED_MEDIA_TYPE
@@ -510,37 +526,32 @@ paths:
       description: |-
         The retention-class codes an upload or render may use, from configuration `documents.retention.classes`.
         The [Default] list follows NFR-RET-001 and is provisional until counsel confirms the periods (OI-06); the
-        codes are stable, the periods are data. Ordered by `code`.
+        codes are stable, the periods are data. A short configured list, returned whole and ordered by `code` (not
+        paginated).
 
         Requirements: FR-SHR-060, NFR-RET-001.
 
-        Stable problem codes: `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+        Stable problem codes: `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
       x-callers:
       - any authenticated user or service
       x-problem-codes:
-      - INVALID_PAGINATION
       - UNAUTHENTICATED
       - FORBIDDEN
       - INTERNAL_ERROR
-      parameters:
-      - $ref: '#/components/parameters/Limit'
-      - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
           description: OK.
           content:
             application/json:
               schema:
-                allOf:
-                - $ref: '#/components/schemas/CursorPage'
-                - type: object
-                  properties:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
                     items:
-                      type: array
-                      items:
-                        $ref: '#/components/schemas/RetentionClass'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                      $ref: '#/components/schemas/RetentionClass'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -559,7 +570,10 @@ paths:
         PLATFORM; `mfi_id` and role `mfi-admin` → MFI scope for that MFI (roles `documents.template.roles`,
         [Default]); anyone else gets `403 TEMPLATE_ROLE_REQUIRED`. The body is checked (it must parse in
         `body_format`, `data_schema` must be a valid JSON Schema 2020-12 and `sample_data` must validate against it,
-        else `422 TEMPLATE_INVALID`). Only one version per template may be `PENDING_APPROVAL`
+        else `422 TEMPLATE_INVALID`). Templates that break the renderer sandbox (any URI other than `data:` or a
+        bundled asset, a DOCTYPE or entity declaration, an unescaped triple-brace placeholder) are refused with
+        `422 TEMPLATE_INVALID` too, with `errors[].code` `EXTERNAL_REFERENCE`, `DOCTYPE_NOT_ALLOWED` or
+        `UNESCAPED_PLACEHOLDER` (see API description). Only one version per template may be `PENDING_APPROVAL`
         (`409 TEMPLATE_APPROVAL_PENDING`). The version is stored as `PENDING_APPROVAL` and an institution-iam
         approval task is raised for it through the outbox-driven workflow (the response may show
         `approval_task_id` null until the task is raised); the maker is the caller. The version is published only when
@@ -570,7 +584,7 @@ paths:
         Requirements: FR-SHR-061, D-24.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `TEMPLATE_ROLE_REQUIRED`, `MFI_SCOPE_MISMATCH`, `REQUEST_TOO_LARGE`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `TEMPLATE_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`,
         `TEMPLATE_APPROVAL_PENDING`, `TEMPLATE_INVALID`, `INTERNAL_ERROR`.
       x-callers:
       - mfi-admin (MFI scope, through web-workspace)
@@ -582,7 +596,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - TEMPLATE_ROLE_REQUIRED
-      - MFI_SCOPE_MISMATCH
+      - MFI_ID_NOT_ACCEPTED
       - REQUEST_TOO_LARGE
       - TEMPLATE_APPROVAL_PENDING
       - TEMPLATE_INVALID
@@ -615,8 +629,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '413':
@@ -860,22 +872,20 @@ paths:
         the version's `sample_data` when `data` is absent, and returns the PDF/A. Nothing is stored and no document is
         created. Open to the roles in `documents.template.preview-roles` for the template's scope ([Default]
         `mfi-admin` of the template's MFI for MFI scope, `sse-operator` for PLATFORM, so makers and checkers can both
-        preview); anyone else gets `403 TEMPLATE_ROLE_REQUIRED`.
+        preview); anyone else gets `403 TEMPLATE_ROLE_REQUIRED`. No `Idempotency-Key`: the call stores and changes
+        nothing (no document, no version, no state), so a repeat simply renders again; the renderer sandbox applies.
 
         Used by the web-workspace template administration screen (web-workspace#21).
 
         Requirements: FR-SHR-061.
 
-        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `TEMPLATE_ROLE_REQUIRED`, `NOT_FOUND`, `REQUEST_TOO_LARGE`,
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `TEMPLATE_ROLE_REQUIRED`, `NOT_FOUND`, `REQUEST_TOO_LARGE`,
         `TEMPLATE_DATA_INVALID`, `RENDER_FAILED`, `INTERNAL_ERROR`.
       x-callers:
       - mfi-admin (MFI scope, through web-workspace)
       - sse-operator (PLATFORM scope)
       x-problem-codes:
       - VALIDATION_FAILED
-      - IDEMPOTENCY_KEY_REQUIRED
-      - IDEMPOTENCY_CONFLICT
       - UNAUTHENTICATED
       - FORBIDDEN
       - TEMPLATE_ROLE_REQUIRED
@@ -887,7 +897,6 @@ paths:
       parameters:
       - $ref: '#/components/parameters/TemplateId'
       - $ref: '#/components/parameters/TemplateVersionNumber'
-      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: false
         content:
@@ -897,9 +906,6 @@ paths:
       responses:
         '200':
           description: The rendered PDF/A.
-          headers:
-            Idempotent-Replayed:
-              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/pdf:
               schema:
@@ -912,8 +918,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -942,7 +946,7 @@ paths:
         Requirements: FR-SHR-061, FR-SHR-060.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
-        `UNAUTHENTICATED`, `FORBIDDEN`, `DOCUMENT_OWNER_REQUIRED`, `NOT_FOUND`, `MFI_SCOPE_MISMATCH`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `DOCUMENT_OWNER_REQUIRED`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`,
         `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNKNOWN_RETENTION_CLASS`, `TEMPLATE_NOT_FOUND`,
         `TEMPLATE_DATA_INVALID`, `RENDER_FAILED`, `INTERNAL_ERROR`.
       x-callers:
@@ -962,7 +966,7 @@ paths:
       - FORBIDDEN
       - DOCUMENT_OWNER_REQUIRED
       - NOT_FOUND
-      - MFI_SCOPE_MISMATCH
+      - MFI_ID_NOT_ACCEPTED
       - REQUEST_TOO_LARGE
       - DOCUMENT_TOO_LARGE
       - UNKNOWN_RETENTION_CLASS
@@ -1019,7 +1023,9 @@ paths:
         acknowledged with `204` and not acted on.
 
         Event types documents acts on: `institution.TaskDecided` whose `source_service` is `documents` (publishes,
-        rejects or returns the template version of the task's business key, D-24) and `exceptions.StatusChanged` for
+        rejects or returns the template version of the task's business key, D-24, only after the four checks in the API
+        description: tenant, task id, `PENDING_APPROVAL` status, approver not the maker; a failed check is ignored with
+        `204` and raises `exception.Raised` `TEMPLATE_DECISION_REJECTED`) and `exceptions.StatusChanged` for
         exceptions documents raised (D-04).
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
@@ -1060,7 +1066,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: 'UUID chosen by the caller, required on every POST except /events (§18.1). A replay returns the stored
+      description: 'UUID chosen by the caller, required on every state-changing POST (§18.1; not on /events or :preview). A replay returns the stored
         response with Idempotent-Replayed: true; reuse with another request or by another principal gives 409
         IDEMPOTENCY_CONFLICT. Kept 7 days [Default]. For multipart uploads documents binds the key to the file SHA-256 and
         the metadata part (see API description).'
@@ -1158,7 +1164,8 @@ components:
         - 'true'
   responses:
     BadRequest:
-      description: 'See the operation''s x-problem-codes: VALIDATION_FAILED, INVALID_PAGINATION, IDEMPOTENCY_KEY_REQUIRED.'
+      description: 'See the operation''s x-problem-codes: VALIDATION_FAILED, INVALID_PAGINATION, IDEMPOTENCY_KEY_REQUIRED,
+        MFI_ID_NOT_ACCEPTED.'
       content:
         application/problem+json:
           schema:
@@ -1176,8 +1183,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetail'
     NotFound:
-      description: 'NOT_FOUND (also for records of another MFI or that the caller may not read; never reveals they exist)
-        or MFI_SCOPE_MISMATCH.'
+      description: NOT_FOUND (also for records of another MFI or that the caller may not read; never reveals they exist).
       content:
         application/problem+json:
           schema:
@@ -1234,8 +1240,8 @@ components:
       format: uuid
       readOnly: true
       pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
-      description: 'Tenant id: platform-issued UUIDv7 (FR-PLT-004), read-only, taken from the token. If a request body
-        carries it, it must equal the token''s mfi_id (404 MFI_SCOPE_MISMATCH otherwise).'
+      description: 'Tenant id: platform-issued UUIDv7 (FR-PLT-004), read-only, taken from the token. Never accepted in a
+        request (400 MFI_ID_NOT_ACCEPTED).'
     Timestamp:
       type: string
       format: date-time
@@ -1283,15 +1289,42 @@ components:
       maxLength: 60
       description: Keycloak role name.
     TemplateType:
-      $ref: ./events/TemplatePublished.json#/$defs/TemplateType
+      type: string
+      enum:
+      - KFS
+      - AGREEMENT
+      - GUARANTOR_DISCLOSURE
+      - REFUSAL_LETTER
+      - NOTICE
+      - STATEMENT
+      - SETTLEMENT_DECLARATION
+      - OPENING_BALANCE_CERTIFICATE
+      description: The template types of FR-SHR-061 (same values as events/TemplatePublished.json). A new type is an
+        ADDITIVE contract change.
     Variant:
-      $ref: ./events/TemplatePublished.json#/$defs/Variant
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]*$
+      maxLength: 60
+      description: Sub-type within a template type, e.g. the notice kind for NOTICE; DEFAULT for types without variants.
     Language:
-      $ref: ./events/TemplatePublished.json#/$defs/Language
+      type: string
+      enum:
+      - en
+      - sw
+      description: English or Kiswahili (FR-SHR-061, NFR-USE-001).
     TemplateScope:
-      $ref: ./events/TemplatePublished.json#/$defs/TemplateScope
+      type: string
+      enum:
+      - PLATFORM
+      - MFI
+      description: 'PLATFORM: platform default maintained by sse-operator, kept in G1 global tables. MFI: the MFI''s own
+        version, tenant-scoped, which overrides the platform default for that MFI only.'
     BodyFormat:
-      $ref: ./events/TemplatePublished.json#/$defs/BodyFormat
+      type: string
+      enum:
+      - XHTML_MUSTACHE
+      description: XHTML with logic-less Mustache placeholders (escaped only), rendered to PDF/A inside the renderer
+        sandbox ([Default], see open items).
     ActorRef:
       type: object
       description: Who did it, from the token (never from the request).
@@ -1350,6 +1383,12 @@ components:
           description: Other service clients that may read (e.g. notifications to attach a statement).
           items:
             $ref: '#/components/schemas/ServiceName'
+        restricted:
+          type: boolean
+          default: false
+          description: True when only the read_roles and read_clients may learn that the document exists (tipping-off, e.g.
+            aml case documents and STR files). Replicated to the reporting view as access_restricted, so reporting
+            consumers hide the row from roles that are not entitled.
     ScanResult:
       type: object
       description: Virus scan of the uploaded content (FR-SHR-062). Only clean content is stored, so result is always CLEAN.
@@ -1528,8 +1567,6 @@ components:
       - file_name
       additionalProperties: false
       properties:
-        mfi_id:
-          $ref: '#/components/schemas/MfiId'
         owner:
           $ref: '#/components/schemas/Owner'
         document_type:
@@ -1556,8 +1593,6 @@ components:
       - file_name
       additionalProperties: false
       properties:
-        mfi_id:
-          $ref: '#/components/schemas/MfiId'
         file_name:
           type: string
           minLength: 1
@@ -1622,8 +1657,6 @@ components:
       - sample_data
       additionalProperties: false
       properties:
-        mfi_id:
-          $ref: '#/components/schemas/MfiId'
         template_type:
           $ref: '#/components/schemas/TemplateType'
         variant:
@@ -1789,8 +1822,6 @@ components:
       - data
       additionalProperties: false
       properties:
-        mfi_id:
-          $ref: '#/components/schemas/MfiId'
         template_type:
           $ref: '#/components/schemas/TemplateType'
         variant:
@@ -1946,10 +1977,10 @@ components:
       status: 500
       source: chassis
       when: Unexpected; details only in the server log.
-    MFI_SCOPE_MISMATCH:
-      status: 404
-      when: A request body carries an mfi_id that differs from the token's mfi_id; nothing is stored and other tenants are
-        not disclosed (§18.1).
+    MFI_ID_NOT_ACCEPTED:
+      status: 400
+      when: A request body or upload metadata part carries mfi_id; mfi_id is platform-issued and taken from the token only
+        (FR-PLT-004, §18.1). Nothing is stored.
     DOCUMENT_TOO_LARGE:
       status: 413
       when: The file (or a rendered PDF) exceeds its per-type limit ([Default] PDF and other types 20 MB, image input
@@ -1984,8 +2015,9 @@ components:
         for MFI scope) (FR-SHR-061).
     TEMPLATE_INVALID:
       status: 422
-      when: The body does not parse in body_format, data_schema is not a valid JSON Schema 2020-12, or sample_data does not
-        validate against it.
+      when: The body does not parse in body_format, data_schema is not a valid JSON Schema 2020-12, sample_data does not
+        validate against it, or the body breaks the renderer sandbox (a URI other than a data URI or a bundled asset, a
+        DOCTYPE or XML entity declaration, an unescaped triple-brace placeholder); errors[].code names the reason.
     TEMPLATE_APPROVAL_PENDING:
       status: 409
       when: Another version of the same template is already PENDING_APPROVAL.
@@ -1998,5 +2030,6 @@ components:
       when: The render data does not validate against the template version's data_schema.
     RENDER_FAILED:
       status: 500
-      when: The renderer failed or the output failed the PDF/A conformance check; an exception is raised
+      when: The renderer failed, was asked for a resource outside the sandbox, or the output failed the PDF/A conformance
+        check; an exception is raised
         (DOCUMENT_RENDER_FAILED, D-04).

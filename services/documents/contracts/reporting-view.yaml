@@ -7,14 +7,19 @@
 # only: columns and tables may be added; removing, renaming or retyping one needs a new view_version under
 # CONTRACT-CHANGES.md rule 4, with the old version served until the projector has moved.
 #
-# Types are PostgreSQL types. Every table carries mfi_id (platform-issued UUIDv7, FR-PLT-004) and is
-# replicated into RLS-protected tables. Platform-scope templates carry the configured platform tenant id
-# documents.platform-mfi-id ([Default] 00000000-0000-7000-8000-000000000000), as audit does.
-# Tipping-off: rows of documents whose owner_service is aml describe AML case documents and STR files; a
-# reporting consumer that shows document rows to roles outside the AML function must exclude
-# owner_service = 'aml' (the access lists are not replicated).
-# Rows are append-only: document_version and template_version rows are never deleted; document.current_version,
-# template_version.status / decided_at / published_at follow the version and approval lifecycle.
+# Types are PostgreSQL types. Tables with scope tenant carry mfi_id (platform-issued UUIDv7, FR-PLT-004) and
+# are replicated into RLS-protected tables. PLATFORM-scope templates live in smss-chassis G1 global tables
+# (scope global, no mfi_id; GlobalTableRegistry), the same pattern as institution-iam's holiday table.
+# Tipping-off: the access lists (read roles and clients) are not replicated. document.access_restricted
+# replicates Access.restricted: true when the owner declared that only holders of the document's read_roles or
+# read_clients may learn the document exists (aml sets it on case documents and STR files). A reporting consumer
+# must hide restricted rows, and their document_version rows, from every role that is not entitled to them (if it
+# cannot decide entitlement, from every role). In addition, rows whose owner_service is aml describe AML case
+# documents and STR files: a consumer that shows document rows to roles outside the AML function must exclude
+# owner_service = 'aml'.
+# Rows are append-only: document_version and (platform_)template_version rows are never deleted;
+# document.current_version and (platform_)template_version.status / decided_at / published_at follow the version
+# and approval lifecycle.
 view:
   package: documents
   schema: documents
@@ -35,6 +40,7 @@ tables:
       - {name: document_type, type: text, nullable: false}
       - {name: language, type: text, nullable: true, description: "en, sw"}
       - {name: retention_class, type: text, nullable: false, description: Code from GET /retention-classes}
+      - {name: access_restricted, type: boolean, nullable: false, description: "Access.restricted: only read_roles / read_clients may know it exists; hide from roles not entitled"}
       - {name: current_version, type: integer, nullable: false}
       - {name: created_at, type: timestamptz, nullable: false}
       - {name: created_by_type, type: text, nullable: false, description: "USER, SERVICE"}
@@ -65,12 +71,11 @@ tables:
 
   - name: template
     scope: tenant
-    description: Templates per scope, type, variant and language (FR-SHR-061).
+    description: MFI-scope templates per type, variant and language (FR-SHR-061); override the platform default for the MFI.
     primary_key: [mfi_id, template_id]
     columns:
       - {name: template_id, type: uuid, nullable: false}
-      - {name: mfi_id, type: uuid, nullable: false, description: Platform tenant id for PLATFORM scope}
-      - {name: scope, type: text, nullable: false, description: "PLATFORM, MFI"}
+      - {name: mfi_id, type: uuid, nullable: false}
       - {name: template_type, type: text, nullable: false}
       - {name: variant, type: text, nullable: false}
       - {name: language, type: text, nullable: false, description: "en, sw"}
@@ -78,12 +83,41 @@ tables:
 
   - name: template_version
     scope: tenant
-    description: Template versions and their maker-checker outcome (FR-SHR-061, D-24); no body.
+    description: Versions of MFI-scope templates and their maker-checker outcome (FR-SHR-061, D-24); no body.
     primary_key: [mfi_id, template_version_id]
     columns:
       - {name: template_version_id, type: uuid, nullable: false}
       - {name: template_id, type: uuid, nullable: false}
       - {name: mfi_id, type: uuid, nullable: false}
+      - {name: version, type: integer, nullable: false}
+      - {name: status, type: text, nullable: false, description: "PENDING_APPROVAL, PUBLISHED, SUPERSEDED, REJECTED, RETURNED"}
+      - {name: body_format, type: text, nullable: false}
+      - {name: body_sha256, type: char(64), nullable: false}
+      - {name: submitted_at, type: timestamptz, nullable: false}
+      - {name: submitted_by_user_id, type: text, nullable: false, description: Keycloak sub of the maker}
+      - {name: approval_task_id, type: uuid, nullable: true}
+      - {name: decided_at, type: timestamptz, nullable: true}
+      - {name: decided_by_user_id, type: text, nullable: true, description: Keycloak sub of the checker}
+      - {name: published_at, type: timestamptz, nullable: true}
+
+  - name: platform_template
+    scope: global
+    description: PLATFORM-scope templates (sse-operator), the default for every MFI without its own version. G1 global table, no mfi_id.
+    primary_key: [template_id]
+    columns:
+      - {name: template_id, type: uuid, nullable: false}
+      - {name: template_type, type: text, nullable: false}
+      - {name: variant, type: text, nullable: false}
+      - {name: language, type: text, nullable: false, description: "en, sw"}
+      - {name: created_at, type: timestamptz, nullable: false}
+
+  - name: platform_template_version
+    scope: global
+    description: Versions of PLATFORM-scope templates and their maker-checker outcome (approved by a second sse-operator); no body. G1 global table, no mfi_id.
+    primary_key: [template_version_id]
+    columns:
+      - {name: template_version_id, type: uuid, nullable: false}
+      - {name: template_id, type: uuid, nullable: false}
       - {name: version, type: integer, nullable: false}
       - {name: status, type: text, nullable: false, description: "PENDING_APPROVAL, PUBLISHED, SUPERSEDED, REJECTED, RETURNED"}
       - {name: body_format, type: text, nullable: false}

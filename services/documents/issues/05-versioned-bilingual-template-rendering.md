@@ -6,6 +6,12 @@
 
 **Blocked by:** #03 Encrypted document store with metadata and versions
 
+**Blocker note (CC-006): raise CR to institution-iam before building.** Template maker-checker uses institution-iam approval tasks, and CC-003 does not yet cover what documents needs (details in `../CONTRACTS.md`, open items):
+1. `institution.TaskDecided`'s consumer list must include documents.
+2. The task type `documents.template.publish` must be registered in the institution-iam task registry for `source_service` documents.
+3. Platform-level tasks raised by `sse-operator` need a platform checker (a second `sse-operator`).
+4. institution-iam must accept documents raising a task on behalf of a user (trusted service client for the on-behalf-of claim).
+
 **Status:** ready-for-agent
 
 - [ ] Flyway creates template tables (type, language, version, status, content reference); `mfi_id NOT NULL`, RLS with FORCE ROW LEVEL SECURITY and an RLS test

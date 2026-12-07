@@ -17,10 +17,8 @@
     "language": "sw",
     "version": 3,
     "scope": "MFI",
-    "previous_template_version_id": "0193a0b0-aaaa-7bbb-8ccc-dddd00001234",
     "body_format": "XHTML_MUSTACHE",
     "body_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-    "approval_task_id": "0193a0c0-9999-7888-8777-666655554444",
     "published_at": "2026-12-07T09:15:00Z"
   }
 }
