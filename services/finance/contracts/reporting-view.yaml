@@ -23,7 +23,8 @@
 #   pending_posting.status, reason, attempts, last_attempt_at, journal_id, approved_at;
 #   bank_account.status, statement_source, branch_id;
 #   statement.matched_count, unmatched_count, matching_status; statement_line.match_status, match_id, recon_item_id;
-#   recon_match.status, unlocked_at; recon_item.status, age_days, ageing, resolved_at, match_id;
+#   recon_match.status, unlocked_at; recon_item.status, age_days, ageing, ageing_from_days, ageing_to_days,
+#     ageing_rule_key, ageing_rule_version, resolved_at, match_id;
 #   control_result.status, approved_at; provision_run.status, journal_id, completed_at;
 #   capital_snapshot.* and liquidity_snapshot.* (a same-day rerun replaces the figures and increments run_no);
 #   restoration_case.status, plan_approved_at, closed_at, distribution_block_active;
@@ -256,7 +257,11 @@ tables:
       - {name: value_date, type: date, nullable: false}
       - {name: owner_role, type: text, nullable: false}
       - {name: age_days, type: integer, nullable: false}
-      - {name: ageing, type: text, nullable: false}
+      - {name: ageing, type: text, nullable: false, description: "AgeBucket.label from the rule-engine ageing-bucket rule"}
+      - {name: ageing_from_days, type: integer, nullable: false}
+      - {name: ageing_to_days, type: integer, nullable: true, description: "null = open-ended last bucket"}
+      - {name: ageing_rule_key, type: text, nullable: false}
+      - {name: ageing_rule_version, type: integer, nullable: false}
       - {name: status, type: text, nullable: false, description: "open, pending_approval, approved_open, matched, resolved"}
       - {name: match_id, type: uuid, nullable: true}
       - {name: created_at, type: timestamptz, nullable: false}
@@ -397,18 +402,20 @@ tables:
 
   - name: close_run
     scope: tenant
-    description: PeriodClose runs and checklist outcome (FR-FIN-050); evidence and blocking-item text not listed.
+    description: PeriodClose runs (regular and adjustment periods) and checklist outcome (FR-FIN-050, FR-FIN-051); evidence and
+      blocking-item text not listed. The starting finance lead with MFA is the approval (user id not listed).
     primary_key: [close_run_id]
     columns:
       - {name: close_run_id, type: uuid, nullable: false}
       - {name: mfi_id, type: uuid, nullable: false}
       - {name: period_id, type: uuid, nullable: false}
-      - {name: status, type: text, nullable: false, description: "running, waiting, awaiting_approval, completed"}
-      - {name: checklist_status, type: jsonb, nullable: false, description: "{item: pending|pass|fail} for the eight items"}
+      - {name: status, type: text, nullable: false, description: "running, waiting, completed"}
+      - {name: checklist_status, type: jsonb, nullable: false, description: "{item: pending|pass|fail} for the items of the period kind (regular: eight; adjustment: three)"}
       - {name: approved_open_pending_postings, type: integer, nullable: false}
       - {name: approved_open_recon_items, type: integer, nullable: false}
       - {name: approved_open_control_results, type: integer, nullable: false}
       - {name: started_at, type: timestamptz, nullable: false}
+      - {name: mfa_verified_at, type: timestamptz, nullable: false}
       - {name: completed_at, type: timestamptz, nullable: true}
 
   - name: financial_year
@@ -422,7 +429,7 @@ tables:
       - {name: end_date, type: date, nullable: false}
       - {name: status, type: text, nullable: false, description: "open, closing, closed"}
       - {name: year_end_journal_id, type: uuid, nullable: true}
-      - {name: statements_final, type: boolean, nullable: false}
+      - {name: statements_final, type: boolean, nullable: false, description: "true once the adjustment period is closed"}
       - {name: closed_at, type: timestamptz, nullable: true}
 
   - name: voucher

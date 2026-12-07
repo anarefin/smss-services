@@ -29,8 +29,9 @@ info:
       `409 IDEMPOTENCY_CONFLICT`). No key on `POST /events` (chassis inbox, by `event_id`). Every PATCH requires `If-Match`
       with the record's `row_version` (ETag): `428 IF_MATCH_REQUIRED`, `412 VERSION_CONFLICT`. Commands (`:verb`) are guarded
       by the record's status (`409 INVALID_TRANSITION` with `current_status`). There is no DELETE anywhere and no
-      PUT / PATCH / DELETE on journals (`405 METHOD_NOT_ALLOWED`): journals are immutable; corrections are reversal + new
-      journal under maker-checker (FR-FIN-013). Accounts and bank accounts are deactivated or closed, never deleted.
+      PUT / PATCH / DELETE on journals (no such operation; an unsupported method gets the smss-chassis framework 405
+      response, not a finance code): journals are immutable; corrections are reversal + new journal under maker-checker
+      (FR-FIN-013). Accounts and bank accounts are deactivated or closed, never deleted.
 
     - **Ledger.** Every financially significant event creates one balanced posting group (sum of debits = sum of credits,
       enforced by a database constraint) linked to `source_event_id`, the posting rule id and version, value date, posting
@@ -40,18 +41,23 @@ info:
       (`late_posting: true`, FR-FIN-051). A posting failure becomes a pending posting and never blocks the customer
       transaction (FR-FIN-012).
 
-    - **Maker-checker (D-24).** Manual journals, corrections, posting-rule versions, approvals to leave items open at close,
-      match unlocks, period close, year-end close, vouchers and their reversals, restoration plans and case closure,
-      borrowing drawdowns and repayments, and the opening trial balance raise an institution-iam task
-      (`POST /api/institution-iam/v1/tasks`, type `finance.<action>` listed in `components.x-task-types`, deterministic
-      business key `finance:<action>:<record id>:<submission no>`, deep link to the workspace screen). The command answers
-      `202` with the pending request. The decision arrives as `institution.TaskDecided` on `POST /events`; before acting
-      finance checks (1) the envelope `mfi_id` is the record's tenant, (2) `task_id` is the stored approval task, (3) the
-      record is still pending, (4) neither the approver nor any `on_behalf_of` is the maker or an earlier approver of the
-      same record (FR-SHR-001), (5) its own guard still holds (balance, accounts active, period open). If any check fails
-      it ignores the decision (the inbox row still commits) and raises `exception.Raised` `FINANCE_TASK_DECISION_REJECTED`
-      [Default] (D-04). Two-level approvals (control-account manual journals, adjustment-period journals) raise the second
-      task only after the first is approved.
+    - **Maker-checker (D-24).** Manual journals, corrections, posting-rule versions, approvals to leave items open at
+      close, match unlocks, year-end close, vouchers and their reversals, restoration plans and case closure, and
+      borrowing drawdowns and repayments raise an institution-iam task (`POST /api/institution-iam/v1/tasks`, type
+      `finance.<action>` listed in `components.x-task-types`, deterministic business key `finance:<action>:<record
+      id>:<submission no>`, deep link to the workspace screen). The command answers `202` with the pending request. The
+      decision arrives as `institution.TaskDecided` on `POST /events`; before acting finance checks (1) the envelope
+      `mfi_id` is the record's tenant, (2) `task_id` is the stored approval task, (3) the record is still pending, (4)
+      neither the approver nor any `on_behalf_of` is the maker or an earlier approver of the same record (FR-SHR-001;
+      finance has no decide operation, so the user-facing `403 SOD_VIOLATION` is institution-iam's `POST
+      /tasks/{id}:decide` answer and this re-check is the second line), (5) its own guard still holds (balance, accounts
+      active, period open). If any check fails it ignores the decision (the inbox row still commits) and raises
+      `exception.Raised` `FINANCE_TASK_DECISION_REJECTED` [Default] (D-04). Two-level approvals (control-account manual
+      journals, adjustment-period journals) raise the second task only after the first is approved. Two actions are not
+      maker-checker: period close (FR-FIN-050 asks for finance-lead approval with MFA, and SHARED-CORE §3.2 gives the
+      finance lead both C and A on period close, so the finance lead who starts `POST /periods/{periodId}:close` with MFA
+      is the approver; no task, no approver ≠ maker check) and the opening trial balance import (approved in
+      migration-service before promotion, D-18).
 
     - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is `components.x-problem-codes`
       (`source` marks codes owned by smss-chassis, institution-iam or documents) and each operation lists only the codes it
@@ -67,10 +73,11 @@ info:
       timestamps UTC with offset; members snake_case.
 
     - **Rules.** Every regulatory or [Default] value (provision rates BR-LSV-007 / BR-LSV-008 and the accrued-interest
-      basis, minimum capital BR-FIN-002 and the 110 % alert threshold, restoration deadline BR-FIN-003, liquid assets
-      minimum BR-FIN-004 and the 6 % alert threshold, dividend block BR-FIN-005, financial-year boundaries BR-FIN-001,
+      basis, minimum capital BR-FIN-002 and the capital alert threshold, restoration deadline BR-FIN-003, liquid assets
+      minimum BR-FIN-004 and the liquidity alert threshold, dividend block BR-FIN-005, financial-year boundaries BR-FIN-001,
       statement fetch time, matching date window and fuzzy reference threshold, custody-shortage treatment, voucher tax
-      rates, borrowing accrual convention, ageing buckets) comes from rule-engine `POST /evaluate`; the rule key and version
+      rates, borrowing accrual convention, ageing and maturity buckets) comes from rule-engine `POST /evaluate`; the rule key
+      and version
       are stored on the record that used them and returned as `RuleRef`. This contract fixes no value.
 
     - **Providers.** Statements of wallet and bank accounts are fetched only through integration-hub StatementFetch
@@ -134,7 +141,10 @@ paths:
       - Chart of accounts
       description: |-
         The platform template every MFI starts from: 4-level hierarchy, NNNN-NN codes, the FR-FIN-002 control accounts
-        (read-only).
+        (read-only). finance applies it to a new MFI when it consumes that MFI's first `institution.MfiStatusChanged`
+        (normally `reason_code` ADMITTED, `lifecycle_status` admitted; CC-003) on `POST /events`: in one transaction it
+        creates the template accounts for the MFI (with the template version) and writes their audit records. It applies
+        the template only while the MFI has no chart, so a replayed or later status event creates nothing new.
 
         Requirements: FR-FIN-001, FR-FIN-002.
 
@@ -897,7 +907,7 @@ paths:
       - Journals
       description: |-
         One posted journal with lines, links to reversal / replacement, rule version and approvers. Journals have no PUT,
-        PATCH or DELETE (`405 METHOD_NOT_ALLOWED`, FR-FIN-013).
+        PATCH or DELETE operation (FR-FIN-013; an unsupported method gets the smss-chassis framework 405 response).
 
         Requirements: FR-FIN-011, FR-FIN-013.
 
@@ -1639,17 +1649,19 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '500':
           $ref: '#/components/responses/InternalError'
-  /pending-postings/{pendingPostingId}:approve-for-close:
+  /pending-postings/{pendingPostingId}:request-close-approval:
     post:
-      operationId: approvePendingPostingForClose
-      summary: Approve a pending posting to stay open at close
+      operationId: requestPendingPostingCloseApproval
+      summary: Request approval for a pending posting to stay open at close
       tags:
       - Pending postings
       description: |-
-        The month-end check passes only if pending postings are zero or each is approved and listed (FR-FIN-012).
-        Maker-checker (D-24): raises an institution-iam task (`POST /api/institution-iam/v1/tasks`, type
-        `finance.pending-posting.approve-for-close`); the effect happens only on an approving `institution.TaskDecided` that
-        passes the re-check (tenant, task id, still pending, approver ≠ maker). A rejection leaves the record unchanged.
+        The month-end check passes only if pending postings are zero or each is approved and listed (FR-FIN-012). This
+        command does not approve: it raises the approval request and sets the posting to pending_approval; the posting
+        becomes approved_for_close only on the checker's decision. Maker-checker (D-24): raises an institution-iam task
+        (`POST /api/institution-iam/v1/tasks`, type `finance.pending-posting.approve-for-close`); the effect happens
+        only on an approving `institution.TaskDecided` that passes the re-check (tenant, task id, still pending,
+        approver ≠ maker). A rejection leaves the record unchanged.
 
         Requirements: FR-FIN-012, D-24.
 
@@ -1961,13 +1973,14 @@ paths:
       tags:
       - Statements
       description: |-
-        FR-FIN-020. Two forms: `multipart/form-data` upload of an MT940, CSV or XLSX file with the bank's mapping (the file
-        is stored in documents as evidence), or `application/json` StatementFetchRequest, which fetches the day through
-        integration-hub `GET /statements?account&date` (StatementFetch port, CC-008; no direct provider call). The scheduler
-        runs the fetch for every provider_fetch account daily at the rule-engine time ([Default] 10:00 EAT, previous day;
-        rule key and version recorded on the statement). Lines are stored once: a re-import returns 200 with the existing
-        statement and `new_line_count` 0. Auto-matching (FR-FIN-021) starts after the import; unmatched lines become
-        reconciliation items. Every line carries `provider_mode = SIMULATED` in this edition.
+        FR-FIN-020. Two forms: `multipart/form-data` upload of an MT940, CSV or XLSX file with the bank's mapping (the
+        file is stored in documents as evidence), or `application/json` StatementFetchRequest, which fetches the day
+        through integration-hub `GET /statements?account&date` (StatementFetch port, CC-008; no direct provider call).
+        The scheduler runs the fetch for every provider_fetch account daily for the previous day at the time from the
+        rule-engine statement fetch-time rule (rule key and version recorded on the statement). Lines are stored once: a
+        re-import returns 200 with the existing statement and `new_line_count` 0. Auto-matching (FR-FIN-021) starts
+        after the import; unmatched lines become reconciliation items. Every line carries `provider_mode = SIMULATED` in
+        this edition.
 
         Requirements: FR-FIN-020, FR-FIN-021, SIM-002, INT-005.
 
@@ -2271,8 +2284,16 @@ paths:
         in: query
         required: false
         schema:
-          $ref: '#/components/schemas/Ageing'
+          type: string
+          maxLength: 40
+        description: Bucket label (AgeBucket.label) of the ageing rule version in force.
       - name: min_age_days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      - name: max_age_days
         in: query
         required: false
         schema:
@@ -2958,7 +2979,8 @@ paths:
       description: |-
         Rates per class from rule-engine BR-LSV-007 (general) and BR-LSV-008 (housing) with the MFI's tightening if any
         (FR-FIN-031: an MFI sets a higher rate through rule-engine `POST /tightenings`; a lower one is refused there with
-        `RULE_BLOCKED`), and whether accrued interest is included ([Default] principal only).
+        `RULE_BLOCKED`), and whether accrued interest is included, from the rule-engine provisioning-basis rule (rule key and
+        version returned).
 
         Requirements: FR-FIN-030, FR-FIN-031.
 
@@ -3610,8 +3632,9 @@ paths:
       tags:
       - Capital and liquidity
       description: |-
-        Whether distributions are allowed (BR-FIN-005, FR-FIN-041). The operation that declares dividends refuses with
-        `DISTRIBUTION_BLOCKED` while blocked; where dividends are declared is an open item.
+        Whether distributions are allowed (BR-FIN-005, FR-FIN-041), with the reason and the rule ref. This read returns
+        the block as data (`distributions_allowed: false`, `reason_code`), never as a problem. finance declares no
+        dividends; the package that declares them (open item) reads this status and refuses with its own code.
 
         Requirements: FR-FIN-041.
 
@@ -4059,20 +4082,34 @@ paths:
   /periods/{periodId}:close:
     post:
       operationId: startPeriodClose
-      summary: Start month-end close
+      summary: Start the close of a period (month-end or adjustment period)
       tags:
       - Periods and close
       description: |-
-        Starts the PeriodClose Temporal workflow (FR-FIN-050) for a regular period after its end date, periods in order.
-        Checklist: all branch days closed or provisionally closed with no critical exception (institution.BranchDay* events,
-        exceptions.StatusChanged); DPD and classification frozen (loan.LoanClassifiedMonthEnd); accrual complete
-        (loan.InterestAccrued for every day and branch); provisioning posted; pending postings cleared or approved;
-        reconciliations passed (no critical break; failures approved); trial balance balanced; finance-lead approval with
-        MFA (institution-iam task `finance.period.close`, MFA required at decision). The caller is a finance lead and needs
-        MFA. A second start while a run is active returns that run (200). On completion the period is closed and
-        `finance.PeriodClosed` is written in the same transaction.
+        Starts the PeriodClose Temporal workflow (FR-FIN-050), periods in order. This is the only way any period closes.
 
-        Requirements: FR-FIN-050, FR-FIN-051, D-24.
+        Approval: the caller must be a finance lead and the token must carry MFA (`403 MFA_REQUIRED`). Starting the run
+        with MFA is the FR-FIN-050 "finance lead approval with MFA": it is recorded on the run (`started_by`,
+        `mfa_verified_at`) and as the passed `finance_lead_approval` checklist item. There is no institution-iam task and
+        no approver ≠ maker check: FR-FIN-050 asks for one finance lead with MFA and SHARED-CORE §3.2 gives the finance lead
+        both C and A on period close. The approval covers this run only.
+
+        Regular period (after its end date): all branch days closed or provisionally closed with no critical exception
+        (institution.BranchDay* events, exceptions.StatusChanged); DPD and classification frozen
+        (loan.LoanClassifiedMonthEnd); accrual complete (loan.InterestAccrued for every day and branch); provisioning
+        posted; pending postings cleared or approved; reconciliations passed (no critical break; failures approved); trial
+        balance balanced; finance-lead approval.
+
+        Adjustment period YYYY-13 (FR-FIN-051; it exists once year-end close has run): adjustment journals decided (none
+        awaiting finance-lead or CEO approval); trial balance balanced; finance-lead approval. Closing it ends audit
+        adjustments for the year and makes the year's statements final (`FinancialYear.statements_final`); no other
+        operation closes it.
+
+        While an item fails the run waits and re-checks. A second start while a run is active returns that run (200). On
+        completion the period is closed and `finance.PeriodClosed` (kind regular or adjustment) is written in the same
+        transaction.
+
+        Requirements: FR-FIN-050, FR-FIN-051.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
         `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `MFA_REQUIRED`, `INVALID_TRANSITION`,
@@ -4436,8 +4473,8 @@ paths:
       tags:
       - Periods and close
       description: |-
-        After December is closed: one balanced journal per branch dimension moves every income and expense balance to
-        retained earnings, the next year's periods open from 1 January (BR-FIN-001 boundaries from the rule engine) and the
+        After the year's last regular period is closed: one balanced journal per branch dimension moves every income and
+        expense balance to retained earnings, the next year's periods open from the rule-engine BR-FIN-001 boundary and the
         year's adjustment period YYYY-13 opens. Idempotent. Maker-checker (D-24): raises an institution-iam task (`POST
         /api/institution-iam/v1/tasks`, type `finance.year.close`); the effect happens only on an approving
         `institution.TaskDecided` that passes the re-check (tenant, task id, still pending, approver ≠ maker). A rejection
@@ -4566,10 +4603,12 @@ paths:
       - Financial statements
       description: |-
         Statement of financial position, income statement, cash flow (indirect method) and changes in equity with notes
-        (portfolio by class, provisions movement) from a closed period's trial balance (FR-FIN-053). `final: true` marks the
-        year's statements final, which closes the adjustment period.
+        (portfolio by class, provisions movement) from a closed period's trial balance (FR-FIN-053). Generation has no
+        side effect on any period. The set's status is derived: `final` only for a set generated from the year's closed
+        adjustment period YYYY-13 (full-year figures including the adjustment journals, after the gated close of
+        `POST /periods/{periodId}:close`); every other set is `generated`.
 
-        Requirements: FR-FIN-053, FR-FIN-051.
+        Requirements: FR-FIN-053.
 
         Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`,
         `FORBIDDEN`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `PERIOD_NOT_CLOSED`, `INTERNAL_ERROR`.
@@ -5740,11 +5779,16 @@ paths:
         D-18. migration-service promotes the opening trial balance and bank accounts. `mode=dry-run` validates every row
         (account exists and is postable, branch, one side per row, balance, duplicates) and writes nothing. `mode=commit`
         writes nothing if any row is invalid (`IMPORT_BATCH_INVALID`). opening-trial-balance: the batch must balance
-        (`IMPORT_UNBALANCED`); commit stores one opening journal request (value and posting date = as_of_date) and raises
-        the `finance.import.opening-balance` task; the journal posts on approval (status pending_approval, then committed).
-        It is accepted while institution-iam `posting_allowed` is still false (it creates the opening balances).
-        bank-accounts: commit creates the accounts (origin import) with their mapping. A replayed commit creates nothing
-        new. Rows per call ≤ 5,000 [Default]. Audited.
+        (`IMPORT_UNBALANCED`). One call carries the MFI's whole opening trial balance: one row per postable account and
+        branch, which is far below the per-call row cap, so the trial balance is never split across calls. Commit posts
+        the opening journal (kind opening_balance, value date and posting date = as_of_date) in the same call and answers
+        with the final result (status committed, journal_id); there is no finance maker-checker step and no pending
+        state: the MFI approves the batch in migration-service before promotion (D-18, FR-MIG-003) and the opening
+        balance certificate in institution-iam follows (FR-PLT-022). It is accepted while institution-iam
+        `posting_allowed` is still false (it creates the opening balances). Because the trial balance is one call, a
+        second commit with a new Idempotency-Key once an opening journal exists is refused `409 OPENING_BALANCE_EXISTS`;
+        a replay with the same key returns the stored result. bank-accounts: commit creates the accounts (origin import)
+        with their mapping. A replayed commit creates nothing new. Rows per call ≤ 5,000 [Default]. Audited.
 
         Requirements: D-18, FR-FIN-001, FR-FIN-020.
 
@@ -5820,7 +5864,7 @@ paths:
       tags:
       - Imports
       description: |-
-        The stored report of a dry-run or commit, with the approval state of an opening balance.
+        The stored report of a dry-run or commit; for a committed opening trial balance, the opening journal id.
 
         Requirements: D-18.
 
@@ -5862,7 +5906,9 @@ paths:
       description: |-
         smss-chassis inbox: records `event_id` before dispatching; a duplicate is acknowledged without effect; no
         Idempotency-Key (idempotent by `event_id`). A posting failure never fails the delivery: the event becomes a pending
-        posting (FR-FIN-012). Consumed: `institution.BranchDayOpened`, `BranchDayClosed`, `BranchDayProvisionallyClosed`,
+        posting (FR-FIN-012). Consumed: `institution.MfiStatusChanged` (CC-003; the smss-chassis MFI status guard, and the
+        first one for an MFI without a chart applies the chart-of-accounts template, FR-FIN-001, see `GET
+        /gl/chart-template`), `institution.BranchDayOpened`, `BranchDayClosed`, `BranchDayProvisionallyClosed`,
         `institution.TaskDecided` (tasks whose source_service is finance), `customer.ProductVersionApproved`,
         `loan.LoanActivated`, `InterestAccrued`, `FeeCharged`, `FeeWaived`, `RepaymentAllocated`, `RepaymentReversed`,
         `LoanRestructured`, `LoanClassifiedMonthEnd`, `LoanWrittenOff`, `LoanClosed`, `LiabilityMovement`,
@@ -5872,7 +5918,7 @@ paths:
         `BankDepositRecorded`, `payments.AttemptStateChanged`, `PaymentSettled`, `PaymentReversed`,
         `exceptions.StatusChanged`.
 
-        Requirements: D-30, NFR-ARC-001, FR-FIN-011, FR-FIN-012.
+        Requirements: D-30, NFR-ARC-001, FR-FIN-001, FR-FIN-011, FR-FIN-012.
 
         Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
       x-callers:
@@ -6116,7 +6162,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetail'
     Forbidden:
-      description: 'See the operation''s x-problem-codes: FORBIDDEN, SOD_VIOLATION, MFA_REQUIRED.'
+      description: 'See the operation''s x-problem-codes: FORBIDDEN, MFA_REQUIRED.'
       content:
         application/problem+json:
           schema:
@@ -6160,7 +6206,7 @@ components:
         PERIOD_NOT_CLOSED, JOURNAL_NOT_REVERSIBLE, PENDING_POSTING_STILL_FAILING, POSTING_TEMPLATE_UNBALANCED, ACCOUNT_SELECTOR_INVALID,
         AMOUNT_EXPRESSION_INVALID, BANK_GL_ACCOUNT_INVALID, STATEMENT_FORMAT_INVALID, STATEMENT_MAPPING_MISSING, STATEMENT_ACCOUNT_MISMATCH,
         STATEMENT_FETCH_NOT_SUPPORTED, STATEMENT_NOT_AVAILABLE, MATCH_AMOUNT_MISMATCH, CRITICAL_BREAK_NOT_APPROVABLE, CLASSIFICATION_NOT_FROZEN,
-        RESTORATION_PLAN_INCOMPLETE, CAPITAL_NOT_RESTORED, DISTRIBUTION_BLOCKED, FOREIGN_BORROWING_BOT_REFERENCE_REQUIRED,
+        RESTORATION_PLAN_INCOMPLETE, CAPITAL_NOT_RESTORED, FOREIGN_BORROWING_BOT_REFERENCE_REQUIRED,
         FACILITY_NOT_ACTIVE, FACILITY_LIMIT_EXCEEDED, REPAYMENT_EXCEEDS_OUTSTANDING, VOUCHER_ACCOUNT_INVALID, TAX_CODE_UNKNOWN,
         IMPORT_BATCH_INVALID, IMPORT_UNBALANCED.'
       content:
@@ -6352,15 +6398,33 @@ components:
           enum:
           - regular
           - adjustment
-    Ageing:
-      type: string
-      enum:
-      - d0_1
-      - d2_7
-      - d8_30
-      - d31_90
-      - over_90
-      description: Age bucket in days [Default] buckets; the item also carries age_days.
+    AgeBucket:
+      type: object
+      description: Age bucket of a reconciliation item. The buckets (labels and day edges) come from the rule-engine ageing-bucket
+        rule in force when the item was last aged; rule names that rule (key and version). The contract fixes no bucket edge.
+      required:
+      - label
+      - from_days
+      - to_days
+      - rule
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+          maxLength: 40
+          description: Bucket label as defined by the rule (stable within a rule version).
+        from_days:
+          type: integer
+          minimum: 0
+          description: Lower edge in days, inclusive.
+        to_days:
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Upper edge in days, inclusive; null = open-ended last bucket.
+        rule:
+          $ref: '#/components/schemas/RuleRef'
     LocalisedName:
       type: object
       description: Account or line name; Kiswahili optional.
@@ -6419,7 +6483,6 @@ components:
       - restoration-case.close
       - borrowing.drawdown
       - borrowing.repayment
-      - import.opening-balance
       description: Maker-checker action; the institution-iam task type is `finance.<action>` (D-24).
     ApprovalState:
       type: object
@@ -6624,7 +6687,7 @@ components:
         rule_key:
           type: string
           maxLength: 80
-          description: With RULE_BLOCKED and DISTRIBUTION_BLOCKED.
+          description: With RULE_BLOCKED.
         rule_version:
           type: integer
         current_status:
@@ -8352,7 +8415,8 @@ components:
     ReconMatch:
       type: object
       description: 'A locked pair (FR-FIN-021). Auto-matching: exact provider transaction id first, then amount + value date
-        within the rule-engine window ([Default] ±1 day) + fuzzy reference above the rule-engine threshold. Unlocking needs
+        within the rule-engine matching date-window rule + fuzzy reference above the rule-engine reference-threshold rule
+        (rule keys and versions stored on the match). Unlocking needs
         maker-checker.'
       required:
       - match_id
@@ -8476,7 +8540,7 @@ components:
           type: integer
           minimum: 0
         ageing:
-          $ref: '#/components/schemas/Ageing'
+          $ref: '#/components/schemas/AgeBucket'
         status:
           type: string
           enum:
@@ -8937,9 +9001,10 @@ components:
           $ref: '#/components/schemas/SignedMoney'
     CapitalSnapshot:
       type: object
-      description: Daily core capital from the GL vs minimum capital (BR-FIN-002; a BoT-set higher amount from institution-iam's
-        MFI record, `minimum_capital_override` = BoT letter reference). alert when core capital ≤ alert_threshold × minimum
-        ([Default] 1.10), breach below minimum. deductions is null until the deduction list is decided (open item).
+      description: Daily core capital from the GL vs minimum capital (BR-FIN-002; a BoT-set higher amount from
+        institution-iam's MFI record, `minimum_capital_override` = BoT letter reference). alert when core capital ≤
+        alert_threshold × minimum (alert_threshold from the rule-engine capital alert rule, returned in
+        alert_threshold_rule), breach below minimum. deductions is null until the deduction list is decided (open item).
       required:
       - snapshot_id
       - business_date
@@ -9003,9 +9068,10 @@ components:
           minimum: 1
     LiquiditySnapshot:
       type: object
-      description: Daily liquid assets ratio (FR-FIN-042) = (cash + bank balances excluding the segregated collateral account
-        + eligible treasury bills and bonds) ÷ total assets. alert below alert_threshold ([Default] 0.06), breach below minimum_ratio
-        (BR-FIN-004, 0.05). The segregated balance is shown and excluded (OI-10).
+      description: Daily liquid assets ratio (FR-FIN-042) = (cash + bank balances excluding the segregated collateral
+        account + eligible treasury bills and bonds) ÷ total assets. alert below alert_threshold (from the rule-engine
+        liquidity alert rule, alert_threshold_rule), breach below minimum_ratio (from rule-engine BR-FIN-004,
+        minimum_ratio_rule). The segregated balance is shown and excluded (OI-10).
       required:
       - snapshot_id
       - business_date
@@ -9092,9 +9158,9 @@ components:
           minLength: 1
     RestorationCase:
       type: object
-      description: 'Capital restoration plan case (FR-FIN-041): due 30 days from the shortfall (BR-FIN-003, rule-engine value),
-        quarterly capital targets (reg. 46(6)), dividend block (BR-FIN-005). One case per breach; a daily rerun opens no second
-        case.'
+      description: 'Capital restoration plan case (FR-FIN-041): deadline from the shortfall date by rule-engine
+        BR-FIN-003 (deadline_rule), quarterly capital targets (reg. 46(6)), dividend block (BR-FIN-005). One case per
+        breach; a daily rerun opens no second case.'
       required:
       - case_id
       - opened_on
@@ -9242,12 +9308,13 @@ components:
           $ref: '#/components/schemas/Money'
     MaturityProfile:
       type: object
-      description: Borrowing maturities by time bucket for the liquidity maturity report (FR-FIN-061); [Default] buckets 0–30,
-        31–90, 91–180, 181–365, over 365 days.
+      description: Borrowing maturities by time bucket for the liquidity maturity report (FR-FIN-061). The bucket edges come
+        from the rule-engine maturity-bucket rule (buckets_rule); the contract fixes none.
       required:
       - as_of
       - buckets
       - total_principal_outstanding
+      - buckets_rule
       properties:
         as_of:
           $ref: '#/components/schemas/Date'
@@ -9258,12 +9325,10 @@ components:
         total_principal_outstanding:
           $ref: '#/components/schemas/Money'
         buckets_rule:
-          oneOf:
-          - $ref: '#/components/schemas/RuleRef'
-          - type: 'null'
+          $ref: '#/components/schemas/RuleRef'
     Period:
       type: object
-      description: Accounting period. Financial year 1 January – 31 December (BR-FIN-001, rule-engine value).
+      description: Accounting period. Financial-year boundaries from rule-engine BR-FIN-001 (FinancialYear.boundary_rule).
       required:
       - period_id
       - code
@@ -9313,7 +9378,8 @@ components:
           - type: 'null'
         available_for_posting:
           type: boolean
-          description: 'Regular: open. Adjustment: the year is closed and its statements are not final (FR-FIN-051).'
+          description: 'Regular: open. Adjustment: the year-end close has run and the adjustment period is not closed
+            (FR-FIN-051).'
         row_version:
           type: integer
           minimum: 0
@@ -9334,8 +9400,12 @@ components:
           - provisioning_posted
           - pending_postings_cleared
           - reconciliations_passed
+          - adjustment_journals_decided
           - trial_balance_balanced
           - finance_lead_approval
+          description: 'Regular period: every item except adjustment_journals_decided. Adjustment period:
+            adjustment_journals_decided, trial_balance_balanced, finance_lead_approval. finance_lead_approval passes at the
+            start (finance lead with MFA).'
         status:
           type: string
           enum:
@@ -9387,9 +9457,10 @@ components:
           description: Items approved to stay open and listed in the close pack.
     CloseRun:
       type: object
-      description: PeriodClose Temporal workflow run (FR-FIN-050). waiting = at least one item fails; the workflow re-checks
-        on relevant events, on :recheck and on its own schedule. When all items pass it raises the finance.period.close task
-        (finance lead, MFA); approval closes the period and emits finance.PeriodClosed.
+      description: PeriodClose Temporal workflow run (FR-FIN-050) for a regular or adjustment period. started_by is the finance
+        lead whose start with MFA (mfa_verified_at) is the FR-FIN-050 approval; there is no approval task. waiting = at least
+        one item fails; the workflow re-checks on relevant events, on :recheck and on its own schedule. When all items pass
+        it closes the period and emits finance.PeriodClosed in the same transaction.
       required:
       - close_run_id
       - period
@@ -9398,7 +9469,7 @@ components:
       - checklist
       - started_by
       - started_at
-      - approval
+      - mfa_verified_at
       properties:
         close_run_id:
           $ref: '#/components/schemas/Uuid'
@@ -9409,7 +9480,6 @@ components:
           enum:
           - running
           - waiting
-          - awaiting_approval
           - completed
         workflow_id:
           type: string
@@ -9422,8 +9492,9 @@ components:
           $ref: '#/components/schemas/ActorRef'
         started_at:
           $ref: '#/components/schemas/Timestamp'
-        approval:
-          $ref: '#/components/schemas/ApprovalState'
+        mfa_verified_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: MFA time from the starting token (acr / amr); with started_by, the finance-lead approval.
         completed_at:
           oneOf:
           - $ref: '#/components/schemas/Timestamp'
@@ -9468,6 +9539,8 @@ components:
           - type: 'null'
         statements_final:
           type: boolean
+          description: Derived, never set directly. true once the year's adjustment period is closed through POST
+            /periods/{periodId}:close (finance lead with MFA, checklist).
         boundary_rule:
           $ref: '#/components/schemas/RuleRef'
         approval:
@@ -9528,6 +9601,8 @@ components:
           enum:
           - generated
           - final
+          description: Derived. final = generated from the year's closed adjustment period (the year's final statements);
+            otherwise generated.
         financial_position:
           type: array
           items:
@@ -9617,8 +9692,7 @@ components:
       properties:
         period_id:
           $ref: '#/components/schemas/Uuid'
-        final:
-          type: boolean
+          description: A closed period (regular or adjustment); an open one is refused `422 PERIOD_NOT_CLOSED`.
     StatementExport:
       type: object
       description: Auditor export stored in documents; the export writes an audit record (D-03).
@@ -10477,9 +10551,7 @@ components:
           enum:
           - validated
           - invalid
-          - pending_approval
           - committed
-          - rejected
         row_count:
           type: integer
           minimum: 0
@@ -10538,14 +10610,11 @@ components:
                 oneOf:
                 - $ref: '#/components/schemas/Uuid'
                 - type: 'null'
-        approval:
-          oneOf:
-          - $ref: '#/components/schemas/ApprovalState'
-          - type: 'null'
         journal_id:
           oneOf:
           - $ref: '#/components/schemas/Uuid'
           - type: 'null'
+          description: The posted opening journal (opening-trial-balance commit); null otherwise.
         created_at:
           $ref: '#/components/schemas/Timestamp'
   x-problem-codes:
@@ -10601,11 +10670,6 @@ components:
       source: chassis
       when: A rule-engine decision blocked the request; carries rule_key and rule_version (FR-SHR-012). The rules that can
         block each operation are named in its description.
-    SOD_VIOLATION:
-      status: 403
-      source: chassis
-      when: The caller is the maker of the record it tries to decide on (FR-SHR-001); institution-iam also refuses an approver
-        sharing the maker's national ID.
     MFA_REQUIRED:
       status: 403
       source: chassis
@@ -10614,11 +10678,6 @@ components:
       status: 415
       source: chassis
       when: Wrong request content type, or the uploaded file type is not allowed for the operation.
-    METHOD_NOT_ALLOWED:
-      status: 405
-      source: chassis
-      when: 'PUT, PATCH or DELETE on a journal, journal line, posted voucher or locked match: journals are immutable (FR-FIN-013);
-        corrections go through :reverse.'
     INTERNAL_ERROR:
       status: 500
       source: chassis
@@ -10704,7 +10763,8 @@ components:
         value date.'
     ADJUSTMENT_PERIOD_NOT_AVAILABLE:
       status: 422
-      when: 'The 13th adjustment period of the year is not open: the year is not closed yet or its statements are final (FR-FIN-051).'
+      when: 'The 13th adjustment period of the year is not open: the year-end close has not run yet or the adjustment period
+        is closed (FR-FIN-051).'
     PERIOD_REOPEN_NOT_ALLOWED:
       status: 409
       when: A closed period is never reopened (FR-FIN-051); adjustments use the 13th period.
@@ -10716,7 +10776,7 @@ components:
       when: An earlier period of the MFI is not closed; periods close in order.
     YEAR_NOT_CLOSABLE:
       status: 422
-      when: Year-end close needs every regular period of the year (January to December) closed (FR-FIN-052).
+      when: Year-end close needs every regular period of the financial year (BR-FIN-001 boundaries) closed (FR-FIN-052).
     PERIOD_NOT_CLOSED:
       status: 422
       when: Financial statements are generated only from a closed period's trial balance (FR-FIN-053).
@@ -10790,11 +10850,6 @@ components:
     CAPITAL_NOT_RESTORED:
       status: 422
       when: A restoration case can be closed only when the latest capital snapshot is at or above minimum capital.
-    DISTRIBUTION_BLOCKED:
-      status: 422
-      when: 'A dividend or other distribution is refused while a capital breach is open or would breach minimum capital (BR-FIN-005,
-        FR-FIN-041); carries rule_key and rule_version. Returned by the operation that declares dividends (open item: no such
-        operation is specified yet).'
     FOREIGN_BORROWING_BOT_REFERENCE_REQUIRED:
       status: 422
       when: A foreign facility without a BoT submission reference (FR-FIN-061, FR-INS-013).
@@ -10826,7 +10881,7 @@ components:
       when: The opening trial balance does not balance (sum of debits differs from sum of credits).
     OPENING_BALANCE_EXISTS:
       status: 409
-      when: The MFI already has a committed (or pending) opening trial balance.
+      when: The MFI already has a posted opening trial balance (D-18; the whole trial balance is one commit call).
   x-task-types:
     finance.journal.manual: Manual journal, level 1 (accountant makes, finance lead approves; FR-FIN-014).
     finance.journal.control-account: Second finance-lead approval of a manual journal or correction touching a control account
@@ -10839,7 +10894,6 @@ components:
     finance.recon-item.approve-open: Reconciliation item left open at close (FR-FIN-023).
     finance.recon-match.unlock: Unlock a locked match (FR-FIN-021).
     finance.control-result.approve-open: Non-critical failed control left open at close (FR-FIN-023).
-    finance.period.close: Finance-lead approval with MFA, last close checklist item (FR-FIN-050).
     finance.year.close: Year-end close (FR-FIN-052).
     finance.voucher.approve: Voucher (FR-FIN-060).
     finance.voucher.reverse: Voucher reversal (FR-FIN-060).
@@ -10847,7 +10901,6 @@ components:
     finance.restoration-case.close: Closing a restoration case and lifting the dividend block (FR-FIN-041).
     finance.borrowing.drawdown: Facility drawdown posting (FR-FIN-061).
     finance.borrowing.repayment: Facility repayment posting (FR-FIN-061).
-    finance.import.opening-balance: Opening trial balance journal (D-18).
   x-exception-types:
     POSTING_FAILED:
       severity: financial

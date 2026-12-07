@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/finance/events/PeriodClosed.json",
   "title": "finance.PeriodClosed (version 1)",
-  "description": "Emitted when the PeriodClose workflow completes (FR-FIN-050): every checklist item passed and the finance lead approved with MFA (institution-iam task finance.period.close). Saved in the same transaction as the period status change. The period accepts no further postings (FR-FIN-051). Also emitted for the 13th adjustment period when the year's statements are made final (kind adjustment, close_run_id null). Envelope: aggregate_id = period_id, value_date = period end_date, correlation_id = close_run_id (or the statement set id for the adjustment period). Consumer: compliance-reporting. Consumers ignore unknown payload fields. Example: examples/PeriodClosed.example.json.",
+  "description": "Emitted when a PeriodClose workflow run completes (FR-FIN-050), for a regular period or for the year's 13th adjustment period (FR-FIN-051): every checklist item of the period's kind passed. Both kinds are closed only through POST /periods/{periodId}:close; the finance lead who started that run with MFA is the FR-FIN-050 approval (approved_by; no institution-iam task, no second approver). Saved in the same transaction as the period status change. The period accepts no further postings (FR-FIN-051). For kind adjustment the event also means the year's statements are final (FinancialYear.statements_final). Envelope: aggregate_id = period_id, value_date = period end_date, correlation_id = close_run_id. Consumer: compliance-reporting. Consumers ignore unknown payload fields. Example: examples/PeriodClosed.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -144,7 +144,8 @@
           "enum": [
             "regular",
             "adjustment"
-          ]
+          ],
+          "description": "regular = a month; adjustment = the year's 13th period (YYYY-13), closed after year-end close."
         },
         "start_date": {
           "$ref": "#/$defs/Date"
@@ -153,41 +154,28 @@
           "$ref": "#/$defs/Date"
         },
         "close_run_id": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/Uuid"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/Uuid"
         },
         "closed_at": {
           "$ref": "#/$defs/Timestamp"
         },
         "approved_by": {
-          "oneOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "user_id",
-                "approval_task_id"
-              ],
-              "properties": {
-                "user_id": {
-                  "type": "string",
-                  "maxLength": 100
-                },
-                "approval_task_id": {
-                  "$ref": "#/$defs/Uuid"
-                }
-              }
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "user_id",
+            "mfa_verified_at"
+          ],
+          "description": "The finance lead who started the close run with MFA: the FR-FIN-050 approval.",
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "maxLength": 100
             },
-            {
-              "type": "null"
+            "mfa_verified_at": {
+              "$ref": "#/$defs/Timestamp"
             }
-          ]
+          }
         },
         "checklist": {
           "type": "array",
@@ -208,9 +196,11 @@
                   "provisioning_posted",
                   "pending_postings_cleared",
                   "reconciliations_passed",
+                  "adjustment_journals_decided",
                   "trial_balance_balanced",
                   "finance_lead_approval"
-                ]
+                ],
+                "description": "Items for kind regular: branch_days_closed, dpd_classification_frozen, accrual_complete, provisioning_posted, pending_postings_cleared, reconciliations_passed, trial_balance_balanced, finance_lead_approval. Items for kind adjustment: adjustment_journals_decided (no adjustment journal awaiting finance-lead or CEO approval), trial_balance_balanced, finance_lead_approval."
               },
               "status": {
                 "type": "string",
@@ -270,7 +260,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The month's provision run; null for kind adjustment."
         },
         "close_pack_document_id": {
           "oneOf": [

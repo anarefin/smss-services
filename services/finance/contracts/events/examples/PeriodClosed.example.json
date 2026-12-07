@@ -21,7 +21,7 @@
     "closed_at": "2026-12-05T14:40:00Z",
     "approved_by": {
       "user_id": "kc-user-0042",
-      "approval_task_id": "0193c0dd-0000-7aaa-8bbb-0000000000d1"
+      "mfa_verified_at": "2026-12-05T09:12:00Z"
     },
     "checklist": [
       {"item": "branch_days_closed", "status": "pass"},
