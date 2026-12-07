@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/customer-origination/events/ApplicationReceived.json",
+  "title": "origination.ApplicationReceived (version 1)",
+  "description": "Emitted when an application is created (POST /applications or a group member request), in the same transaction (D-01). Consumer: notifications (application acknowledgement in the member's language; MSISDN read from GET /members/{member_id}/contact). Envelope: aggregate_id = application_id, value_date null, correlation_id = the request id. Consumers ignore unknown payload fields. Example: examples/ApplicationReceived.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "origination.ApplicationReceived"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "customer-origination"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "type": "null"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, NUMERIC(18,2), string with exactly two decimals; never a JSON number."
+    },
+    "Language": {
+      "type": "string",
+      "enum": [
+        "sw",
+        "en"
+      ]
+    },
+    "Channel": {
+      "type": "string",
+      "enum": [
+        "dfa",
+        "branch_web",
+        "api"
+      ]
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "application_id",
+        "application_no",
+        "application_type",
+        "parent_application_id",
+        "member_id",
+        "group_id",
+        "product_id",
+        "product_version_id",
+        "amount_requested",
+        "channel",
+        "branch_id",
+        "officer_id",
+        "language",
+        "received_at"
+      ],
+      "properties": {
+        "application_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "application_no": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "application_type": {
+          "type": "string",
+          "enum": [
+            "individual",
+            "group",
+            "group_member"
+          ]
+        },
+        "parent_application_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "member_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid",
+              "description": "Applicant; null for the group application itself."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "group_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "product_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "product_version_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "amount_requested": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "$ref": "#/$defs/Channel"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "officer_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "received_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

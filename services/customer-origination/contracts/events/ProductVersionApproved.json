@@ -1,0 +1,797 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/customer-origination/events/ProductVersionApproved.json",
+  "title": "customer.ProductVersionApproved (version 1)",
+  "description": "Emitted when a product version is activated under maker-checker (FR-MEM-031, POST /products/{productId}/versions/{version}:submit + institution.TaskDecided), in the same transaction as the status change. Consumers: loan-servicing (keeps product versions locally; a loan follows the version in force on its approval date, BR-MEM-005), finance (fee GL accounts and VAT treatment), collections (dfa-sync, D-12). Carries the full parameters as approved, with every [Default] filled from the rule engine (defaults_applied gives the rule key and version) and the sample EAR. The previous active version of the product ends at effective_from (superseded). Envelope: aggregate_id = product_id (aggregate_seq orders versions of one product), value_date = effective_from, correlation_id = the approval task id. Consumers ignore unknown payload fields. Example: examples/ProductVersionApproved.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "customer.ProductVersionApproved"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "customer-origination"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, NUMERIC(18,2), string with exactly two decimals; never a JSON number."
+    },
+    "Rate": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,6})?$",
+      "description": "Decimal fraction, at most 6 decimals (36 % = \"0.360000\")."
+    },
+    "RuleRef": {
+      "type": "object",
+      "required": [
+        "rule_key",
+        "rule_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rule_key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\\.[A-Z0-9_]+)*$"
+        },
+        "rule_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tightening_version": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "Tenor": {
+      "type": "object",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "days",
+            "weeks",
+            "months"
+          ]
+        }
+      }
+    },
+    "RepaymentFrequency": {
+      "type": "string",
+      "enum": [
+        "weekly",
+        "fortnightly",
+        "four_weekly",
+        "monthly",
+        "bullet",
+        "custom"
+      ]
+    },
+    "LocalisedText": {
+      "type": "object",
+      "required": [
+        "en",
+        "sw"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "sw": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "Fee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fee_code",
+        "name",
+        "fee_type",
+        "basis",
+        "amount",
+        "rate",
+        "timing",
+        "vat_treatment",
+        "gl_account",
+        "bot_approval_reference"
+      ],
+      "properties": {
+        "fee_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "maxLength": 30
+        },
+        "name": {
+          "$ref": "#/$defs/LocalisedText"
+        },
+        "fee_type": {
+          "type": "string",
+          "enum": [
+            "processing",
+            "insurance_premium",
+            "late_penalty",
+            "recovery_cost",
+            "statement_on_request",
+            "other"
+          ]
+        },
+        "basis": {
+          "type": "string",
+          "enum": [
+            "flat",
+            "percent_of_principal",
+            "percent_of_overdue"
+          ]
+        },
+        "amount": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rate": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Rate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timing": {
+          "type": "string",
+          "enum": [
+            "upfront_deducted",
+            "upfront_paid",
+            "financed",
+            "per_instalment",
+            "on_event"
+          ]
+        },
+        "vat_treatment": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "gl_account": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "bot_approval_reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        }
+      }
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "product_id",
+        "product_code",
+        "product_version_id",
+        "version",
+        "previous_version_id",
+        "effective_from",
+        "name",
+        "lending_model",
+        "purposes",
+        "sectors_allowed",
+        "housing_flag",
+        "amount",
+        "tenor",
+        "repayment_frequencies",
+        "interest",
+        "grace",
+        "fees",
+        "late_penalty",
+        "collateral",
+        "compulsory_savings",
+        "insurance",
+        "eligibility",
+        "repeat_ladder",
+        "approval_matrix_id",
+        "rounding_unit",
+        "crb_optional_on_outage",
+        "sample_ear",
+        "defaults_applied",
+        "approval_ref",
+        "approved_at"
+      ],
+      "properties": {
+        "product_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "product_code": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "product_version_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previous_version_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effective_from": {
+          "$ref": "#/$defs/Date"
+        },
+        "name": {
+          "$ref": "#/$defs/LocalisedText"
+        },
+        "lending_model": {
+          "type": "string",
+          "enum": [
+            "individual",
+            "group_joint_liability",
+            "group_individual_liability"
+          ]
+        },
+        "purposes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        "sectors_allowed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-U]([0-9]{2,4})?$"
+          }
+        },
+        "housing_flag": {
+          "type": "boolean",
+          "description": "Housing classification applies (BR-LSV-008)."
+        },
+        "amount": {
+          "type": "object",
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "$ref": "#/$defs/Money"
+            },
+            "max": {
+              "$ref": "#/$defs/Money"
+            }
+          }
+        },
+        "tenor": {
+          "type": "object",
+          "required": [
+            "min",
+            "max",
+            "unit"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "days",
+                "weeks",
+                "months"
+              ]
+            }
+          }
+        },
+        "repayment_frequencies": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/RepaymentFrequency"
+          }
+        },
+        "interest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "nominal_annual_rate",
+            "interest_basis",
+            "instalment_method"
+          ],
+          "properties": {
+            "method": {
+              "const": "reducing_balance"
+            },
+            "nominal_annual_rate": {
+              "type": "object",
+              "required": [
+                "min",
+                "max"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "$ref": "#/$defs/Rate"
+                },
+                "max": {
+                  "$ref": "#/$defs/Rate"
+                }
+              }
+            },
+            "interest_basis": {
+              "type": "string",
+              "enum": [
+                "actual_365",
+                "thirty_360"
+              ]
+            },
+            "instalment_method": {
+              "type": "string",
+              "enum": [
+                "annuity",
+                "equal_principal"
+              ]
+            }
+          }
+        },
+        "grace": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "max_periods",
+            "capitalise_interest"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "none",
+                "principal_only",
+                "full"
+              ]
+            },
+            "max_periods": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "capitalise_interest": {
+              "type": "boolean"
+            }
+          }
+        },
+        "fees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Fee"
+          }
+        },
+        "late_penalty": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "amount",
+            "rate",
+            "cap",
+            "grace_days"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "flat_per_missed_instalment",
+                "rate_on_overdue_principal"
+              ]
+            },
+            "amount": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Money"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rate": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Rate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cap": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "basis",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "basis": {
+                      "type": "string",
+                      "enum": [
+                        "amount",
+                        "percent_of_principal"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,16}(\\.[0-9]{1,6})?$"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "grace_days": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "collateral": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "types_allowed",
+            "max_ltv",
+            "guarantor_count",
+            "cash_collateral_rate"
+          ],
+          "properties": {
+            "types_allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "max_ltv": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Rate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "guarantor_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cash_collateral_rate": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Rate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "compulsory_savings": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "basis",
+                "rate",
+                "amount"
+              ],
+              "properties": {
+                "basis": {
+                  "type": "string",
+                  "enum": [
+                    "percent_of_loan",
+                    "fixed_per_instalment"
+                  ]
+                },
+                "rate": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Rate"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amount": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Money"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "insurance": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "insurer_reference",
+                "premium_basis",
+                "mandatory"
+              ],
+              "properties": {
+                "insurer_reference": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "premium_basis": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "mandatory": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eligibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "age_min",
+            "age_max",
+            "membership_age_months",
+            "attendance_rate_min",
+            "previous_cycles_min",
+            "max_concurrent_loans",
+            "dsr_limit"
+          ],
+          "properties": {
+            "age_min": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "age_max": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "membership_age_months": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "attendance_rate_min": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Rate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "previous_cycles_min": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "max_concurrent_loans": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "dsr_limit": {
+              "$ref": "#/$defs/Rate"
+            }
+          }
+        },
+        "repeat_ladder": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cycle",
+              "performance_band",
+              "max_amount"
+            ],
+            "properties": {
+              "cycle": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "performance_band": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "good",
+                  "fair"
+                ]
+              },
+              "max_amount": {
+                "$ref": "#/$defs/Money"
+              }
+            }
+          }
+        },
+        "approval_matrix_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "rounding_unit": {
+          "$ref": "#/$defs/Money"
+        },
+        "crb_optional_on_outage": {
+          "type": "boolean"
+        },
+        "sample_ear": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "amount",
+            "tenor",
+            "repayment_frequency",
+            "nominal_annual_rate",
+            "ear",
+            "method"
+          ],
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money"
+            },
+            "tenor": {
+              "$ref": "#/$defs/Tenor"
+            },
+            "repayment_frequency": {
+              "$ref": "#/$defs/RepaymentFrequency"
+            },
+            "nominal_annual_rate": {
+              "$ref": "#/$defs/Rate"
+            },
+            "ear": {
+              "$ref": "#/$defs/Rate"
+            },
+            "method": {
+              "type": "string",
+              "maxLength": 40
+            }
+          }
+        },
+        "defaults_applied": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "parameter",
+              "rule"
+            ],
+            "properties": {
+              "parameter": {
+                "type": "string",
+                "enum": [
+                  "interest_basis",
+                  "rounding_unit",
+                  "dsr_limit"
+                ]
+              },
+              "rule": {
+                "$ref": "#/$defs/RuleRef"
+              }
+            }
+          }
+        },
+        "approval_ref": {
+          "$ref": "#/$defs/Uuid",
+          "description": "institution-iam approval task id."
+        },
+        "approved_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

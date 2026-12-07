@@ -1,0 +1,142 @@
+{
+  "event_id": "0193b100-0000-7aaa-8bbb-000000000106",
+  "event_type": "customer.ProductVersionApproved",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "customer-origination",
+  "aggregate_id": "0193b005-0000-7aaa-8bbb-000000000005",
+  "aggregate_seq": 2,
+  "occurred_at": "2026-12-07T08:30:00Z",
+  "value_date": "2026-12-08",
+  "correlation_id": "0193b007-0000-7aaa-8bbb-000000000007",
+  "payload": {
+    "product_id": "0193b005-0000-7aaa-8bbb-000000000005",
+    "product_code": "BIZ-12",
+    "product_version_id": "0193b004-0000-7aaa-8bbb-000000000004",
+    "version": 2,
+    "previous_version_id": "0193b004-0000-7aaa-8bbb-0000000000ff",
+    "effective_from": "2026-12-08",
+    "name": {
+      "en": "Business loan 12 months",
+      "sw": "Mkopo wa biashara miezi 12"
+    },
+    "lending_model": "individual",
+    "purposes": [
+      "WORKING_CAPITAL"
+    ],
+    "sectors_allowed": [
+      "G",
+      "A"
+    ],
+    "housing_flag": false,
+    "amount": {
+      "min": "200000.00",
+      "max": "5000000.00"
+    },
+    "tenor": {
+      "min": 3,
+      "max": 12,
+      "unit": "months"
+    },
+    "repayment_frequencies": [
+      "monthly"
+    ],
+    "interest": {
+      "method": "reducing_balance",
+      "nominal_annual_rate": {
+        "min": "0.240000",
+        "max": "0.360000"
+      },
+      "interest_basis": "actual_365",
+      "instalment_method": "annuity"
+    },
+    "grace": {
+      "type": "none",
+      "max_periods": 0,
+      "capitalise_interest": false
+    },
+    "fees": [
+      {
+        "fee_code": "PROC",
+        "name": {
+          "en": "Processing fee",
+          "sw": "Ada ya usindikaji"
+        },
+        "fee_type": "processing",
+        "basis": "percent_of_principal",
+        "amount": null,
+        "rate": "0.020000",
+        "timing": "upfront_deducted",
+        "vat_treatment": "EXEMPT",
+        "gl_account": "4100",
+        "bot_approval_reference": "BOT/FEE/2026/014"
+      }
+    ],
+    "late_penalty": {
+      "type": "rate_on_overdue_principal",
+      "amount": null,
+      "rate": "0.050000",
+      "cap": {
+        "basis": "percent_of_principal",
+        "value": "0.100000"
+      },
+      "grace_days": 3
+    },
+    "collateral": {
+      "types_allowed": [
+        "HOUSEHOLD_ASSET"
+      ],
+      "max_ltv": "0.800000",
+      "guarantor_count": 1,
+      "cash_collateral_rate": null
+    },
+    "compulsory_savings": null,
+    "insurance": null,
+    "eligibility": {
+      "age_min": 18,
+      "age_max": 65,
+      "membership_age_months": 3,
+      "attendance_rate_min": null,
+      "previous_cycles_min": null,
+      "max_concurrent_loans": 1,
+      "dsr_limit": "0.500000"
+    },
+    "repeat_ladder": [
+      {
+        "cycle": 1,
+        "performance_band": "any",
+        "max_amount": "1000000.00"
+      },
+      {
+        "cycle": 2,
+        "performance_band": "good",
+        "max_amount": "2000000.00"
+      }
+    ],
+    "approval_matrix_id": "0193b008-0000-7aaa-8bbb-000000000008",
+    "rounding_unit": "100.00",
+    "crb_optional_on_outage": false,
+    "sample_ear": {
+      "amount": "1000000.00",
+      "tenor": {
+        "value": 12,
+        "unit": "months"
+      },
+      "repayment_frequency": "monthly",
+      "nominal_annual_rate": "0.360000",
+      "ear": "0.457000",
+      "method": "SRS-15.6-IRR"
+    },
+    "defaults_applied": [
+      {
+        "parameter": "dsr_limit",
+        "rule": {
+          "rule_key": "BR-ORG-DSR-LIMIT",
+          "rule_version": 1
+        }
+      }
+    ],
+    "approval_ref": "0193b007-0000-7aaa-8bbb-000000000007",
+    "approved_at": "2026-12-07T08:30:00Z"
+  }
+}

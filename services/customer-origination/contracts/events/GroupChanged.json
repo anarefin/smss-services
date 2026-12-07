@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/customer-origination/events/GroupChanged.json",
+  "title": "customer.GroupChanged (version 1)",
+  "description": "Emitted for every change of a group or its memberships (create, PATCH, member added, moved or removed, lifecycle command, portfolio transfer), in the same transaction (D-12). Consumers: collections (dfa-sync, meeting lists), loan-servicing (group memberships and the joint-liability flag for BR-LSV-004 past-due; FR-MEM-023). Carries a full snapshot of the group and its open memberships after the change, so a consumer can replace its projection; group_version orders snapshots. Envelope: aggregate_id = group_id, value_date = the effective date of the change (membership from/to date, formation date, transfer date). Consumers ignore unknown payload fields. Example: examples/GroupChanged.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "customer.GroupChanged"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "customer-origination"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group_id",
+        "group_no",
+        "name",
+        "centre_id",
+        "branch_id",
+        "officer_id",
+        "status",
+        "joint_liability",
+        "meeting_schedule",
+        "officers",
+        "memberships",
+        "ended_memberships",
+        "change_kind",
+        "group_version",
+        "changed_at"
+      ],
+      "properties": {
+        "group_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "group_no": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "centre_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "officer_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "forming",
+            "training",
+            "recognised",
+            "active",
+            "suspended",
+            "dissolved"
+          ]
+        },
+        "joint_liability": {
+          "type": "boolean"
+        },
+        "meeting_schedule": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "frequency",
+            "day_of_week",
+            "time"
+          ],
+          "properties": {
+            "frequency": {
+              "type": "string",
+              "enum": [
+                "weekly",
+                "fortnightly",
+                "four_weekly",
+                "monthly"
+              ]
+            },
+            "day_of_week": {
+              "type": "string",
+              "enum": [
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+              ]
+            },
+            "time": {
+              "type": "string",
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+            },
+            "place": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            }
+          }
+        },
+        "officers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "leader_member_id",
+            "secretary_member_id",
+            "treasurer_member_id"
+          ],
+          "properties": {
+            "leader_member_id": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secretary_member_id": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "treasurer_member_id": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "memberships": {
+          "type": "array",
+          "description": "Open memberships after the change.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "membership_id",
+              "member_id",
+              "role",
+              "from_date"
+            ],
+            "properties": {
+              "membership_id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "member_id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "member",
+                  "leader",
+                  "secretary",
+                  "treasurer"
+                ]
+              },
+              "from_date": {
+                "$ref": "#/$defs/Date"
+              }
+            }
+          }
+        },
+        "ended_memberships": {
+          "type": "array",
+          "description": "Memberships closed by this change (history kept, FR-MEM-022); empty otherwise.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "membership_id",
+              "member_id",
+              "from_date",
+              "to_date"
+            ],
+            "properties": {
+              "membership_id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "member_id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "from_date": {
+                "$ref": "#/$defs/Date"
+              },
+              "to_date": {
+                "$ref": "#/$defs/Date"
+              }
+            }
+          }
+        },
+        "change_kind": {
+          "type": "string",
+          "enum": [
+            "created",
+            "updated",
+            "member_added",
+            "member_moved",
+            "member_removed",
+            "status_changed",
+            "portfolio_transfer"
+          ]
+        },
+        "group_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "changed_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/customer-origination/events/MemberReady.json",
+  "title": "customer.MemberReady (version 1)",
+  "description": "Emitted when a member reaches ready: KYC verified, no open duplicate, AML screening clear and required consents valid (FR-MEM-006), in the same transaction as the status change. Consumers: collections (D-12), aml, audit, notifications (D-12). kyc_ref is the KYC verification record with the hub's provider reference and provider_mode (INT-007). No AML outcome codes or risk rating (aml holds them; tipping-off) and no identifiers. Envelope: aggregate_id = member_id, value_date null. Consumers ignore unknown payload fields. Example: examples/MemberReady.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "customer.MemberReady"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "customer-origination"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "type": "null"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Language": {
+      "type": "string",
+      "enum": [
+        "sw",
+        "en"
+      ]
+    },
+    "MemberType": {
+      "type": "string",
+      "enum": [
+        "individual",
+        "business"
+      ]
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ]
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "member_id",
+        "member_no",
+        "member_type",
+        "display_name",
+        "language",
+        "branch_id",
+        "centre_id",
+        "officer_id",
+        "kyc_ref",
+        "consents",
+        "ready_at"
+      ],
+      "properties": {
+        "member_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "member_no": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "member_type": {
+          "$ref": "#/$defs/MemberType"
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Member's display name (given + family name, or registered business name); personal data, not an identifier."
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "centre_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "officer_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kyc_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verification_id",
+            "verification_type",
+            "provider_reference",
+            "provider_mode",
+            "verified_at"
+          ],
+          "properties": {
+            "verification_id": {
+              "$ref": "#/$defs/Uuid"
+            },
+            "verification_type": {
+              "type": "string",
+              "enum": [
+                "DEMOGRAPHIC",
+                "BIOMETRIC"
+              ]
+            },
+            "provider_reference": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 100
+            },
+            "provider_mode": {
+              "$ref": "#/$defs/ProviderMode"
+            },
+            "verified_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          }
+        },
+        "consents": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "credit_information",
+              "data_processing",
+              "marketing",
+              "group_guarantee"
+            ]
+          },
+          "uniqueItems": true,
+          "description": "Consent types valid at ready time."
+        },
+        "ready_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "event_id": "0193b100-0000-7aaa-8bbb-000000000102",
+  "event_type": "customer.MemberUpdated",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "customer-origination",
+  "aggregate_id": "0193b001-0000-7aaa-8bbb-000000000001",
+  "aggregate_seq": 3,
+  "occurred_at": "2026-12-07T08:30:00Z",
+  "value_date": null,
+  "correlation_id": "0193b0aa-0000-7aaa-8bbb-00000000aa02",
+  "payload": {
+    "member_id": "0193b001-0000-7aaa-8bbb-000000000001",
+    "member_no": "M-000123",
+    "member_version": 4,
+    "change_kind": "identity_change",
+    "changed_fields": [
+      "display_name",
+      "phone_verified"
+    ],
+    "sensitive_fields_changed": [
+      "name",
+      "msisdn"
+    ],
+    "changes": {
+      "display_name": "Neema J. Mushi",
+      "phone_verified": false
+    },
+    "changed_at": "2026-12-07T08:30:00Z"
+  }
+}

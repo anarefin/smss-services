@@ -1,0 +1,22 @@
+{
+  "event_id": "0193b100-0000-7aaa-8bbb-000000000105",
+  "event_type": "customer.MemberDeceased",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "customer-origination",
+  "aggregate_id": "0193b001-0000-7aaa-8bbb-000000000001",
+  "aggregate_seq": 7,
+  "occurred_at": "2026-12-07T08:30:00Z",
+  "value_date": "2026-12-01",
+  "correlation_id": "0193b007-0000-7aaa-8bbb-000000000007",
+  "payload": {
+    "member_id": "0193b001-0000-7aaa-8bbb-000000000001",
+    "member_no": "M-000123",
+    "date_of_death": "2026-12-01",
+    "certificate_document_id": "0193b0dd-0000-7aaa-8bbb-00000000dd01",
+    "recorded_by": "kc-user-0001",
+    "approved_by": "kc-user-0002",
+    "approval_ref": "0193b007-0000-7aaa-8bbb-000000000007",
+    "approved_at": "2026-12-07T08:30:00Z"
+  }
+}

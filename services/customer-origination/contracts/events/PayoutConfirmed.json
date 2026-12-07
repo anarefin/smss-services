@@ -1,0 +1,598 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/customer-origination/events/PayoutConfirmed.json",
+  "title": "origination.PayoutConfirmed (version 1)",
+  "description": "Emitted when settlement evidence for the payout is recorded (FR-ORG-057): payment-tracker's payments.PaymentSettled / authoritative attempt evidence, or the signed receipt plus till movement of a cash payout (FR-ORG-056); in the same transaction as the application's move to disbursed. Consumers: loan-servicing (creates the loan from terms, value date and the draft collateral and guarantors; FR-ORG-057), aml (FR-CMP-051 monitoring with the beneficiary, D-02), notifications (disbursement notice). Per D-02 the payload carries the beneficiary name and MSISDN or bank account in clear (needed by aml); consumers must store them encrypted or not at all. ptx_id is also the envelope correlation_id; value_date (date of credit to the borrower per provider) is also the envelope value_date. provider_mode is SIMULATED for provider channels and null for cash at branch. Envelope: aggregate_id = application_id. Consumers ignore unknown payload fields. Example: examples/PayoutConfirmed.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "origination.PayoutConfirmed"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "customer-origination"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Uuid"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, NUMERIC(18,2), string with exactly two decimals; never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ]
+    },
+    "Msisdn": {
+      "type": "string",
+      "pattern": "^255[0-9]{9}$"
+    },
+    "Terms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "product_version_id",
+        "amount",
+        "tenor",
+        "repayment_frequency",
+        "nominal_annual_rate",
+        "interest_basis",
+        "instalment_method",
+        "grace",
+        "fees",
+        "conditions",
+        "custom_schedule"
+      ],
+      "properties": {
+        "product_version_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "tenor": {
+          "$ref": "#/$defs/Tenor"
+        },
+        "repayment_frequency": {
+          "$ref": "#/$defs/RepaymentFrequency"
+        },
+        "nominal_annual_rate": {
+          "$ref": "#/$defs/Rate"
+        },
+        "interest_basis": {
+          "type": "string",
+          "enum": [
+            "actual_365",
+            "thirty_360"
+          ]
+        },
+        "instalment_method": {
+          "type": "string",
+          "enum": [
+            "annuity",
+            "equal_principal"
+          ]
+        },
+        "grace": {
+          "type": "object",
+          "required": [
+            "type",
+            "periods"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "none",
+                "principal_only",
+                "full"
+              ]
+            },
+            "periods": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "fees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "fee_code",
+              "fee_type",
+              "amount",
+              "timing"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "fee_code": {
+                "type": "string",
+                "maxLength": 30
+              },
+              "fee_type": {
+                "type": "string",
+                "enum": [
+                  "processing",
+                  "insurance_premium",
+                  "late_penalty",
+                  "recovery_cost",
+                  "statement_on_request",
+                  "other"
+                ]
+              },
+              "amount": {
+                "$ref": "#/$defs/Money"
+              },
+              "timing": {
+                "type": "string",
+                "enum": [
+                  "upfront_deducted",
+                  "upfront_paid",
+                  "financed",
+                  "per_instalment",
+                  "on_event"
+                ]
+              }
+            }
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "custom_schedule": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "due_date",
+                  "principal"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "due_date": {
+                    "$ref": "#/$defs/Date"
+                  },
+                  "principal": {
+                    "$ref": "#/$defs/Money"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Irregular schedule entered at approval (frequency custom), else null."
+        }
+      },
+      "description": "Approved loan terms (FR-ORG-020); the product version is the one in force on the approval date (§7.4)."
+    },
+    "Rate": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,6})?$",
+      "description": "Decimal fraction, at most 6 decimals (36 % = \"0.360000\")."
+    },
+    "Tenor": {
+      "type": "object",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "days",
+            "weeks",
+            "months"
+          ]
+        }
+      }
+    },
+    "RepaymentFrequency": {
+      "type": "string",
+      "enum": [
+        "weekly",
+        "fortnightly",
+        "four_weekly",
+        "monthly",
+        "bullet",
+        "custom"
+      ]
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ptx_id",
+        "application_id",
+        "application_no",
+        "group_application_id",
+        "member_id",
+        "group_id",
+        "product_id",
+        "terms",
+        "principal",
+        "upfront_deducted_fees",
+        "payout_amount",
+        "channel",
+        "beneficiary",
+        "attempt_no",
+        "value_date",
+        "evidence",
+        "provider_mode",
+        "collateral_items",
+        "guarantors",
+        "branch_id",
+        "officer_id",
+        "confirmed_at"
+      ],
+      "properties": {
+        "ptx_id": {
+          "$ref": "#/$defs/Uuid",
+          "description": "Internal payout transaction id (UUIDv7), equal to the envelope correlation_id."
+        },
+        "application_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "application_no": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "group_application_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "member_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "group_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "product_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "terms": {
+          "$ref": "#/$defs/Terms"
+        },
+        "principal": {
+          "$ref": "#/$defs/Money"
+        },
+        "upfront_deducted_fees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fee_code",
+              "amount"
+            ],
+            "properties": {
+              "fee_code": {
+                "type": "string",
+                "maxLength": 30
+              },
+              "amount": {
+                "$ref": "#/$defs/Money"
+              }
+            }
+          }
+        },
+        "payout_amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal minus upfront-deducted fees (FR-ORG-050)."
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "mobile_money",
+            "bank_transfer",
+            "tips_via_bank",
+            "cash_at_branch"
+          ]
+        },
+        "beneficiary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "account_type",
+            "msisdn",
+            "bank_account"
+          ],
+          "description": "D-02: beneficiary name and MSISDN or account.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "account_type": {
+              "type": "string",
+              "enum": [
+                "MOBILE_WALLET",
+                "BANK_ACCOUNT",
+                "CASH"
+              ]
+            },
+            "msisdn": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Msisdn"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bank_account": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "bank_code",
+                    "account_number"
+                  ],
+                  "properties": {
+                    "bank_code": {
+                      "type": "string",
+                      "maxLength": 20
+                    },
+                    "account_number": {
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z]{4,34}$"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "account_type": {
+                    "const": "MOBILE_WALLET"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "msisdn": {
+                    "$ref": "#/$defs/Msisdn"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "account_type": {
+                    "const": "BANK_ACCOUNT"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "bank_account": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "attempt_no": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "value_date": {
+          "$ref": "#/$defs/Date"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "reference",
+            "document_id"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "enum": [
+                "CALLBACK",
+                "STATUS_QUERY",
+                "STATEMENT",
+                "CASH_RECEIPT"
+              ]
+            },
+            "reference": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Provider reference of the settled attempt, or the till movement reference."
+            },
+            "document_id": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Uuid",
+                  "description": "Signed cash payout receipt in documents."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "provider_mode": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ProviderMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "collateral_items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "collateral_item_id",
+              "collateral_type",
+              "description",
+              "value",
+              "cash_collateral"
+            ],
+            "properties": {
+              "collateral_item_id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "collateral_type": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$"
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "value": {
+                "$ref": "#/$defs/Money"
+              },
+              "cash_collateral": {
+                "type": "boolean"
+              }
+            }
+          },
+          "description": "Draft collateral of the application handed to loan-servicing (section 9.8)."
+        },
+        "guarantors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "guarantor_id",
+              "guarantor_type",
+              "member_id",
+              "disclosure_document_id"
+            ],
+            "properties": {
+              "guarantor_id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "guarantor_type": {
+                "type": "string",
+                "enum": [
+                  "member",
+                  "non_member"
+                ]
+              },
+              "member_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "disclosure_document_id": {
+                "$ref": "#/$defs/Uuid"
+              }
+            }
+          },
+          "description": "Guarantors by id (no identifiers); details by GET /applications/{application_id}/guarantors."
+        },
+        "branch_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "officer_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confirmed_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

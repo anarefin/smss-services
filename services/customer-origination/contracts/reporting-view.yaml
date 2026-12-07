@@ -1,0 +1,370 @@
+# customer-origination reporting view (D-09, CC-009).
+#
+# The stable column list compliance-reporting's projector may read through row-level CDC (cdc-relay): members,
+# consents, groups, products and versions, applications, appraisals, CRB enquiries, decisions, refusal notices,
+# guarantors, collateral, payouts and price publications. Columns not listed here never leave the service: in
+# particular names of persons, NIDA / alternative ID numbers, TIN, BRELA numbers, MSISDNs, bank account numbers,
+# addresses below ward, GPS positions, dates of birth (only the birth year is listed), fingerprint or image data,
+# document content, free-text notes and comments, blacklist reasons, AML screening outcomes and risk ratings
+# (tipping-off; aml publishes its own view), staged decisions, the outbox/inbox/idempotency tables and import batches.
+# Backward-compatible only: columns and tables may be added; removing, renaming or retyping one needs a new
+# view_version under CONTRACT-CHANGES.md rule 4, with the old version served until the projector has moved.
+#
+# Types are PostgreSQL types. Every table is tenant-scoped (scope tenant, mfi_id NOT NULL, platform-issued UUIDv7,
+# FR-PLT-004) and is replicated into RLS-protected tables. Money is numeric(18,2) (D-31); rates numeric(9,6) as
+# decimal fractions (0.360000 = 36 %). Enumerations are the OpenAPI values (lower_snake statuses, UPPER codes).
+# Rows are never deleted. Columns that change over a row's life (row-level CDC delivers the updates):
+#   member.status, status_changed_at, kyc_status, phone_verified, branch_id, centre_id, officer_id, ready_at,
+#     date_of_death, row_version;
+#   member_consent.withdrawn_at;
+#   customer_group.status, officer_id, branch_id, member_count; group_membership.to_date;
+#   product_version.status, effective_from, effective_to, approved_at;
+#   application.status, status_changed_at, approved_*, decision, submitted_at, decided_at, approval_expires_on,
+#     loan_id, branch_id, officer_id;
+#   appraisal.* (until the application leaves in_appraisal); crb_enquiry.outcome, completed_at;
+#   refusal_notice.status, stopped_at, stopped_by, escalated_at; guarantor.status, disclosure_signed_at;
+#   collateral_item.status, valuation_*; payout.status, release_status, beneficiary_check, value_date, settled_at,
+#     reconciled_at, attempt_count; price_publication.status, newspaper_date, website_date.
+# Every other column is fixed once the row is written.
+view:
+  package: customer-origination
+  schema: customer_origination
+  view_version: 1
+  compatibility: backward-compatible
+
+tables:
+  - name: member
+    scope: tenant
+    description: >-
+      One row per member (FR-MEM-001/002/006). No names, identifiers, MSISDN, GPS or AML data; sex, birth year,
+      region / district and ISIC sector support BoT microfinance returns and the sector reports.
+    primary_key: [member_id]
+    columns:
+      - {name: member_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: member_no, type: text, nullable: false}
+      - {name: member_type, type: text, nullable: false, description: "individual, business"}
+      - {name: status, type: text, nullable: false, description: "draft, kyc_pending, under_review, ready, inactive, blacklisted, deceased, exited"}
+      - {name: status_changed_at, type: timestamptz, nullable: false}
+      - {name: sex, type: text, nullable: true, description: "male, female; null for business members"}
+      - {name: birth_year, type: integer, nullable: true}
+      - {name: region, type: text, nullable: false}
+      - {name: district, type: text, nullable: false}
+      - {name: isic_sector, type: text, nullable: false}
+      - {name: language, type: text, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: centre_id, type: uuid, nullable: true}
+      - {name: officer_id, type: uuid, nullable: true}
+      - {name: channel, type: text, nullable: false, description: "dfa, branch_web, api"}
+      - {name: kyc_status, type: text, nullable: false, description: "not_started, verified, failed, unavailable"}
+      - {name: kyc_provider_mode, type: text, nullable: true, description: SIMULATED in this edition}
+      - {name: phone_verified, type: boolean, nullable: false}
+      - {name: alternative_id_used, type: boolean, nullable: false, description: Registered without a NIDA number}
+      - {name: registered_at, type: timestamptz, nullable: false}
+      - {name: ready_at, type: timestamptz, nullable: true}
+      - {name: date_of_death, type: date, nullable: true, description: D-10}
+      - {name: imported, type: boolean, nullable: false, description: Created by bulk import (D-18)}
+      - {name: row_version, type: bigint, nullable: false}
+
+  - name: member_consent
+    scope: tenant
+    description: Consent records (FR-MEM-010/011) without evidence documents or file locations.
+    primary_key: [consent_id]
+    columns:
+      - {name: consent_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: member_id, type: uuid, nullable: false}
+      - {name: consent_type, type: text, nullable: false, description: "credit_information, data_processing, marketing, group_guarantee"}
+      - {name: text_version, type: text, nullable: false}
+      - {name: language, type: text, nullable: false}
+      - {name: capture_channel, type: text, nullable: false}
+      - {name: evidence_kind, type: text, nullable: false, description: "signed_form_image, e_signature"}
+      - {name: given_at, type: timestamptz, nullable: false}
+      - {name: withdrawn_at, type: timestamptz, nullable: true}
+
+  - name: customer_group
+    scope: tenant
+    description: Groups (FR-MEM-020/021) without meeting place or officer member ids.
+    primary_key: [group_id]
+    columns:
+      - {name: group_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: group_no, type: text, nullable: false}
+      - {name: centre_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: officer_id, type: uuid, nullable: true}
+      - {name: formation_date, type: date, nullable: false}
+      - {name: status, type: text, nullable: false, description: "forming, training, recognised, active, suspended, dissolved"}
+      - {name: joint_liability, type: boolean, nullable: false}
+      - {name: meeting_frequency, type: text, nullable: false}
+      - {name: member_count, type: integer, nullable: false}
+      - {name: created_at, type: timestamptz, nullable: false}
+
+  - name: group_membership
+    scope: tenant
+    description: Membership history (FR-MEM-022).
+    primary_key: [membership_id]
+    columns:
+      - {name: membership_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: group_id, type: uuid, nullable: false}
+      - {name: member_id, type: uuid, nullable: false}
+      - {name: role, type: text, nullable: false, description: "member, leader, secretary, treasurer"}
+      - {name: from_date, type: date, nullable: false}
+      - {name: to_date, type: date, nullable: true}
+
+  - name: education_session
+    scope: tenant
+    description: Pre-loan education sessions (FR-MEM-021) with attendee count only.
+    primary_key: [session_id]
+    columns:
+      - {name: session_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: group_id, type: uuid, nullable: false}
+      - {name: session_date, type: date, nullable: false}
+      - {name: attendee_count, type: integer, nullable: false}
+
+  - name: product
+    scope: tenant
+    primary_key: [product_id]
+    columns:
+      - {name: product_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: code, type: text, nullable: false}
+      - {name: name_en, type: text, nullable: false}
+      - {name: name_sw, type: text, nullable: false}
+      - {name: lending_model, type: text, nullable: false, description: "individual, group_joint_liability, group_individual_liability"}
+      - {name: created_at, type: timestamptz, nullable: false}
+
+  - name: product_version
+    scope: tenant
+    description: >-
+      Product versions (FR-MEM-030/031), activated ones and their history. params is the full parameter set as
+      approved (OpenAPI schema ProductParams).
+    primary_key: [product_version_id]
+    columns:
+      - {name: product_version_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: product_id, type: uuid, nullable: false}
+      - {name: version, type: integer, nullable: false}
+      - {name: status, type: text, nullable: false, description: "draft, pending_approval, returned, rejected, active, superseded, discarded"}
+      - {name: effective_from, type: date, nullable: true}
+      - {name: effective_to, type: date, nullable: true}
+      - {name: amount_min, type: "numeric(18,2)", nullable: false}
+      - {name: amount_max, type: "numeric(18,2)", nullable: false}
+      - {name: rate_min, type: "numeric(9,6)", nullable: false}
+      - {name: rate_max, type: "numeric(9,6)", nullable: false}
+      - {name: housing_flag, type: boolean, nullable: false}
+      - {name: sample_ear, type: "numeric(9,6)", nullable: true}
+      - {name: params, type: jsonb, nullable: false}
+      - {name: approved_at, type: timestamptz, nullable: true}
+
+  - name: fee_definition
+    scope: tenant
+    description: Fees per product version (FR-MEM-030), including BoT approval references (BR-MEM-003).
+    primary_key: [product_version_id, fee_code]
+    columns:
+      - {name: product_version_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: fee_code, type: text, nullable: false}
+      - {name: fee_type, type: text, nullable: false}
+      - {name: basis, type: text, nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: true}
+      - {name: rate, type: "numeric(9,6)", nullable: true}
+      - {name: timing, type: text, nullable: false}
+      - {name: vat_treatment, type: text, nullable: false}
+      - {name: gl_account, type: text, nullable: false}
+      - {name: bot_approval_reference, type: text, nullable: true}
+
+  - name: price_publication
+    scope: tenant
+    description: Quarterly price schedule publication (FR-MEM-033).
+    primary_key: [publication_id]
+    columns:
+      - {name: publication_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: year, type: integer, nullable: false}
+      - {name: quarter, type: integer, nullable: false}
+      - {name: status, type: text, nullable: false, description: "generated, published, superseded"}
+      - {name: deadline, type: date, nullable: false}
+      - {name: generated_at, type: timestamptz, nullable: false}
+      - {name: newspaper_date, type: date, nullable: true}
+      - {name: website_date, type: date, nullable: true}
+
+  - name: application
+    scope: tenant
+    description: >-
+      Loan applications (§16.1, FR-ORG-001..058): one row per individual application, group application and group
+      member request. Approved terms are the confirmed decision's terms. No free text.
+    primary_key: [application_id]
+    columns:
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_no, type: text, nullable: false}
+      - {name: application_type, type: text, nullable: false, description: "individual, group, group_member"}
+      - {name: parent_application_id, type: uuid, nullable: true}
+      - {name: member_id, type: uuid, nullable: true}
+      - {name: group_id, type: uuid, nullable: true}
+      - {name: product_id, type: uuid, nullable: false}
+      - {name: product_version_id, type: uuid, nullable: false}
+      - {name: channel, type: text, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: officer_id, type: uuid, nullable: true}
+      - {name: status, type: text, nullable: false, description: §16.1 status}
+      - {name: status_changed_at, type: timestamptz, nullable: false}
+      - {name: purpose, type: text, nullable: true}
+      - {name: sector, type: text, nullable: true, description: ISIC}
+      - {name: amount_requested, type: "numeric(18,2)", nullable: true}
+      - {name: tenor_requested, type: integer, nullable: true}
+      - {name: tenor_unit, type: text, nullable: true}
+      - {name: repayment_frequency, type: text, nullable: true}
+      - {name: decision, type: text, nullable: true, description: "approved, approved_with_changes, refused, returned_for_information"}
+      - {name: approved_amount, type: "numeric(18,2)", nullable: true}
+      - {name: approved_tenor, type: integer, nullable: true}
+      - {name: approved_rate, type: "numeric(9,6)", nullable: true}
+      - {name: approval_level, type: integer, nullable: true}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: submitted_at, type: timestamptz, nullable: true}
+      - {name: decided_at, type: timestamptz, nullable: true, description: FR-ORG-023 processing time end}
+      - {name: approval_expires_on, type: date, nullable: true}
+      - {name: loan_id, type: uuid, nullable: true, description: From loan.LoanActivated}
+
+  - name: appraisal
+    scope: tenant
+    description: Appraisal and capacity facts (FR-ORG-012/013) without notes or GPS.
+    primary_key: [appraisal_id]
+    columns:
+      - {name: appraisal_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: field_visit_date, type: date, nullable: true}
+      - {name: proposed_instalment, type: "numeric(18,2)", nullable: true}
+      - {name: monthly_income, type: "numeric(18,2)", nullable: true}
+      - {name: monthly_expenses, type: "numeric(18,2)", nullable: true}
+      - {name: existing_obligations, type: "numeric(18,2)", nullable: true}
+      - {name: dsr, type: "numeric(9,6)", nullable: true}
+      - {name: dsr_limit, type: "numeric(9,6)", nullable: true}
+      - {name: dsr_rule_key, type: text, nullable: true}
+      - {name: dsr_rule_version, type: integer, nullable: true}
+      - {name: dsr_override, type: boolean, nullable: false}
+      - {name: recommendation, type: text, nullable: true, description: "approve, refuse"}
+      - {name: completed_at, type: timestamptz, nullable: true}
+
+  - name: crb_enquiry
+    scope: tenant
+    description: CRB enquiries (FR-ORG-011) without the report content.
+    primary_key: [enquiry_id]
+    columns:
+      - {name: enquiry_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: subject, type: text, nullable: false, description: "applicant, guarantor"}
+      - {name: provider_profile, type: text, nullable: false}
+      - {name: outcome, type: text, nullable: false, description: "ACCEPTED, SUCCEEDED, FAILED, UNKNOWN, UNAVAILABLE"}
+      - {name: subject_found, type: boolean, nullable: true}
+      - {name: outage_override, type: boolean, nullable: false}
+      - {name: provider_mode, type: text, nullable: false}
+      - {name: requested_at, type: timestamptz, nullable: false}
+      - {name: completed_at, type: timestamptz, nullable: true}
+
+  - name: decision
+    scope: tenant
+    description: Confirmed credit decisions (FR-ORG-020/021/030/031); staged decisions are not replicated.
+    primary_key: [decision_id]
+    columns:
+      - {name: decision_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: decision, type: text, nullable: false}
+      - {name: reason_code, type: text, nullable: true, description: Refusal reason code (FR-ORG-021)}
+      - {name: level, type: integer, nullable: false}
+      - {name: approval_task_id, type: uuid, nullable: false}
+      - {name: decided_by, type: text, nullable: false, description: Keycloak sub of the approver}
+      - {name: channel, type: text, nullable: false}
+      - {name: decided_at, type: timestamptz, nullable: false}
+
+  - name: refusal_notice
+    scope: tenant
+    description: Refusal notice clock (FR-ORG-021, BR-ORG-006).
+    primary_key: [application_id]
+    columns:
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: reason_code, type: text, nullable: false}
+      - {name: refused_at, type: timestamptz, nullable: false}
+      - {name: notice_due_on, type: date, nullable: false}
+      - {name: rule_key, type: text, nullable: false}
+      - {name: rule_version, type: integer, nullable: false}
+      - {name: status, type: text, nullable: false, description: "running, stopped, undelivered, breached"}
+      - {name: stopped_at, type: timestamptz, nullable: true}
+      - {name: stopped_by, type: text, nullable: true, description: "sms_delivered, letter_handed_over"}
+      - {name: escalated_at, type: timestamptz, nullable: true}
+
+  - name: guarantor
+    scope: tenant
+    description: Guarantors (FR-ORG-005) without names, identifiers, MSISDN, address or income.
+    primary_key: [guarantor_id]
+    columns:
+      - {name: guarantor_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: guarantor_type, type: text, nullable: false, description: "member, non_member"}
+      - {name: member_id, type: uuid, nullable: true}
+      - {name: status, type: text, nullable: false, description: "active, removed"}
+      - {name: disclosure_signed_at, type: timestamptz, nullable: true}
+
+  - name: collateral_item
+    scope: tenant
+    description: Draft collateral (section 9.8) without description or location.
+    primary_key: [collateral_item_id]
+    columns:
+      - {name: collateral_item_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: collateral_type, type: text, nullable: false}
+      - {name: declared_value, type: "numeric(18,2)", nullable: false}
+      - {name: valuation_value, type: "numeric(18,2)", nullable: true}
+      - {name: valuation_date, type: date, nullable: true}
+      - {name: cash_collateral, type: boolean, nullable: false}
+      - {name: status, type: text, nullable: false, description: "draft, removed, handed_to_loan, released"}
+
+  - name: payout
+    scope: tenant
+    description: >-
+      Payout transactions (FR-ORG-050..057) without beneficiary name, MSISDN, bank account or provider references
+      (the beneficiary is in origination.PayoutConfirmed for aml, D-02).
+    primary_key: [ptx_id]
+    columns:
+      - {name: ptx_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: application_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: channel, type: text, nullable: false, description: "mobile_money, bank_transfer, tips_via_bank, cash_at_branch"}
+      - {name: principal, type: "numeric(18,2)", nullable: false}
+      - {name: upfront_fees, type: "numeric(18,2)", nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: status, type: text, nullable: false, description: "created, pending_release, released, sending, settled, failed, reversed, cancelled"}
+      - {name: release_status, type: text, nullable: false}
+      - {name: beneficiary_check, type: text, nullable: false}
+      - {name: attempt_count, type: integer, nullable: false}
+      - {name: provider_mode, type: text, nullable: true, description: SIMULATED; null for cash at branch}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: released_at, type: timestamptz, nullable: true}
+      - {name: settled_at, type: timestamptz, nullable: true}
+      - {name: reconciled_at, type: timestamptz, nullable: true}
+      - {name: value_date, type: date, nullable: true}
+
+  - name: repeat_eligibility
+    scope: tenant
+    description: Advisory repeat-loan evaluations (FR-MEM-040/041) without the AML flag.
+    primary_key: [evaluation_id]
+    columns:
+      - {name: evaluation_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: member_id, type: uuid, nullable: false}
+      - {name: source_loan_id, type: uuid, nullable: false}
+      - {name: eligible, type: boolean, nullable: false}
+      - {name: next_cycle, type: integer, nullable: false}
+      - {name: max_amount, type: "numeric(18,2)", nullable: true}
+      - {name: written_off_history, type: boolean, nullable: false}
+      - {name: evaluated_at, type: timestamptz, nullable: false}

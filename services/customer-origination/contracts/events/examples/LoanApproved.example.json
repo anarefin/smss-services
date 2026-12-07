@@ -1,0 +1,63 @@
+{
+  "event_id": "0193b100-0000-7aaa-8bbb-000000000109",
+  "event_type": "origination.LoanApproved",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "customer-origination",
+  "aggregate_id": "0193b003-0000-7aaa-8bbb-000000000003",
+  "aggregate_seq": 8,
+  "occurred_at": "2026-12-07T08:30:00Z",
+  "value_date": "2026-12-07",
+  "correlation_id": "0193b007-0000-7aaa-8bbb-000000000007",
+  "payload": {
+    "application_id": "0193b003-0000-7aaa-8bbb-000000000003",
+    "application_no": "A-2026-000987",
+    "group_application_id": null,
+    "member_id": "0193b001-0000-7aaa-8bbb-000000000001",
+    "group_id": null,
+    "product_id": "0193b005-0000-7aaa-8bbb-000000000005",
+    "decision": "approved",
+    "decision_id": "0193b0ee-0000-7aaa-8bbb-00000000ee03",
+    "terms": {
+      "product_version_id": "0193b004-0000-7aaa-8bbb-000000000004",
+      "amount": "1500000.00",
+      "tenor": {
+        "value": 12,
+        "unit": "months"
+      },
+      "repayment_frequency": "monthly",
+      "nominal_annual_rate": "0.360000",
+      "interest_basis": "actual_365",
+      "instalment_method": "annuity",
+      "grace": {
+        "type": "none",
+        "periods": 0
+      },
+      "fees": [
+        {
+          "fee_code": "PROC",
+          "fee_type": "processing",
+          "amount": "30000.00",
+          "timing": "upfront_deducted"
+        }
+      ],
+      "conditions": [],
+      "custom_schedule": null
+    },
+    "approval_level": 2,
+    "approvers": [
+      {
+        "user_id": "kc-user-0005",
+        "approval_task_id": "0193b007-0000-7aaa-8bbb-000000000007"
+      }
+    ],
+    "approved_at": "2026-12-07T08:30:00Z",
+    "approval_expires_on": "2027-01-06",
+    "approval_validity_rule": {
+      "rule_key": "BR-ORG-APPROVAL-VALIDITY",
+      "rule_version": 1
+    },
+    "branch_id": "0192ab3c-1111-7f60-8a1b-2c3d4e5f0001",
+    "language": "sw"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "event_id": "0193b100-0000-7aaa-8bbb-000000000101",
+  "event_type": "customer.MemberRegistered",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "customer-origination",
+  "aggregate_id": "0193b001-0000-7aaa-8bbb-000000000001",
+  "aggregate_seq": 0,
+  "occurred_at": "2026-12-07T08:30:00Z",
+  "value_date": null,
+  "correlation_id": "0193b0aa-0000-7aaa-8bbb-00000000aa01",
+  "payload": {
+    "member_id": "0193b001-0000-7aaa-8bbb-000000000001",
+    "member_no": "M-000123",
+    "member_type": "individual",
+    "display_name": "Neema Mushi",
+    "language": "sw",
+    "status": "draft",
+    "branch_id": "0192ab3c-1111-7f60-8a1b-2c3d4e5f0001",
+    "centre_id": "0192ab3c-2222-7f60-8a1b-2c3d4e5f0002",
+    "officer_id": "0192ab3c-3333-7f60-8a1b-2c3d4e5f0003",
+    "channel": "dfa",
+    "duplicate_review_open": false,
+    "registered_at": "2026-12-07T08:30:00Z",
+    "legacy_reference": null
+  }
+}

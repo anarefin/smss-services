@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/customer-origination/events/MemberRegistered.json",
+  "title": "customer.MemberRegistered (version 1)",
+  "description": "Emitted when a member is registered (POST /members, or a committed bulk import, D-18), in the same transaction (D-30). Consumers: notifications (welcome notice, D-01; it reads the MSISDN with GET /api/customer-origination/v1/members/{member_id}/contact because events never carry it), collections (dfa-sync member projection, D-12). Envelope: source customer-origination, aggregate_id = member_id, value_date null. No NIDA number, alternative ID, TIN or MSISDN in any form (encrypted fields never leave the service in events). Consumers ignore unknown payload fields. Example: examples/MemberRegistered.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "customer.MemberRegistered"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "customer-origination"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "type": "null"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Language": {
+      "type": "string",
+      "enum": [
+        "sw",
+        "en"
+      ]
+    },
+    "Channel": {
+      "type": "string",
+      "enum": [
+        "dfa",
+        "branch_web",
+        "api"
+      ]
+    },
+    "MemberType": {
+      "type": "string",
+      "enum": [
+        "individual",
+        "business"
+      ]
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "member_id",
+        "member_no",
+        "member_type",
+        "display_name",
+        "language",
+        "status",
+        "branch_id",
+        "centre_id",
+        "officer_id",
+        "channel",
+        "duplicate_review_open",
+        "registered_at",
+        "legacy_reference"
+      ],
+      "properties": {
+        "member_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "member_no": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "member_type": {
+          "$ref": "#/$defs/MemberType"
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Member's display name (given + family name, or registered business name); personal data, not an identifier."
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "under_review"
+          ],
+          "description": "under_review when a suspected duplicate is open (FR-MEM-004)."
+        },
+        "branch_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "centre_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "officer_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid",
+              "description": "institution-iam staff id of the responsible field officer."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "$ref": "#/$defs/Channel"
+        },
+        "duplicate_review_open": {
+          "type": "boolean"
+        },
+        "registered_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "legacy_reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "Legacy id when imported (D-18), else null."
+        }
+      }
+    }
+  }
+}
