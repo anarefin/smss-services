@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/provider-sim/callbacks/crb-file-result.json",
   "title": "SIM-CRB data file validation result",
-  "description": "Result of POST /data-files after validation against the declared interim format version. Sent by SIM-CRB (port CreditBureauFile) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md. Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
+  "description": "Result of POST /data-files after validation against the declared interim format version. Sent by SIM-CRB (port CreditBureauFile) to the hub's callback endpoint, signed per (MFI, profile) as in callbacks/README.md, without an SMSS Idempotency-Key (the hub deduplicates on the provider transaction id). Provider-shaped: the hub adapter maps it to the port model. Unknown members must be ignored.",
   "x-simulator": "SIM-CRB",
   "x-port": "CreditBureauFile",
   "type": "object",
@@ -66,5 +66,41 @@
       "type": "string",
       "format": "date-time"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "ACCEPTED",
+              "PARTIALLY_ACCEPTED"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "acceptanceFile"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "REJECTED",
+              "PARTIALLY_ACCEPTED"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "rejectionFile"
+        ]
+      }
+    }
+  ]
 }

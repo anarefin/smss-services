@@ -1,0 +1,152 @@
+# provider-sim shared contract components (CC-005). Not an API: definitions referenced by openapi.yaml and
+# providers/*.yaml (ProblemDetail, Money, SignedMoney) and the catalogue of problem codes the provider-facing
+# surfaces may answer (source: chassis = emitted by smss-chassis). Changes follow CONTRACT-CHANGES.md.
+components:
+  schemas:
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
+        omitted. Title and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
+        errors:
+          type: array
+          description: Bean-validation failures; never carries the rejected value.
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+    Money:
+      type: string
+      pattern: ^\d{1,16}\.\d{2}$
+      description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+      examples:
+      - '184600.00'
+    SignedMoney:
+      type: string
+      pattern: ^-?\d{1,16}\.\d{2}$
+      description: Signed TZS amount, two decimals, NUMERIC(18,2).
+x-problem-codes:
+  VALIDATION_FAILED:
+    status: 400
+    when: Bean validation, unreadable body, bad parameter or header (chassis).
+    source: chassis
+  IDEMPOTENCY_KEY_REQUIRED:
+    status: 400
+    when: POST/PATCH without a UUID Idempotency-Key (chassis).
+    source: chassis
+  IDEMPOTENCY_CONFLICT:
+    status: 409
+    when: Idempotency-Key reused with another method, path, query or body, or by another principal (chassis).
+    source: chassis
+  UNAUTHENTICATED:
+    status: 401
+    when: No or invalid bearer token (chassis).
+    source: chassis
+  FORBIDDEN:
+    status: 403
+    when: Token lacks the client or data scope (chassis).
+    source: chassis
+  NOT_FOUND:
+    status: 404
+    when: No such resource for the MFI in scope (chassis).
+    source: chassis
+  NOT_ACCEPTABLE:
+    status: 406
+    when: Accept names no media type the operation offers (chassis).
+    source: chassis
+  UNSUPPORTED_MEDIA_TYPE:
+    status: 415
+    when: Request content type not offered by the operation (chassis).
+    source: chassis
+  REQUEST_TOO_LARGE:
+    status: 413
+    when: Body over the request size cap (chassis).
+    source: chassis
+  RATE_LIMITED:
+    status: 429
+    when: APISIX or service rate limit; Retry-After set (chassis).
+    source: chassis
+  INTERNAL_ERROR:
+    status: 500
+    when: Unexpected; details only in the server log (chassis).
+    source: chassis
+  INVALID_PAGINATION:
+    status: 400
+    when: limit outside 1..500 or unreadable cursor (chassis).
+    source: chassis
+  SIM_CALLER_NOT_HUB:
+    status: 403
+    when: 'The bearer token is not integration-hub''s client-credentials token (SIM-001: provider-sim accepts provider-facing
+      calls only from the hub).'
+    source: provider-sim
+  SIM_CREDENTIAL_INVALID:
+    status: 401
+    when: X-Sim-Api-Key missing, unknown, revoked or issued for another profile; the simulated stand-in for the provider's
+      own credential check.
+    source: provider-sim
+  SIM_CREDENTIAL_MFI_MISMATCH:
+    status: 403
+    when: A field naming the account holder (short code, account, sender ID, institution code, policy) does not belong to
+      the MFI of the credential.
+    source: provider-sim
+  SIM_UNKNOWN_PROFILE:
+    status: 404
+    when: The profile in the base path is not configured in this environment.
+    source: provider-sim
+  SIM_UNKNOWN_ACCOUNT:
+    status: 404
+    when: The short code, account or list named does not exist at this provider.
+    source: provider-sim
+  SIM_DUPLICATE_REFERENCE:
+    status: 409
+    when: The provider-side reference (OriginatorConversationID, endToEndId, clientReference, fileName for the period) was
+      already used with different content; providers deduplicate on their own reference as well as on Idempotency-Key.
+    source: provider-sim
+  SIM_OPERATION_NOT_SUPPORTED:
+    status: 501
+    when: 'The profile''s finality rules have no such operation, e.g. a status query on a SIM-MM profile with `status_query:
+      NOT_AVAILABLE` (SIM-010). Same code as in the control API (422 there, when a rule asks for it). Never the result of
+      a seeded §19.4 rule.'
+    source: provider-sim
+  SIM_STATEMENT_NOT_READY:
+    status: 409
+    when: The statement day has not closed in simulated time, or the statement-delay option holds it back one day (§19.4).
+    source: provider-sim
+  SIM_OUTAGE_ACTIVE:
+    status: 503
+    when: An outage window is open for the profile (POST /outages); every call fails fast (SIM-004). Retry-After gives the
+      window end when known.
+    source: provider-sim
+  SIM_PROVIDER_UNAVAILABLE:
+    status: 503
+    when: Scenario outcome PROVIDER_UNAVAILABLE for this call (e.g. SIM-NIDA 9004, SIM-CRB 9012).
+    source: provider-sim
+  SIM_PROVIDER_ERROR:
+    status: 500
+    when: Scenario outcome HTTP_5XX; the status is the rule's http_status (500 to 599, default 500).
+    source: provider-sim

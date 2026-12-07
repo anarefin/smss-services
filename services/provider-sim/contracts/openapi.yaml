@@ -15,17 +15,30 @@ info:
 
     - **Who may call.** Only users with the `sim_operator` role and the `test-automation` Keycloak client (client-credentials), from the internal network; anything else gets `403 SIM_OPERATOR_REQUIRED` and nothing changes. **provider-sim is absent in production** (§19.8 step 5, INT-007): it is not deployed there and refuses to start when the environment is production; it runs in Dev, Test, UAT and Demo only. Every console action, read or write, is audited through the smss-chassis audit outbox (FR-SHR-070, D-03).
 
-    - **Tenancy.** Simulator state is per MFI. MFI-scoped operations take `mfi` (§19.5 `?mfi=`); if the token carries `mfi_id` the two must match (`403 SIM_MFI_SCOPE_MISMATCH`), so an operator scoped to MFI A never sees MFI B (§24.3). The clock and the profile list are environment-wide.
+    - **Tenancy.** Simulator state is per MFI. Every MFI-scoped operation takes the `mfi` query parameter (`components.parameters.Mfi`, §19.5 `?mfi=`). sim_operator users and the test-automation client are platform-level callers (no `mfi_id` claim) and may address any MFI through `mfi`. A caller whose token carries `mfi_id` must name that MFI; otherwise `404 MFI_SCOPE_MISMATCH`, so other tenants' MFIs are not disclosed (institution-iam precedent, §24.3). The tenant is never inferred from a request body (§18.1). Such operations list MFI_SCOPE_MISMATCH in `x-problem-codes`. The clock and the profile list are environment-wide.
 
-    - **Writes.** Every state-changing POST and PATCH requires `Idempotency-Key` (UUID); a replay returns the stored response with `Idempotent-Replayed: true`; the same key with another body is `409 IDEMPOTENCY_CONFLICT` (§18.1). DELETEs are idempotent by definition (deleting or closing twice is a no-op). `POST /events` is the chassis inbox, idempotent by `event_id`.
+    - **Writes.** Every state-changing POST and PATCH requires `Idempotency-Key` (UUID); a replay returns the stored response with `Idempotent-Replayed: true`; the same key with another body is `409 IDEMPOTENCY_CONFLICT` (§18.1). The four DELETEs (`DELETE /rules`, `DELETE /rules/{ruleId}`, `DELETE /overrides/{overrideId}`, `DELETE /outages/{outageId}`) are naturally idempotent (deleting, cancelling or closing twice is a no-op that returns the same result) and take no Idempotency-Key, since §18.1 requires it on POST and PATCH only. `POST /events` is the chassis inbox, idempotent by `event_id`.
 
-    - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is `components.x-problem-codes` and each operation lists its codes in `x-problem-codes`. Clock refusal in an environment without simulated time is `409 SIM_CLOCK_FROZEN` (answers CR #6).
+    - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is `components.x-problem-codes` (codes marked `source: chassis` are emitted by smss-chassis and may occur on any operation even when not listed) and each operation lists its codes in `x-problem-codes`. The ProblemDetail, Money and SignedMoney schemas are defined once in `common.yaml`. Clock refusal in an environment without simulated time is `409 SIM_CLOCK_FROZEN` (answers CR #6).
 
     - **Lists.** Cursor pagination `?limit&cursor` (max 500), response `{items, next_cursor}`, explicit filters.
 
     - **Values.** Money as strings with two decimals (`"184600.00"`, TZS, NUMERIC(18,2)); dates `YYYY-MM-DD`; timestamps UTC with offset from the simulated clock (SIM-007); durations ISO-8601; members snake_case.
 
     - **Scenario engine (SIM-003).** Outcome of each provider-facing operation: (1) a pending one-off override for the reference, (2) the first matching enabled rule by priority, (3) the profile default with its optional seeded random failure rate. The §19.4 default triggers are seeded as rules (`seeded: true`, `seed_key`) in every non-production environment and can be changed, deleted and extended; `POST /reset` restores them. Same seed, rules and inputs give the same outcomes and provider references (SIM-005).
+
+    **§19.4 payout triggers on a profile without a status query** (`status_query: NOT_AVAILABLE`, seeded: sim-azampesa). The seeded rules are the same for every profile; on such a profile the parts that rely on a status query are replaced by statement evidence, so no seeded rule is ever refused with `SIM_OPERATION_NOT_SUPPORTED`:
+
+    | Trigger | Profile with status query | Profile without status query |
+    |---|---|---|
+    | 903 | TIMEOUT, no callback; status query Completed after 10 min | TIMEOUT, no callback; the payout is recorded succeeded and appears on the next wallet statement, which settles it |
+    | 904 | TIMEOUT, no callback; status query Failed | TIMEOUT, no callback; recorded failed, no debit, so no statement line; the statement for the day (after its cut-off) is the evidence that it did not settle |
+    | 905 | Pending 24 h, then Failed callback | same (the final Failed callback is sent) |
+    | 906 | succeeded, duplicate callback | same |
+    | 907 | succeeded, callback after a status query resolved | succeeded, callback held until after the statement containing the payout is available (late callback after statement import) |
+    | 908 | succeeded, provider reversal after 1 h | same (inside the 48 h reversal window) |
+    | 910 | succeeded, unsigned callback; status query settles | succeeded, unsigned callback; the hub rejects it and the next wallet statement settles the payout |
+    | amount above float | Failed callback, insufficient funds | same |
 
     - **Events.** provider-sim publishes no event of its own (§18.4). It writes audit records with the smss-chassis audit writer (audit record schema `services/audit/contracts/events/AuditRecord.json`, D-03), raises and resolves exceptions with `exception.Raised` / `exception.Resolved` (`libs/smss-chassis/contracts/events/ExceptionRaised.json`, `ExceptionResolved.json`, D-04), publishes `platform.UsageReported` (`libs/smss-chassis/contracts/events/UsageReported.json`, D-23) and consumes `exceptions.StatusChanged` on `POST /events`. None is redefined here.
 
@@ -61,13 +74,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -75,15 +88,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: simulator
         in: query
         required: false
@@ -144,13 +149,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -169,18 +174,18 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/rules`. Adds a rule evaluated after one-off overrides and before the profile default (SIM-003). Audited (CONFIGURATION_CHANGE, FR-SHR-070).
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_PROFILE_SIMULATOR_MISMATCH`, `SIM_UNKNOWN_OPERATION`, `SIM_OUTCOME_NOT_SUPPORTED`, `SIM_RULE_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_PROFILE_SIMULATOR_MISMATCH`, `SIM_UNKNOWN_OPERATION`, `SIM_OPERATION_NOT_SUPPORTED`, `SIM_RULE_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_PROFILE_SIMULATOR_MISMATCH
       - SIM_UNKNOWN_OPERATION
-      - SIM_OUTCOME_NOT_SUPPORTED
+      - SIM_OPERATION_NOT_SUPPORTED
       - SIM_RULE_CONFLICT
       - UNAUTHENTICATED
       - FORBIDDEN
@@ -191,15 +196,7 @@ paths:
       - VALIDATION_FAILED
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -235,13 +232,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -259,7 +256,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '422':
-          description: 'Unprocessable: SIM_PROFILE_SIMULATOR_MISMATCH, SIM_UNKNOWN_OPERATION, SIM_OUTCOME_NOT_SUPPORTED.'
+          description: 'Unprocessable: SIM_PROFILE_SIMULATOR_MISMATCH, SIM_UNKNOWN_OPERATION, SIM_OPERATION_NOT_SUPPORTED.'
           content:
             application/problem+json:
               schema:
@@ -278,28 +275,20 @@ paths:
       description: |-
         §19.5 `DELETE /sim/v1/rules`. Deletes the listed rules of the MFI (seeded rules included; `POST /reset` restores them). Deleting an absent or already deleted id is a no-op, so the call is idempotent without a key. Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - UNAUTHENTICATED
       - FORBIDDEN
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: rule_id
         in: query
         required: true
@@ -329,13 +318,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -355,13 +344,13 @@ paths:
       description: |-
         Derived (SIM-006).
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -375,15 +364,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -404,13 +385,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -429,17 +410,17 @@ paths:
       description: |-
         Derived (SIM-003: rules "can be changed or extended per environment"). Merge-patch of `RuleInput` members; If-Match required. Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `SIM_UNKNOWN_OPERATION`, `SIM_OUTCOME_NOT_SUPPORTED`, `SIM_RULE_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `SIM_UNKNOWN_OPERATION`, `SIM_OPERATION_NOT_SUPPORTED`, `SIM_RULE_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - SIM_UNKNOWN_OPERATION
-      - SIM_OUTCOME_NOT_SUPPORTED
+      - SIM_OPERATION_NOT_SUPPORTED
       - SIM_RULE_CONFLICT
       - UNAUTHENTICATED
       - FORBIDDEN
@@ -458,15 +439,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: If-Match
         in: header
         required: true
@@ -502,13 +475,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -532,7 +505,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '422':
-          description: 'Unprocessable: SIM_UNKNOWN_OPERATION, SIM_OUTCOME_NOT_SUPPORTED.'
+          description: 'Unprocessable: SIM_UNKNOWN_OPERATION, SIM_OPERATION_NOT_SUPPORTED.'
           content:
             application/problem+json:
               schema:
@@ -557,13 +530,13 @@ paths:
       description: |-
         Derived. Same as `DELETE /rules?rule_id=` for one id; no-op when absent.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - UNAUTHENTICATED
       - FORBIDDEN
@@ -576,15 +549,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '204':
           description: Deleted (or already absent).
@@ -601,13 +566,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -627,18 +592,18 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/overrides`. The next operation on the reference (payout, enquiry, message, file, …) gets this outcome and the override is consumed; the following operation falls through to the rules (SIM-003). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_PROFILE_SIMULATOR_MISMATCH`, `SIM_UNKNOWN_OPERATION`, `SIM_OUTCOME_NOT_SUPPORTED`, `SIM_OVERRIDE_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_PROFILE_SIMULATOR_MISMATCH`, `SIM_UNKNOWN_OPERATION`, `SIM_OPERATION_NOT_SUPPORTED`, `SIM_OVERRIDE_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_PROFILE_SIMULATOR_MISMATCH
       - SIM_UNKNOWN_OPERATION
-      - SIM_OUTCOME_NOT_SUPPORTED
+      - SIM_OPERATION_NOT_SUPPORTED
       - SIM_OVERRIDE_CONFLICT
       - UNAUTHENTICATED
       - FORBIDDEN
@@ -649,15 +614,7 @@ paths:
       - VALIDATION_FAILED
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -693,13 +650,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -717,7 +674,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '422':
-          description: 'Unprocessable: SIM_PROFILE_SIMULATOR_MISMATCH, SIM_UNKNOWN_OPERATION, SIM_OUTCOME_NOT_SUPPORTED.'
+          description: 'Unprocessable: SIM_PROFILE_SIMULATOR_MISMATCH, SIM_UNKNOWN_OPERATION, SIM_OPERATION_NOT_SUPPORTED.'
           content:
             application/problem+json:
               schema:
@@ -738,13 +695,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -752,15 +709,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: simulator
         in: query
         required: false
@@ -816,13 +765,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -842,13 +791,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -862,15 +811,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -891,13 +832,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -916,13 +857,13 @@ paths:
       description: |-
         Derived. A pending override becomes CANCELLED; a consumed or cancelled one is left as it is (idempotent). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -936,15 +877,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Current state.
@@ -965,13 +898,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -991,13 +924,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/outages`. While the window is open every provider-facing call to the profile (or to the listed operations) fails fast with `503 SIM_OUTAGE_ACTIVE` and no callback is sent (SIM-004). Windows use the simulated clock. Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_OPERATION`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_OPERATION`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_UNKNOWN_OPERATION
@@ -1011,15 +944,7 @@ paths:
       - VALIDATION_FAILED
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -1055,13 +980,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -1100,13 +1025,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -1114,15 +1039,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: profile
         in: query
         required: false
@@ -1168,13 +1085,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -1194,13 +1111,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -1214,15 +1131,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -1243,13 +1152,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -1268,13 +1177,13 @@ paths:
       description: |-
         §19.5 `DELETE /sim/v1/outages/{id}`. Ends the window now (simulated clock); closing a closed window returns it unchanged (idempotent). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -1288,15 +1197,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Closed.
@@ -1317,13 +1218,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -1343,13 +1244,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/mm/{profile}/c2b-payments`. Each payment is a credit in the simulator's own wallet ledger and a signed C2B confirmation callback to the hub (`callbacks/mm-c2b-confirmation.json`). A payment to paybill 999999 is confirmed for an unknown account (§19.4, FR-COL-011). Rules and overrides can change the callback (duplicate, late, unsigned, none). Load mode (SIM-009) uses the same endpoint with batches. Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_BATCH_TOO_LARGE`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_BATCH_TOO_LARGE`, `SIM_OUTAGE_ACTIVE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_UNKNOWN_ACCOUNT
@@ -1370,15 +1271,7 @@ paths:
         description: SIM-MM profile.
         schema:
           $ref: '#/components/schemas/MmProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -1414,13 +1307,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
           content:
             application/problem+json:
               schema:
@@ -1459,13 +1352,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -1480,15 +1373,7 @@ paths:
         description: SIM-MM profile.
         schema:
           $ref: '#/components/schemas/MmProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: business_short_code
         in: query
         required: false
@@ -1529,13 +1414,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -1555,13 +1440,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/mm/{profile}/reversals`. Writes a new reversal line in the wallet ledger (the original line is never changed) and sends a signed reversal callback (`callbacks/mm-reversal.json`). Refused outside the profile's reversal window (SIM-010). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_TRANSACTION`, `SIM_ALREADY_REVERSED`, `SIM_REVERSAL_WINDOW_CLOSED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_TRANSACTION`, `SIM_ALREADY_REVERSED`, `SIM_REVERSAL_WINDOW_CLOSED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_UNKNOWN_TRANSACTION
@@ -1582,15 +1467,7 @@ paths:
         description: SIM-MM profile.
         schema:
           $ref: '#/components/schemas/MmProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -1626,13 +1503,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -1671,13 +1548,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -1692,15 +1569,7 @@ paths:
         description: SIM-MM profile.
         schema:
           $ref: '#/components/schemas/MmProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -1736,13 +1605,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -1762,13 +1631,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/bank/{profile}/credits`. A credit to one of the MFI's accounts in the bank simulator ledger, with a value date and a signed credit notification (`callbacks/bank-credit-notification.json`). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_BATCH_TOO_LARGE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_BATCH_TOO_LARGE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_UNKNOWN_ACCOUNT
@@ -1788,15 +1657,7 @@ paths:
         description: SIM-BANK profile.
         schema:
           $ref: '#/components/schemas/BankProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -1832,13 +1693,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
           content:
             application/problem+json:
               schema:
@@ -1877,13 +1738,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -1898,15 +1759,7 @@ paths:
         description: SIM-BANK profile.
         schema:
           $ref: '#/components/schemas/BankProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: account_number
         in: query
         required: false
@@ -1947,13 +1800,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -1973,13 +1826,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/bank/{profile}/bounces`. Bounces an earlier deposit: a reversal line on the next statement (FR-LSV-027, §19.4) and a signed bounce notification (`callbacks/bank-deposit-bounced.json`); the original line is never changed. Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_TRANSACTION`, `SIM_ALREADY_BOUNCED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_TRANSACTION`, `SIM_ALREADY_BOUNCED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_UNKNOWN_TRANSACTION
@@ -1999,15 +1852,7 @@ paths:
         description: SIM-BANK profile.
         schema:
           $ref: '#/components/schemas/BankProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -2043,13 +1888,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -2088,13 +1933,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -2109,15 +1954,7 @@ paths:
         description: SIM-BANK profile.
         schema:
           $ref: '#/components/schemas/BankProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -2153,13 +1990,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -2179,13 +2016,13 @@ paths:
       description: |-
         §19.5 `GET /sim/v1/statements/{profile}/{account}?date=`. Generated only from the simulator's own ledger, never from SMSS data (SIM-002): a payout the simulator recorded as succeeded is on the statement even if its callback was dropped. `profile` is a SIM-MM profile (account = short code; media `application/json` or `text/csv`) or a SIM-BANK profile (account = account number; media `application/x-mt940`, `text/csv` or `application/json`). Statement options from rules (§19.4: duplicate line, unmatched line, delayed by one day) apply here exactly as on the provider-facing StatementFetch. Same bytes as the provider-facing statement of that profile, account and date.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_STATEMENT_NOT_READY`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `SIM_UNKNOWN_ACCOUNT`, `SIM_STATEMENT_NOT_READY`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - SIM_UNKNOWN_ACCOUNT
@@ -2216,15 +2053,7 @@ paths:
           examples:
           - '2026-12-05'
         description: Statement day (EAT, simulated clock).
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: The statement.
@@ -2262,13 +2091,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE, SIM_UNKNOWN_ACCOUNT.'
           content:
             application/problem+json:
               schema:
@@ -2302,13 +2131,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -2316,15 +2145,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: profile
         in: query
         required: false
@@ -2386,13 +2207,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -2414,13 +2235,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -2428,15 +2249,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: to
         in: query
         required: false
@@ -2504,13 +2317,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -2530,13 +2343,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -2549,15 +2362,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -2578,13 +2383,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -2606,13 +2411,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -2620,15 +2425,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: rcpt_to
         in: query
         required: false
@@ -2688,13 +2485,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -2714,13 +2511,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -2733,15 +2530,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -2762,13 +2551,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -2788,13 +2577,13 @@ paths:
       description: |-
         Derived (SIM-006: view outboxes).
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - NOT_ACCEPTABLE
@@ -2808,15 +2597,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: The file as received or generated; byte-for-byte what the simulator holds.
@@ -2845,13 +2626,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -2879,13 +2660,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -2893,15 +2674,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: return_code
         in: query
         required: false
@@ -2947,13 +2720,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -2973,13 +2746,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -2992,15 +2765,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -3021,13 +2786,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -3047,13 +2812,13 @@ paths:
       description: |-
         Derived (SIM-006).
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - NOT_ACCEPTABLE
@@ -3067,15 +2832,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: The file as received or generated; byte-for-byte what the simulator holds.
@@ -3108,13 +2865,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -3142,13 +2899,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -3156,15 +2913,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: status
         in: query
         required: false
@@ -3205,13 +2954,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -3231,13 +2980,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -3250,15 +2999,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -3279,13 +3020,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -3305,13 +3046,13 @@ paths:
       description: |-
         Derived (SIM-006).
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - NOT_ACCEPTABLE
@@ -3325,15 +3066,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: The file as received or generated; byte-for-byte what the simulator holds.
@@ -3362,13 +3095,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -3396,13 +3129,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -3417,15 +3150,7 @@ paths:
         description: SIM-CRB profile.
         schema:
           $ref: '#/components/schemas/CrbProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: status
         in: query
         required: false
@@ -3472,13 +3197,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -3498,13 +3223,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - SIM_UNKNOWN_PROFILE
@@ -3524,15 +3249,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -3553,13 +3270,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -3579,13 +3296,13 @@ paths:
       description: |-
         Derived (SIM-006: download generated files).
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `NOT_ACCEPTABLE`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - NOT_ACCEPTABLE
@@ -3617,15 +3334,7 @@ paths:
           - rejection
         description: 'submitted: the data file as received; acceptance / rejection: the response files the bureau generated
           (formats/crb-monthly-file/1.0.0).'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: The file as received or generated; byte-for-byte what the simulator holds.
@@ -3654,13 +3363,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -3688,13 +3397,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -3709,15 +3418,7 @@ paths:
         description: SIM-CRB profile.
         schema:
           $ref: '#/components/schemas/CrbProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -3753,13 +3454,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -3779,13 +3480,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/bot/complaint-referrals`. SIM-BOT refers a complaint to the MFI: signed callback `callbacks/bot-complaint-referral.json` (FR-CMP-030 BoT referral channel). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - UNAUTHENTICATED
       - FORBIDDEN
@@ -3796,15 +3497,7 @@ paths:
       - VALIDATION_FAILED
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -3840,13 +3533,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -3879,13 +3572,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -3893,15 +3586,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -3937,13 +3622,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -3963,13 +3648,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/crb/{profile}/disputes`. The bureau raises a dispute about a reported facility: signed callback `callbacks/crb-dispute.json` (FR-CMP-023). The MFI answers through the provider-facing `POST /disputes/{disputeNumber}/resolution` (providers/crb.yaml). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_PROFILE
       - UNAUTHENTICATED
@@ -3987,15 +3672,7 @@ paths:
         description: SIM-CRB profile.
         schema:
           $ref: '#/components/schemas/CrbProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -4031,13 +3708,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -4070,13 +3747,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_PROFILE`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_PROFILE
@@ -4091,15 +3768,7 @@ paths:
         description: SIM-CRB profile.
         schema:
           $ref: '#/components/schemas/CrbProfile'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4135,13 +3804,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_PROFILE.'
           content:
             application/problem+json:
               schema:
@@ -4163,13 +3832,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -4177,15 +3846,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: status
         in: query
         required: false
@@ -4231,13 +3892,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -4257,13 +3918,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -4277,15 +3938,7 @@ paths:
         schema:
           type: string
         description: Insurer claim number (provider reference).
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -4306,13 +3959,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -4332,13 +3985,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/ins/claims/{id}/decision`. Signed callback `callbacks/ins-claim-decision.json`; for APPROVE and PARTIAL the proceeds are paid as a SIM-BANK credit to the MFI's account (its own credit notification follows). A claim with no decision stays pending unless a per-policy auto-approve rule exists (§19.4). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `SIM_CLAIM_ALREADY_DECIDED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `SIM_CLAIM_ALREADY_DECIDED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - SIM_CLAIM_ALREADY_DECIDED
@@ -4357,15 +4010,7 @@ paths:
         schema:
           type: string
         description: Insurer claim number (provider reference).
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -4401,13 +4046,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -4441,13 +4086,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -4455,15 +4100,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: policy_number
         in: query
         required: false
@@ -4504,13 +4141,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -4532,13 +4169,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -4546,15 +4183,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4590,13 +4219,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -4618,13 +4247,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_LIST`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `SIM_UNKNOWN_LIST`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - SIM_UNKNOWN_LIST
@@ -4638,15 +4267,7 @@ paths:
         required: true
         schema:
           $ref: '#/components/schemas/ScreeningListId'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4682,13 +4303,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_LIST.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_LIST.'
           content:
             application/problem+json:
               schema:
@@ -4708,13 +4329,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/lists/{list}/publish`. Creates the next version (earlier versions stay retrievable) and sends `callbacks/list-update.json` to the hub. Synthetic entries only, with deliberate near-matches to the seeded population (SIM-008). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_LIST`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_UNKNOWN_LIST`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_UNKNOWN_LIST
       - UNAUTHENTICATED
@@ -4731,15 +4352,7 @@ paths:
         required: true
         schema:
           $ref: '#/components/schemas/ScreeningListId'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       requestBody:
         required: true
         content:
@@ -4775,13 +4388,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, SIM_UNKNOWN_LIST.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, SIM_UNKNOWN_LIST.'
           content:
             application/problem+json:
               schema:
@@ -4940,13 +4553,13 @@ paths:
       description: |-
         §19.5 `POST /sim/v1/reset?mfi=`. Restores only that MFI's simulator state (registry, wallets, float, accounts, ledgers, outboxes, inboxes, rules incl. the §19.4 seeded defaults, overrides, outages, callback log) to its seed; other MFIs are unchanged. Same seed gives the same data (SIM-005, SIM-008). Audited.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_RESET_IN_PROGRESS`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `SIM_RESET_IN_PROGRESS`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `REQUEST_TOO_LARGE`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - SIM_RESET_IN_PROGRESS
       - UNAUTHENTICATED
@@ -4958,15 +4571,7 @@ paths:
       - VALIDATION_FAILED
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Reset done.
@@ -4990,13 +4595,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -5028,28 +4633,20 @@ paths:
       description: |-
         Derived (SIM-006: view state per MFI). Seeded and accumulated counts per simulator.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - UNAUTHENTICATED
       - FORBIDDEN
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: State view.
@@ -5070,13 +4667,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -5211,13 +4808,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -5225,15 +4822,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: profile
         in: query
         required: false
@@ -5289,13 +4878,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -5315,13 +4904,13 @@ paths:
       description: |-
         Derived.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - NOT_FOUND
       - UNAUTHENTICATED
@@ -5335,15 +4924,7 @@ paths:
         schema:
           type: string
           format: uuid
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       responses:
         '200':
           description: Found.
@@ -5364,13 +4945,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI, NOT_FOUND.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI, NOT_FOUND.'
           content:
             application/problem+json:
               schema:
@@ -5392,13 +4973,13 @@ paths:
 
         Cursor-paginated, newest first; filters combine with AND.
 
-        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `SIM_MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
+        Stable problem codes: `SIM_OPERATOR_REQUIRED`, `MFI_SCOPE_MISMATCH`, `SIM_UNKNOWN_MFI`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`, `VALIDATION_FAILED`.
       x-callers:
       - sim_operator (role)
       - test-automation (client)
       x-problem-codes:
       - SIM_OPERATOR_REQUIRED
-      - SIM_MFI_SCOPE_MISMATCH
+      - MFI_SCOPE_MISMATCH
       - SIM_UNKNOWN_MFI
       - INVALID_PAGINATION
       - UNAUTHENTICATED
@@ -5406,15 +4987,7 @@ paths:
       - INTERNAL_ERROR
       - VALIDATION_FAILED
       parameters:
-      - name: mfi
-        in: query
-        required: true
-        description: MFI whose simulator state is addressed. If the token carries an mfi_id it must equal this value (403
-          SIM_MFI_SCOPE_MISMATCH); test-automation clients without mfi_id may address any test MFI. Never used for authorisation
-          on its own (§18.1).
-        schema:
-          type: string
-          format: uuid
+      - $ref: '#/components/parameters/Mfi'
       - name: simulator
         in: query
         required: false
@@ -5470,13 +5043,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: 'Forbidden: SIM_OPERATOR_REQUIRED, SIM_MFI_SCOPE_MISMATCH, FORBIDDEN.'
+          description: 'Forbidden: SIM_OPERATOR_REQUIRED, FORBIDDEN.'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '404':
-          description: 'Not found: SIM_UNKNOWN_MFI.'
+          description: 'Not found: MFI_SCOPE_MISMATCH, SIM_UNKNOWN_MFI.'
           content:
             application/problem+json:
               schema:
@@ -5577,6 +5150,16 @@ components:
       description: Opaque next_cursor from the previous page; the other query parameters must be unchanged.
       schema:
         type: string
+    Mfi:
+      name: mfi
+      in: query
+      required: true
+      description: MFI whose simulator state is addressed (§19.5 `?mfi=`). sim_operator users and the test-automation client
+        are platform-level callers and may address any MFI. A caller whose token carries `mfi_id` must name that MFI, else
+        `404 MFI_SCOPE_MISMATCH` (other tenants are not disclosed). The tenant is never taken from a request body (§18.1).
+      schema:
+        type: string
+        format: uuid
   headers:
     IdempotentReplayed:
       description: true when the response is a replay of a stored one.
@@ -5591,42 +5174,7 @@ components:
         minimum: 0
   schemas:
     ProblemDetail:
-      type: object
-      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
-        omitted. Title and detail follow Accept-Language (sw / en).
-      required:
-      - type
-      - title
-      - status
-      - code
-      properties:
-        type:
-          type: string
-          description: about:blank unless stated.
-        title:
-          type: string
-        status:
-          type: integer
-        detail:
-          type: string
-        instance:
-          type: string
-        code:
-          type: string
-          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
-        errors:
-          type: array
-          description: Bean-validation failures; never carries the rejected value.
-          items:
-            type: object
-            required:
-            - field
-            - code
-            properties:
-              field:
-                type: string
-              code:
-                type: string
+      $ref: ./common.yaml#/components/schemas/ProblemDetail
     Uuid:
       type: string
       format: uuid
@@ -5641,12 +5189,6 @@ components:
       description: UTC timestamp with offset.
       examples:
       - '2026-12-05T07:30:00Z'
-    Money:
-      type: string
-      pattern: ^\d{1,16}\.\d{2}$
-      description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-      examples:
-      - '184600.00'
     Msisdn:
       type: string
       pattern: ^2557\d{8}$
@@ -5956,7 +5498,9 @@ components:
             $ref: '#/components/schemas/MfiId'
           seeded:
             type: boolean
-            description: true for a §19.4 default trigger.
+            description: true for a §19.4 default trigger. Seeded rules apply to every profile; on a SIM-MM profile without
+              a status query (sim-azampesa) the payout triggers 903, 904, 907 and 910 settle from the statement as in the
+              table in info.description, never SIM_OPERATION_NOT_SUPPORTED.
           seed_key:
             type: string
             description: Stable id of the §19.4 row, e.g. `19.4/SIM-MM-payout/901`.
@@ -6137,11 +5681,7 @@ components:
           examples:
           - '255712345901'
         amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: '#/components/schemas/Money'
         business_short_code:
           type: string
           pattern: ^\d{5,7}$
@@ -6240,11 +5780,7 @@ components:
           reversal_transaction_id:
             type: string
           amount:
-            type: string
-            pattern: ^\d{1,16}\.\d{2}$
-            description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-            examples:
-            - '184600.00'
+            $ref: '#/components/schemas/Money'
           reversed_at:
             type: string
             format: date-time
@@ -6286,11 +5822,7 @@ components:
           maxLength: 34
           description: MFI account in the bank simulator.
         amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: '#/components/schemas/Money'
         route:
           $ref: '#/components/schemas/BankRoute'
         payer_name:
@@ -6396,11 +5928,7 @@ components:
           bounce_reference:
             type: string
           amount:
-            type: string
-            pattern: ^\d{1,16}\.\d{2}$
-            description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-            examples:
-            - '184600.00'
+            $ref: '#/components/schemas/Money'
           bounced_at:
             type: string
             format: date-time
@@ -6446,13 +5974,9 @@ components:
         line_count:
           type: integer
         opening_balance:
-          type: string
-          pattern: ^-?\d{1,16}\.\d{2}$
-          description: Signed TZS amount, two decimals, NUMERIC(18,2).
+          $ref: '#/components/schemas/SignedMoney'
         closing_balance:
-          type: string
-          pattern: ^-?\d{1,16}\.\d{2}$
-          description: Signed TZS amount, two decimals, NUMERIC(18,2).
+          $ref: '#/components/schemas/SignedMoney'
         options_applied:
           type: array
           items:
@@ -6915,17 +6439,9 @@ components:
         status:
           $ref: '#/components/schemas/InsClaimStatus'
         claim_amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: '#/components/schemas/Money'
         approved_amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: '#/components/schemas/Money'
         registered_at:
           type: string
           format: date-time
@@ -6966,11 +6482,7 @@ components:
         record_count:
           type: integer
         total_premium:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: '#/components/schemas/Money'
         received_at:
           type: string
           format: date-time
@@ -7180,11 +6692,7 @@ components:
               short_code:
                 type: string
               available:
-                type: string
-                pattern: ^\d{1,16}\.\d{2}$
-                description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-                examples:
-                - '184600.00'
+                $ref: '#/components/schemas/Money'
         bank_balances:
           type: array
           items:
@@ -7205,9 +6713,7 @@ components:
                 - COLLECTION
                 - SEGREGATED_COLLATERAL
               balance:
-                type: string
-                pattern: ^-?\d{1,16}\.\d{2}$
-                description: Signed TZS amount, two decimals, NUMERIC(18,2).
+                $ref: '#/components/schemas/SignedMoney'
         open_outages:
           type: array
           items:
@@ -7364,21 +6870,33 @@ components:
         body:
           type: string
           description: Raw body as sent.
-        attempts:
+        deliveries:
           type: array
+          description: One per delivery (X-Sim-Delivery-Id); a DUPLICATE callback is a second delivery with a new id and the
+            same body.
           items:
             type: object
+            required:
+            - delivery_id
             properties:
-              at:
+              delivery_id:
                 type: string
-                format: date-time
-                description: UTC timestamp with offset.
-                examples:
-                - '2026-12-05T07:30:00Z'
-              http_status:
-                type: integer
-              problem_code:
-                type: string
+                format: uuid
+              attempts:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    at:
+                      type: string
+                      format: date-time
+                      description: UTC timestamp with offset.
+                      examples:
+                      - '2026-12-05T07:30:00Z'
+                    http_status:
+                      type: integer
+                    problem_code:
+                      type: string
     RequestLogItem:
       type: object
       required:
@@ -7431,119 +6949,161 @@ components:
           $ref: '#/components/schemas/Outcome'
         http_status:
           type: integer
+    Money:
+      $ref: ./common.yaml#/components/schemas/Money
+    SignedMoney:
+      $ref: ./common.yaml#/components/schemas/SignedMoney
   x-problem-codes:
     VALIDATION_FAILED:
       status: 400
       when: Bean validation, unreadable body, bad parameter or header (chassis).
+      source: chassis
     INVALID_PAGINATION:
       status: 400
       when: limit outside 1..500 or unreadable cursor (chassis).
+      source: chassis
     IDEMPOTENCY_KEY_REQUIRED:
       status: 400
       when: POST/PATCH without a UUID Idempotency-Key (chassis).
+      source: chassis
     IDEMPOTENCY_CONFLICT:
       status: 409
       when: Idempotency-Key reused with another method, path, query or body, or by another principal (chassis).
+      source: chassis
     IF_MATCH_REQUIRED:
       status: 428
       when: PATCH without If-Match (chassis).
+      source: chassis
     VERSION_CONFLICT:
       status: 412
       when: Stale If-Match (chassis).
+      source: chassis
     UNAUTHENTICATED:
       status: 401
       when: No or invalid bearer token (chassis).
+      source: chassis
     FORBIDDEN:
       status: 403
       when: Token lacks the client or data scope (chassis).
+      source: chassis
     NOT_FOUND:
       status: 404
       when: No such resource for the MFI in scope (chassis).
+      source: chassis
     NOT_ACCEPTABLE:
       status: 406
       when: Accept names no media type the operation offers (chassis).
+      source: chassis
     UNSUPPORTED_MEDIA_TYPE:
       status: 415
       when: Request content type not offered by the operation (chassis).
+      source: chassis
     REQUEST_TOO_LARGE:
       status: 413
       when: Body over the request size cap (chassis).
+      source: chassis
     RATE_LIMITED:
       status: 429
       when: APISIX or service rate limit; Retry-After set (chassis).
+      source: chassis
     INTERNAL_ERROR:
       status: 500
       when: Unexpected; details only in the server log (chassis).
+      source: chassis
     SIM_OPERATOR_REQUIRED:
       status: 403
       when: The caller is neither a user with the sim_operator role nor a test-automation client (SIM-006).
-    SIM_MFI_SCOPE_MISMATCH:
-      status: 403
-      when: 'The token carries an mfi_id and the mfi parameter names another MFI (§18.1: tenant from the token; §24.3 isolation).'
+      source: provider-sim
+    MFI_SCOPE_MISMATCH:
+      status: 404
+      when: The token carries an mfi_id and the mfi parameter names another MFI; answered as not found so other tenants are
+        not disclosed (§18.1, §24.3; institution-iam precedent).
+      source: provider-sim
     SIM_UNKNOWN_MFI:
       status: 404
       when: The mfi parameter names an MFI provider-sim holds no seeded state for.
+      source: provider-sim
     SIM_UNKNOWN_PROFILE:
       status: 404
       when: The provider profile in the path or body is not configured in this environment (see GET /profiles).
+      source: provider-sim
     SIM_PROFILE_SIMULATOR_MISMATCH:
       status: 422
       when: The profile does not belong to the simulator named, e.g. a bank profile on an /mm path.
+      source: provider-sim
     SIM_UNKNOWN_OPERATION:
       status: 422
       when: The operation is not in the operation catalogue of the simulator (components.schemas.Operation); refused at creation,
         never ignored at match time.
-    SIM_OUTCOME_NOT_SUPPORTED:
+      source: provider-sim
+    SIM_OPERATION_NOT_SUPPORTED:
       status: 422
-      when: The outcome is not available for the operation, e.g. a callback outcome on an operation that sends no callback,
-        or a status-query outcome on a profile whose finality rules have no status query (SIM-010).
+      when: The operation or outcome is not available for the profile, e.g. a callback outcome on an operation that sends
+        no callback, or a rule pinned to a profile whose finality rules lack the operation (SIM-010). Same code as on the
+        provider surfaces (501 there). Never raised for a seeded §19.4 rule.
+      source: provider-sim
     SIM_RULE_CONFLICT:
       status: 409
       when: An enabled rule with the same simulator, profile, operation, priority and identical match conditions already exists
         (SIM-003).
+      source: provider-sim
     SIM_OVERRIDE_CONFLICT:
       status: 409
       when: A pending one-off override already exists for the same simulator, profile, operation and reference (SIM-003).
+      source: provider-sim
     SIM_OUTAGE_ACTIVE:
       status: 409
       when: An outage window for the profile overlaps the requested window. On the provider-facing surfaces the same code
         is answered with 503 while a window is open.
+      source: provider-sim
     SIM_UNKNOWN_TRANSACTION:
       status: 422
       when: The reversal, bounce or decision names a provider transaction, deposit or claim the simulator ledger does not
         hold for this MFI and profile.
+      source: provider-sim
     SIM_ALREADY_REVERSED:
       status: 409
       when: The transaction was already reversed; ledger lines are never changed (SIM-002).
+      source: provider-sim
     SIM_REVERSAL_WINDOW_CLOSED:
       status: 409
       when: The profile's reversal window (SIM-010 finality rules) has passed in simulated time.
+      source: provider-sim
     SIM_ALREADY_BOUNCED:
       status: 409
       when: The deposit was already bounced.
+      source: provider-sim
     SIM_CLAIM_ALREADY_DECIDED:
       status: 409
       when: The claim already has a decision (SIM-INS).
+      source: provider-sim
     SIM_UNKNOWN_ACCOUNT:
       status: 404
       when: No wallet short code or bank account of this MFI with that number in the profile.
+      source: provider-sim
     SIM_STATEMENT_NOT_READY:
       status: 409
       when: The statement day has not closed in simulated time, or the statement-delay option holds it back one day (§19.4).
+      source: provider-sim
     SIM_UNKNOWN_LIST:
       status: 404
       when: The screening list is not one SIM-LIST serves (see GET /lists).
+      source: provider-sim
     SIM_BATCH_TOO_LARGE:
       status: 422
       when: More items in one batch than sim.batch.max-items ([Default] 1000).
+      source: provider-sim
     SIM_CLOCK_BACKWARDS:
       status: 422
       when: The advance is zero or negative, or the target is not after the current simulated time; time only moves forward
         and nothing changes (SIM-007).
+      source: provider-sim
     SIM_CLOCK_FROZEN:
       status: 409
       when: 'Simulated time is disabled in this environment (SMSS_SIMULATED_TIME_ENABLED=false: UAT, pre-production); the
         clock stays on real time and nothing changes (SIM-007, OI-26, CR #6).'
+      source: provider-sim
     SIM_RESET_IN_PROGRESS:
       status: 409
       when: A reset of the same MFI is still running.
+      source: provider-sim

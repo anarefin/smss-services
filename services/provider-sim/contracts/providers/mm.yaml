@@ -25,7 +25,8 @@ info:
     - **Business results versus transport errors.** A business outcome (no record, failed payout, rejected file, declined push) is a normal 2xx response or callback carrying the provider's status and reason code, as a real provider answers. Transport-level refusals (auth, validation, idempotency, outage, simulated 5xx) are RFC 9457 `application/problem+json` with a stable `code` (`components.x-problem-codes`). A TIMEOUT outcome sends no response at all: the connection is held up to `sim.timeout.max-hold` ([Default] 30 s) and closed, while the operation still completes behind it (SIM-004).
     - **Writes.** Every POST requires `Idempotency-Key` (UUID, §18.1): a replay returns the stored response with `Idempotent-Replayed: true`; another body is `409 IDEMPOTENCY_CONFLICT`. The provider's own reference is deduplicated as well (`409 SIM_DUPLICATE_REFERENCE`).
     - **Outcomes.** Decided by the scenario engine (override → rule → profile default, SIM-003); §19.4 default triggers are named where they shape a response. Deterministic for the same seed, rules and inputs (SIM-005). Times come from the simulated clock (SIM-007).
-    - **Callbacks.** Asynchronous results are POSTed by provider-sim to the hub's callback endpoint for the binding (the only outbound call provider-sim makes, SIM-001; endpoint owned by integration-hub#01). Bodies are the JSON Schemas in `../callbacks/` (listed under `webhooks`), signed with HMAC-SHA256 per (MFI, profile); see `../callbacks/README.md`.
+    - **Callbacks.** Asynchronous results are POSTed by provider-sim to the hub's callback endpoint for the binding (the only outbound call provider-sim makes, SIM-001; endpoint owned by integration-hub#01). Bodies are the JSON Schemas in `../callbacks/` (listed under `webhooks`), signed with HMAC-SHA256 per (MFI, profile); see `../callbacks/README.md`. Callbacks are provider-shaped and carry no SMSS `Idempotency-Key`: each delivery has its own `X-Sim-Delivery-Id`, and a duplicate callback (§19.4 906) is a new delivery with the same provider transaction id and body, so the hub adapter deduplicates on the provider transaction id.
+    - **Shared definitions.** ProblemDetail, Money, SignedMoney and the full provider problem-code catalogue are defined once in `../common.yaml`; `components.x-problem-codes` here lists only the codes this surface uses.
     - **Absent in production.** provider-sim is never deployed to production (§19.8 step 5, INT-007); every record the hub creates from these surfaces carries `provider_mode = SIMULATED`.
     - **Values.** Money as strings with two decimals (TZS, NUMERIC(18,2)), never JSON numbers, in every field named as an amount or balance.
 servers:
@@ -71,7 +72,20 @@ paths:
         | 910 | succeeded, callback unsigned (hub rejects it; status query settles) |
         | Amount above the MFI's simulated float | failed callback, `ResultCode` 1 insufficient funds; float never negative |
 
-        On sim-azampesa (no status query) 903/904 settle from the statement only; on sim-mixx every succeeded payout first sends a Pending interim callback.
+        On sim-mixx every succeeded payout first sends a Pending interim callback. On a profile without a status query (sim-azampesa) the triggers behave as in the table below.
+
+        **§19.4 payout triggers on a profile without a status query** (`status_query: NOT_AVAILABLE`, seeded: sim-azampesa). The seeded rules are the same for every profile; on such a profile the parts that rely on a status query are replaced by statement evidence, so no seeded rule is ever refused with `SIM_OPERATION_NOT_SUPPORTED`:
+
+        | Trigger | Profile with status query | Profile without status query |
+        |---|---|---|
+        | 903 | TIMEOUT, no callback; status query Completed after 10 min | TIMEOUT, no callback; the payout is recorded succeeded and appears on the next wallet statement, which settles it |
+        | 904 | TIMEOUT, no callback; status query Failed | TIMEOUT, no callback; recorded failed, no debit, so no statement line; the statement for the day (after its cut-off) is the evidence that it did not settle |
+        | 905 | Pending 24 h, then Failed callback | same (the final Failed callback is sent) |
+        | 906 | succeeded, duplicate callback | same |
+        | 907 | succeeded, callback after a status query resolved | succeeded, callback held until after the statement containing the payout is available (late callback after statement import) |
+        | 908 | succeeded, provider reversal after 1 h | same (inside the 48 h reversal window) |
+        | 910 | succeeded, unsigned callback; status query settles | succeeded, unsigned callback; the hub rejects it and the next wallet statement settles the payout |
+        | amount above float | Failed callback, insufficient funds | same |
 
         Hub mapping guidance: `ResponseCode` 0 → ACCEPTED; final callback `ResultCode` 0 → SUCCEEDED (except sim-halopesa, where it stays ACCEPTED until a status query or statement), non-zero → FAILED with the provider code mapped; no response → UNKNOWN; 503 → UNAVAILABLE.
 
@@ -567,14 +581,16 @@ webhooks:
 
         Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - name: X-Sim-Callback-Id
+      - name: X-Sim-Delivery-Id
         in: header
         required: true
         schema:
           type: string
           format: uuid
-        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+        description: 'One id per delivery; retries of the same delivery reuse it. A DUPLICATE_CALLBACK (§19.4 906) is a new
+          delivery with a new id and the same provider transaction id and body. No SMSS Idempotency-Key is sent: callbacks
+          are provider-shaped, and the hub adapter deduplicates on the provider transaction id, so its callback intake must
+          not run the chassis IdempotencyFilter.'
       - name: X-Sim-Profile
         in: header
         required: true
@@ -626,14 +642,16 @@ webhooks:
 
         Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - name: X-Sim-Callback-Id
+      - name: X-Sim-Delivery-Id
         in: header
         required: true
         schema:
           type: string
           format: uuid
-        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+        description: 'One id per delivery; retries of the same delivery reuse it. A DUPLICATE_CALLBACK (§19.4 906) is a new
+          delivery with a new id and the same provider transaction id and body. No SMSS Idempotency-Key is sent: callbacks
+          are provider-shaped, and the hub adapter deduplicates on the provider transaction id, so its callback intake must
+          not run the chassis IdempotencyFilter.'
       - name: X-Sim-Profile
         in: header
         required: true
@@ -685,14 +703,16 @@ webhooks:
 
         Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - name: X-Sim-Callback-Id
+      - name: X-Sim-Delivery-Id
         in: header
         required: true
         schema:
           type: string
           format: uuid
-        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+        description: 'One id per delivery; retries of the same delivery reuse it. A DUPLICATE_CALLBACK (§19.4 906) is a new
+          delivery with a new id and the same provider transaction id and body. No SMSS Idempotency-Key is sent: callbacks
+          are provider-shaped, and the hub adapter deduplicates on the provider transaction id, so its callback intake must
+          not run the chassis IdempotencyFilter.'
       - name: X-Sim-Profile
         in: header
         required: true
@@ -744,14 +764,16 @@ webhooks:
 
         Sent by provider-sim to the hub's callback endpoint (owned by integration-hub). Any 2xx acknowledges; otherwise provider-sim retries ([Default] 5 attempts, exponential from 30 s, simulated clock) unless the scenario drops it. Signing: `../callbacks/README.md`.
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - name: X-Sim-Callback-Id
+      - name: X-Sim-Delivery-Id
         in: header
         required: true
         schema:
           type: string
           format: uuid
-        description: Logical callback id; equals Idempotency-Key. A DUPLICATE_CALLBACK repeats id, headers and body byte-for-byte.
+        description: 'One id per delivery; retries of the same delivery reuse it. A DUPLICATE_CALLBACK (§19.4 906) is a new
+          delivery with a new id and the same provider transaction id and body. No SMSS Idempotency-Key is sent: callbacks
+          are provider-shaped, and the hub adapter deduplicates on the provider transaction id, so its callback intake must
+          not run the chassis IdempotencyFilter.'
       - name: X-Sim-Profile
         in: header
         required: true
@@ -832,42 +854,7 @@ components:
         minimum: 0
   schemas:
     ProblemDetail:
-      type: object
-      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
-        omitted. Title and detail follow Accept-Language (sw / en).
-      required:
-      - type
-      - title
-      - status
-      - code
-      properties:
-        type:
-          type: string
-          description: about:blank unless stated.
-        title:
-          type: string
-        status:
-          type: integer
-        detail:
-          type: string
-        instance:
-          type: string
-        code:
-          type: string
-          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
-        errors:
-          type: array
-          description: Bean-validation failures; never carries the rejected value.
-          items:
-            type: object
-            required:
-            - field
-            - code
-            properties:
-              field:
-                type: string
-              code:
-                type: string
+      $ref: ../common.yaml#/components/schemas/ProblemDetail
     B2CPaymentRequest:
       type: object
       required:
@@ -888,11 +875,7 @@ components:
           - SalaryPayment
           - PromotionPayment
         Amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: ../common.yaml#/components/schemas/Money
         Currency:
           type: string
           const: TZS
@@ -979,11 +962,7 @@ components:
         OriginatorConversationID:
           type: string
         Amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: ../common.yaml#/components/schemas/Money
         ReceiverParty:
           type: string
           description: MSISDN - registered name.
@@ -1064,11 +1043,7 @@ components:
           examples:
           - '255712345901'
         Amount:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: ../common.yaml#/components/schemas/Money
         AccountReference:
           type: string
           maxLength: 40
@@ -1121,25 +1096,13 @@ components:
           examples:
           - '2026-12-05'
         OpeningBalance:
-          type: string
-          pattern: ^-?\d{1,16}\.\d{2}$
-          description: Signed TZS amount, two decimals, NUMERIC(18,2).
+          $ref: ../common.yaml#/components/schemas/SignedMoney
         ClosingBalance:
-          type: string
-          pattern: ^-?\d{1,16}\.\d{2}$
-          description: Signed TZS amount, two decimals, NUMERIC(18,2).
+          $ref: ../common.yaml#/components/schemas/SignedMoney
         TotalPaidIn:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: ../common.yaml#/components/schemas/Money
         TotalWithdrawn:
-          type: string
-          pattern: ^\d{1,16}\.\d{2}$
-          description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-          examples:
-          - '184600.00'
+          $ref: ../common.yaml#/components/schemas/Money
         GeneratedAt:
           type: string
           pattern: ^\d{14}$
@@ -1180,21 +1143,11 @@ components:
                 - Completed
                 - Reversed
               PaidIn:
-                type: string
-                pattern: ^\d{1,16}\.\d{2}$
-                description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-                examples:
-                - '184600.00'
+                $ref: ../common.yaml#/components/schemas/Money
               Withdrawn:
-                type: string
-                pattern: ^\d{1,16}\.\d{2}$
-                description: TZS amount as a string with two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
-                examples:
-                - '184600.00'
+                $ref: ../common.yaml#/components/schemas/Money
               Balance:
-                type: string
-                pattern: ^-?\d{1,16}\.\d{2}$
-                description: Signed TZS amount, two decimals, NUMERIC(18,2).
+                $ref: ../common.yaml#/components/schemas/SignedMoney
               OtherPartyInfo:
                 type: string
               BillRefNumber:
@@ -1208,80 +1161,41 @@ components:
                 - '2026-12-05'
   x-problem-codes:
     VALIDATION_FAILED:
-      status: 400
-      when: Bean validation, unreadable body, bad parameter or header (chassis).
+      $ref: ../common.yaml#/x-problem-codes/VALIDATION_FAILED
     IDEMPOTENCY_KEY_REQUIRED:
-      status: 400
-      when: POST/PATCH without a UUID Idempotency-Key (chassis).
+      $ref: ../common.yaml#/x-problem-codes/IDEMPOTENCY_KEY_REQUIRED
     IDEMPOTENCY_CONFLICT:
-      status: 409
-      when: Idempotency-Key reused with another method, path, query or body, or by another principal (chassis).
+      $ref: ../common.yaml#/x-problem-codes/IDEMPOTENCY_CONFLICT
     UNAUTHENTICATED:
-      status: 401
-      when: No or invalid bearer token (chassis).
+      $ref: ../common.yaml#/x-problem-codes/UNAUTHENTICATED
     FORBIDDEN:
-      status: 403
-      when: Token lacks the client or data scope (chassis).
-    NOT_FOUND:
-      status: 404
-      when: No such resource for the MFI in scope (chassis).
+      $ref: ../common.yaml#/x-problem-codes/FORBIDDEN
     NOT_ACCEPTABLE:
-      status: 406
-      when: Accept names no media type the operation offers (chassis).
-    UNSUPPORTED_MEDIA_TYPE:
-      status: 415
-      when: Request content type not offered by the operation (chassis).
+      $ref: ../common.yaml#/x-problem-codes/NOT_ACCEPTABLE
     REQUEST_TOO_LARGE:
-      status: 413
-      when: Body over the request size cap (chassis).
-    RATE_LIMITED:
-      status: 429
-      when: APISIX or service rate limit; Retry-After set (chassis).
+      $ref: ../common.yaml#/x-problem-codes/REQUEST_TOO_LARGE
     INTERNAL_ERROR:
-      status: 500
-      when: Unexpected; details only in the server log (chassis).
-    INVALID_PAGINATION:
-      status: 400
-      when: limit outside 1..500 or unreadable cursor (chassis).
+      $ref: ../common.yaml#/x-problem-codes/INTERNAL_ERROR
     SIM_CALLER_NOT_HUB:
-      status: 403
-      when: 'The bearer token is not integration-hub''s client-credentials token (SIM-001: provider-sim accepts provider-facing
-        calls only from the hub).'
+      $ref: ../common.yaml#/x-problem-codes/SIM_CALLER_NOT_HUB
     SIM_CREDENTIAL_INVALID:
-      status: 401
-      when: X-Sim-Api-Key missing, unknown, revoked or issued for another profile; the simulated stand-in for the provider's
-        own credential check.
+      $ref: ../common.yaml#/x-problem-codes/SIM_CREDENTIAL_INVALID
     SIM_CREDENTIAL_MFI_MISMATCH:
-      status: 403
-      when: A field naming the account holder (short code, account, sender ID, institution code, policy) does not belong to
-        the MFI of the credential.
+      $ref: ../common.yaml#/x-problem-codes/SIM_CREDENTIAL_MFI_MISMATCH
     SIM_UNKNOWN_PROFILE:
-      status: 404
-      when: The profile in the base path is not configured in this environment.
+      $ref: ../common.yaml#/x-problem-codes/SIM_UNKNOWN_PROFILE
     SIM_UNKNOWN_ACCOUNT:
-      status: 404
-      when: The short code, account or list named does not exist at this provider.
+      $ref: ../common.yaml#/x-problem-codes/SIM_UNKNOWN_ACCOUNT
     SIM_DUPLICATE_REFERENCE:
-      status: 409
-      when: The provider-side reference (OriginatorConversationID, endToEndId, clientReference, fileName for the period) was
-        already used with different content; providers deduplicate on their own reference as well as on Idempotency-Key.
+      $ref: ../common.yaml#/x-problem-codes/SIM_DUPLICATE_REFERENCE
     SIM_OPERATION_NOT_SUPPORTED:
-      status: 501
-      when: 'The profile''s finality rules have no such operation, e.g. a status query on a SIM-MM profile with `status_query:
-        NOT_AVAILABLE` (SIM-010).'
+      $ref: ../common.yaml#/x-problem-codes/SIM_OPERATION_NOT_SUPPORTED
     SIM_STATEMENT_NOT_READY:
-      status: 409
-      when: The statement day has not closed in simulated time, or the statement-delay option holds it back one day (§19.4).
+      $ref: ../common.yaml#/x-problem-codes/SIM_STATEMENT_NOT_READY
     SIM_OUTAGE_ACTIVE:
-      status: 503
-      when: An outage window is open for the profile (POST /outages); every call fails fast (SIM-004). Retry-After gives the
-        window end when known.
-    SIM_PROVIDER_UNAVAILABLE:
-      status: 503
-      when: Scenario outcome PROVIDER_UNAVAILABLE for this call (e.g. SIM-NIDA 9004, SIM-CRB 9012).
+      $ref: ../common.yaml#/x-problem-codes/SIM_OUTAGE_ACTIVE
     SIM_PROVIDER_ERROR:
-      status: 500
-      when: Scenario outcome HTTP_5XX; the status is the rule's http_status (500 to 599, default 500).
+      $ref: ../common.yaml#/x-problem-codes/SIM_PROVIDER_ERROR
   x-finality-profiles:
     sim-mpesa:
       final_callback_statuses:

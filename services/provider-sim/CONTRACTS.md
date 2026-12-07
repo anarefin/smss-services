@@ -14,6 +14,7 @@ Base path: `/api/provider-sim/v1/...`. SRS §19.5 `/sim/v1/X` is served at `/api
 
 | File | Content |
 |---|---|
+| `contracts/common.yaml` | Shared components, defined once: `ProblemDetail`, `Money`, `SignedMoney` and the catalogue of problem codes the provider surfaces may answer (`source: chassis` or `provider-sim`); referenced by `openapi.yaml` and every `providers/*.yaml` |
 | `contracts/openapi.yaml` | OpenAPI 3.1, base path `/api/provider-sim/v1`: the control and inspection API (every §19.5 path plus the derived SIM-006 paths below) and `POST /events`; problem-code catalogue in `components.x-problem-codes`, per-operation codes in `x-problem-codes` |
 | `contracts/providers/nida.yaml` | SIM-NIDA, base `/providers/nida`: demographic and biometric verification (IdentityVerification) |
 | `contracts/providers/crb.yaml` | SIM-CRB-A/B, base `/providers/crb/{profile}`: enquiry + PDF report, monthly data file with acceptance / rejection files, dispute resolution (CreditBureauEnquiry, CreditBureauFile) |
@@ -31,7 +32,7 @@ Base path: `/api/provider-sim/v1/...`. SRS §19.5 `/sim/v1/X` is served at `/api
 
 ### Control and inspection endpoints (CC-005)
 
-All under `/api/provider-sim/v1`, callers `sim_operator` (role) and the `test-automation` client only; provider-sim is absent in production. Every state-changing POST and PATCH requires `Idempotency-Key`; errors are RFC 9457 problem+json with stable codes; lists are cursor-paginated (`?limit&cursor`, max 500, `{items, next_cursor}`); MFI-scoped operations take `mfi` and must match the token's `mfi_id` when present. Every action is audited.
+All under `/api/provider-sim/v1`, callers `sim_operator` (role) and the `test-automation` client only; provider-sim is absent in production. Every state-changing POST and PATCH requires `Idempotency-Key`; errors are RFC 9457 problem+json with stable codes; lists are cursor-paginated (`?limit&cursor`, max 500, `{items, next_cursor}`); Tenancy: every MFI-scoped operation takes the `mfi` query parameter (`components.parameters.Mfi`); sim_operator users and the test-automation client are platform-level callers and may address any MFI; a caller whose token carries `mfi_id` must name that MFI, otherwise `404 MFI_SCOPE_MISMATCH` (other tenants are not disclosed, institution-iam precedent); the tenant is never taken from a body. The four DELETEs (`/rules`, `/rules/{ruleId}`, `/overrides/{overrideId}`, `/outages/{outageId}`) are naturally idempotent and take no Idempotency-Key (§18.1 covers POST and PATCH). "Operation not supported" is one code everywhere, `SIM_OPERATION_NOT_SUPPORTED` (422 in the control API, 501 on the provider surfaces). Every action is audited.
 
 | Area | Endpoints (§19.5 rows in bold) |
 |---|---|
@@ -61,6 +62,10 @@ SIM-MM finality rules (SIM-010, configuration [Default]):
 | sim-airtel | ResultCode 0 / non-zero | no | yes | available | 6 h | T+0 | 18:00 |
 | sim-halopesa | none (callback provisional) | no | no | available | 7 days | T+1 | 00:00 |
 | sim-azampesa | ResultCode 0 / non-zero | no | yes | not available | 48 h | T+2 | 21:00 |
+
+On a profile without a status query the seeded §19.4 payout triggers settle from the statement instead (table in `providers/mm.yaml` and `openapi.yaml` info): 903 succeeded and settled by the next wallet statement; 904 failed, no statement line; 907 callback held until after the statement containing the payout is available; 910 unsigned callback rejected by the hub, settled by the statement. No seeded rule resolves to `SIM_OPERATION_NOT_SUPPORTED`.
+
+**For integration-hub (callback dedupe).** Callbacks are provider-shaped and carry no SMSS `Idempotency-Key`. Each delivery has its own `X-Sim-Delivery-Id`; a duplicate callback (§19.4 906) is a new delivery with the same body and provider transaction id. The hub's callback intake must not run the chassis IdempotencyFilter on these deliveries and must deduplicate on the provider transaction id (`TransactionID`, `TransID`, `bankReference` / `entryReference`, `messageId`, …). Every success callback carries the provider transaction id and the value date.
 
 ## Events this package publishes
 
@@ -111,4 +116,5 @@ Recorded here, not solved; each needs a decision or another package's contract. 
 - **Clock access for test automation.** SIM-007 / OI-26 allow only the sim_operator role to advance time, and qa-e2e (D-19) advances time through the `test-automation` client; the contract assumes that client's service account carries the sim_operator realm role. Needs confirmation by institution-iam (Keycloak realm) and the product owner.
 - **Interim formats (SIM-011, OI-04, OI-12, OI-14, OI-25).** The structures in `contracts/formats/` are SMSS proposals until BoT, the bureaux and the FIU issue specifications; the BoT return file is a JSON structure carrying template-defined sheet / line / column codes (FR-CMP-003), the CRB file is JSON and the STR is goAML-style XML. Content (reg. 35(6) borrower fields, STR indicators) needs review by compliance-reporting and aml when they adopt CC-005.
 - **Bank profiles and list ids.** Seeded bank profiles `sim-bank-a`, `sim-bank-b` and list ids `un-consolidated`, `fiu-designations`, `pep-tz` are [Default] configuration; real bank names are not used.
+- **BoT return templates for SIM-BOT (FR-CMP-003).** `formats/bot-returns/1.0.0/bot-return.schema.json` carries `header.returnCode` and `header.templateVersion`, and SIM-BOT checks that the template version is one it holds (rejection `TEMPLATE_UNKNOWN`). Open: how SIM-BOT obtains compliance-reporting's return templates (templates are data owned by compliance-reporting; SIM-001 forbids provider-sim reading another schema or calling anything but the hub), e.g. templates published as contract files, seeded from the same repository files, or loaded through the console. Until decided, SIM-BOT validates structure only and accepts any templateVersion it is seeded with.
 - **Screen map (G8).** The derived listing endpoints follow SPEC.md SIM-006 and web-workspace#23; web-workspace#01 has not published its screen map. Screens that need more get them by a change request and a later CC.

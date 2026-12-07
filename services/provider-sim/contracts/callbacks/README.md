@@ -30,12 +30,17 @@ The provider surfaces that trigger them list them under `webhooks` (`../provider
   that endpoint is published by integration-hub (integration-hub#01), not here (SIM-001: the only outbound call).
 - Transport: `POST`, `Content-Type: application/json`, with provider-sim's Keycloak client-credentials JWT
   (`Authorization: Bearer`, D-14).
-- Headers on every callback:
-  - `Idempotency-Key` and `X-Sim-Callback-Id`: the same UUID, one per logical callback (§18.1).
+- Callbacks are provider-shaped and carry **no SMSS `Idempotency-Key`**. Headers on every callback:
+  - `X-Sim-Delivery-Id`: UUID, one per delivery; retries of the same delivery reuse it.
   - `X-Sim-Profile`: the sending profile, e.g. `sim-mpesa`.
   - `X-Sim-Credential-Id`: id (never the secret) of the MFI's credential for the profile; tells the hub which MFI.
   - `X-Sim-Timestamp`: Unix seconds from the simulated clock (SIM-007).
   - `X-Sim-Signature`: `sha256=<hex>`.
+- Deduplication is the hub adapter's job, on the provider transaction id in the body (`TransactionID`, `TransID`,
+  `paymentId`/`bankReference`, `entryReference`, `messageId`, `submissionId`, `claimNumber`, …), as with a real
+  provider. The hub's callback intake must therefore not run the chassis IdempotencyFilter on these deliveries.
+- Every success callback carries the provider transaction id and the value date (enforced by `if`/`then` in the
+  schemas, e.g. `mm-payout-result.json` final success, `bank-transfer-status.json` ACSC).
 - Any 2xx acknowledges. Anything else is retried, [Default] 5 attempts with exponential back-off from 30 s on the
   simulated clock, unless the scenario drops the callback. Every attempt is in the callback log
   (`GET /api/provider-sim/v1/callbacks`).
@@ -51,15 +56,16 @@ X-Sim-Signature = "sha256=" + lower_hex( HMAC-SHA256( key = secret(mfi, profile)
   item (`../../CONTRACTS.md`, OPEN-QUESTIONS provider-sim #06).
 - The hub verifies the signature with a constant-time compare and rejects a timestamp more than 300 s [Default] away
   from its chassis clock. Both sides read the same simulated time (SIM-007; propagation is an open item).
-- A duplicate callback (§19.4 trigger 906, outcome DUPLICATE_CALLBACK) repeats the same `X-Sim-Callback-Id`,
-  timestamp, signature and body byte-for-byte.
+- A duplicate callback (§19.4 trigger 906, outcome DUPLICATE_CALLBACK) is a second delivery: new
+  `X-Sim-Delivery-Id` (and timestamp and signature), the same body and therefore the same provider transaction id.
+  It reaches the hub adapter, which must recognise it by the provider transaction id.
 
 ## Scenario variants (SIM-004)
 
 | Outcome | What the hub receives |
 |---|---|
 | normal | signed, schema-valid body |
-| DUPLICATE_CALLBACK | the same callback twice |
+| DUPLICATE_CALLBACK | the same body twice, as two deliveries with different `X-Sim-Delivery-Id` |
 | LATE_CALLBACK | the callback after a status query has already resolved the operation (§19.4 907) |
 | OUT_OF_ORDER_CALLBACKS | a later callback (e.g. reversal, final) before an earlier one (interim, original) |
 | MALFORMED_CALLBACK | a body that does not match the schema, or a wrong signature |
