@@ -1,0 +1,2573 @@
+# rule-engine OpenAPI 3.1 contract (CC-007). Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: rule-engine API
+  version: 1.0.0
+  summary: Dated, versioned regulatory parameters by jurisdiction and provider type, maker-checker activation, the
+    synchronous evaluate API, the explain API for screens, upcoming-rule visibility and MFI tightening.
+  description: |-
+    Published by rule-engine (CC-007). Requirements FR-SHR-010 (rule fields), FR-SHR-011 (maker-checker activation,
+    MFI tightening), FR-SHR-012 (rule key and version on every decision), FR-SHR-013 (evaluate p95 < 50 ms, explain
+    API), FR-SHR-014 (future-dated rules visible with a countdown); SHARED-CORE §4 and §4.2 (Mainland rule set),
+    §17.2, NFR-PERF-002; decisions D-03, D-04, D-09, D-12, D-14, D-23, D-24; proposals G1, G8. Conventions follow
+    SRS §18.1 and smss-chassis `public-api.md` (HTTP conventions):
+
+    - **Model.** A *rule* is a stable `rule_key` (for example `BR-COL-001`; a §4.2 row holding several parameters
+      uses sub-keys `<row id>.<PARAM>`, e.g. `BR-INS-005.ROTATION_MAX_YEARS`) with a category, a `value_type` and the
+      services that enforce it. A *rule version* holds the FR-SHR-010 fields: rule key, jurisdiction
+      (`TZ-MAINLAND`, `TZ-ZANZIBAR`), provider types, value or table, unit, source citation, effective from/to,
+      approval reference, created by and approved by; plus its bilingual texts, an optional check and the
+      `mfi_may_tighten` flag. Version numbers are gapless per `rule_key` across jurisdictions, so `rule_key` +
+      `rule_version` identifies exactly one version: that pair is what callers record (FR-SHR-012). Approved
+      versions of one rule never overlap in effective period for the same jurisdiction and provider type.
+      `effective_from` is inclusive, `effective_to` exclusive (null = open-ended); dates are business dates in EAT
+      on the smss-chassis clock (simulated time when enabled, SIM-007). Zanzibar versions loaded with Mainland values
+      carry `pending_confirmation: true` (OI-02), and every response that applies or shows them says so.
+
+    - **Tenancy.** Platform rules and their versions are platform reference data (FR-PLT-014): smss-chassis G1
+      global tables (`GlobalTableRegistry`, `globalTableMigrationSql`: no `mfi_id`, readable by every tenant,
+      written only by rule-engine's platform writer role). MFI tightenings are tenant-scoped rows (`mfi_id NOT NULL`,
+      forced RLS). The tenant comes from the token's `mfi_id` claim only; no operation takes `mfi_id` as a path or
+      query parameter and no request schema has an `mfi_id` member: a body that carries one is refused with
+      `400 MFI_ID_NOT_ACCEPTED` and nothing is stored. A tightening of another MFI is `404 NOT_FOUND`. For a token
+      with `mfi_id`, the MFI's jurisdiction and provider type are taken from the institution-iam tenant directory
+      (`jurisdiction_profile`, `provider_type`), never from the request. Platform-level callers (token without
+      `mfi_id`: SSE users and platform services such as sector-reports) name `jurisdiction` and `provider_type`
+      themselves on evaluate and see no tightening.
+
+    - **Who may do what.** Reads of rules, approved versions, explanations and upcoming versions: any authenticated
+      user or service client. Drafts, pending, returned, rejected and discarded versions: only the SSE compliance
+      administrator role (`sse-compliance-admin` [Default] role name, not yet in institution-iam's contract: see
+      open items); for everyone else they do not exist (`404 NOT_FOUND`, left out of lists). Platform rule
+      administration: `sse-compliance-admin` with a token without `mfi_id`. MFI tightening: `mfi-admin` of the
+      token's MFI (SHARED-CORE §3.2, "parameters within platform limits", approved by a second admin). Evaluate:
+      service clients (client credentials, D-14). Wrong role on an administrative call: `403 RULE_ADMIN_ROLE_REQUIRED`.
+
+    - **Maker-checker (FR-SHR-011, D-24).** A rule version is drafted by one SSE compliance administrator and takes
+      effect only after a second, different SSE compliance administrator approves it ([Default]: maker plus one
+      checker, the two SSE compliance administrators of FR-SHR-011; see open items). `:submit` raises an
+      institution-iam approval task on behalf of the maker (`POST /api/institution-iam/v1/tasks`, type
+      `rule-engine.rule-version.activate`, business key `rule-engine:rule-version:<rule_version_id>`, deep link
+      `/admin/rules/<rule_key>/versions/<version>`). An MFI tightening raises an MFI task (type
+      `rule-engine.tightening.activate`, business key `rule-engine:tightening:<tightening_id>`, deep link
+      `/settings/rules/<rule_key>/tightenings/<tightening_version>`) approved by a second `mfi-admin`. The decision
+      arrives as `institution.TaskDecided` on `POST /events`. Before acting rule-engine checks that (1) the envelope
+      `mfi_id` is the tightening's tenant, or, for a rule version, that the task was raised as a platform task;
+      (2) the payload `task_id` equals the stored `approval_ref`; (3) the record is still `PENDING_APPROVAL`;
+      (4) the approver (and any `on_behalf_of`) is not the maker; (5) its own guard still holds: no overlapping
+      approved version, and for a tightening, the value is still stricter than the platform value in force. If any
+      check fails it ignores the decision (the inbox row still commits) and raises `exception.Raised`
+      `RULE_DECISION_REJECTED` (D-04). `approved` sets the version to `APPROVED`, records `approval_ref` and
+      `approved_by`, ends the previous overlapping version at the new `effective_from`, writes the audit record and
+      emits `rule.RuleVersionApproved` (`events/RuleVersionApproved.json`) in the same transaction; `rejected` and
+      `returned` set `REJECTED` / `RETURNED`. An approval processed after the requested `effective_from` makes the
+      version effective from the approval business date; the requested date stays in `requested_effective_from`
+      ([Default]: never back-dated). A pending, returned or rejected version is never applied by evaluate.
+
+    - **Tightening (FR-SHR-011).** Only a rule version marked `mfi_may_tighten` can be tightened, and only in its
+      `tighten.direction` (e.g. `HIGHER_IS_STRICTER` for a notice period, `LOWER_IS_STRICTER` for a response
+      deadline); a looser or equal value, or any value for a rule not so marked, is refused with
+      `422 RULE_BLOCKED` carrying the platform `rule_key` and `rule_version`. When a new platform version takes
+      effect, an approved tightening carries over if it is still stricter than the new platform value; otherwise it
+      lapses at that date (status `LAPSED`, audit record and `exception.Raised` `RULE_TIGHTENING_LAPSED` for the
+      MFI). Evaluate applies the stricter of the platform value and the MFI's tightening.
+
+    - **Evaluate (FR-SHR-012, FR-SHR-013).** `POST /evaluate` takes rule keys, optional facts and an optional
+      `as_of` date and returns, for every rule key, the version applied (`rule_key`, `rule_version`), its value and,
+      when the request supplied the fact the version checks, `PASS` or `BLOCK`. It reads approved versions from an
+      in-memory cache invalidated on approval, writes nothing, calls nothing synchronously on the hot path
+      (tenant-directory data is cached) and is designed for p95 under 50 ms (NFR-PERF-002). A blocked decision is a
+      `200` with `decision: BLOCK`, not an error: the calling service refuses its own request with
+      `422 RULE_BLOCKED` carrying the blocking `rule_key` and `rule_version` (chassis), and its screens call the
+      explain API.
+
+    - **Writes.** Every state-changing POST and PATCH requires `Idempotency-Key` (UUID, 7 days [Default]; a replay
+      returns the stored response with `Idempotent-Replayed: true`; reuse with another request or principal is
+      `409 IDEMPOTENCY_CONFLICT`). Two POSTs take no key: `POST /evaluate`, which stores and changes nothing (only
+      the in-memory usage counter of D-23; a repeat with the same `as_of` gives the same answer), and `POST /events`
+      (the smss-chassis inbox, idempotent by the envelope `event_id`). Draft updates use `If-Match` with the
+      version's `row_version` (§18.1). There is no DELETE and no change to a submitted version: a correction is a
+      new version.
+
+    - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
+      `components.x-problem-codes` (`source: chassis` marks codes emitted by smss-chassis) and each operation lists
+      only the codes it can return in `x-problem-codes`. Title, detail and explanation texts follow
+      `Accept-Language` (`sw` Kiswahili, anything else English).
+
+    - **Lists.** Cursor pagination `?limit&cursor` (1..500, default 50), response `{items, next_cursor}`, explicit
+      filters, no unbounded queries (G8; web-workspace#21, #22).
+
+    - **Values.** Decimal values (rates, ratios, amounts) are JSON strings, never JSON numbers; money as strings
+      with two decimals (§18.1); integers (days, counts, years) are JSON integers. Timestamps UTC with offset;
+      members snake_case.
+
+    - **Events.** rule-engine publishes `rule.RuleVersionApproved` (D-12) and, with the smss-chassis schemas,
+      `exception.Raised` / `exception.Resolved` (D-04), `platform.UsageReported` (D-23, meter
+      `rule-engine.evaluations` [Default]) and audit records (D-03). It consumes `institution.TaskDecided` (D-24)
+      and `exceptions.StatusChanged` (D-04).
+
+    - **x-callers** names the intended callers (Keycloak roles or client ids); it documents, the token decides.
+servers:
+- url: /api/rule-engine/v1
+  description: Base path (§18.1), behind APISIX.
+security:
+- keycloak: []
+tags:
+- name: Evaluate
+- name: Rules
+- name: Rule administration
+- name: MFI tightening
+- name: Event inbox
+paths:
+  /evaluate:
+    post:
+      operationId: evaluateRules
+      summary: Evaluate rules against facts (rule keys + facts → decision + rule versions)
+      tags:
+      - Evaluate
+      description: |-
+        For each requested rule key, selects the approved version in force on `as_of` (default: today's business
+        date on the chassis clock) for the caller's jurisdiction and provider type, applies the MFI's approved
+        tightening if any (stricter value wins), and returns the value. If `facts` holds the fact named in the
+        version's `check.fact`, the check is applied and the result is `PASS` or `BLOCK` (with a `reason_code`);
+        otherwise the result is `VALUE` and the caller applies the value itself (for example a rounding unit passed
+        to smss-loan-math as a `RuleValue`). `LOOKUP` checks (band tables) return the matching row in
+        `lookup_result`. `decision` is `BLOCK` if any result is `BLOCK`, else `ALLOW`. Every result carries
+        `rule_key` and `rule_version` (and the tightening version when one applied); the caller records them on its
+        decision (FR-SHR-012).
+
+        For a token with `mfi_id`, jurisdiction and provider type come from the tenant directory and the request
+        must not send them; a platform-level token must send both (`400 EVALUATION_CONTEXT_INVALID` otherwise).
+        Changes nothing and takes no `Idempotency-Key`. At most 50 rule keys per call [Default].
+
+        Requirements: FR-SHR-012, FR-SHR-013, NFR-PERF-002.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `MFI_ID_NOT_ACCEPTED`,
+        `EVALUATION_CONTEXT_INVALID`, `UNKNOWN_RULE_KEY`, `NO_RULE_VERSION_IN_FORCE`, `FACT_INVALID`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - customer-origination
+      - loan-servicing
+      - collections
+      - finance
+      - compliance-reporting
+      - aml
+      - institution-iam
+      - exceptions-recon
+      - notifications
+      - migration-service
+      - sector-reports
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - MFI_ID_NOT_ACCEPTED
+      - EVALUATION_CONTEXT_INVALID
+      - UNKNOWN_RULE_KEY
+      - NO_RULE_VERSION_IN_FORCE
+      - FACT_INVALID
+      - INTERNAL_ERROR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluateRequest'
+            examples:
+              recoveryNotice:
+                summary: collections checks the recovery notice period
+                value:
+                  rule_keys:
+                  - BR-COL-001
+                  facts:
+                    notice_days_elapsed: 10
+                  as_of: '2026-12-07'
+      responses:
+        '200':
+          description: Evaluated. A BLOCK is a decision, not an error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /rules:
+    get:
+      operationId: listRules
+      summary: List and search rules
+      tags:
+      - Rules
+      description: |-
+        The rule catalogue with, per rule, a summary of the approved version in force today for the requested
+        jurisdiction and provider type (for an MFI token, defaulting to the MFI's own) and whether an approved
+        future-dated version exists. Requirements: FR-SHR-010, FR-SHR-014 (G8, web-workspace#21).
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (any MFI or SSE user)
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - name: q
+        in: query
+        required: false
+        description: Case-insensitive search in rule key and title (en and sw).
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 100
+      - name: category
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Category'
+      - $ref: '#/components/parameters/JurisdictionFilter'
+      - $ref: '#/components/parameters/ProviderTypeFilter'
+      - name: enforced_by
+        in: query
+        required: false
+        description: Rules enforced by this service.
+        schema:
+          $ref: '#/components/schemas/ServiceName'
+      - name: mfi_may_tighten
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: has_upcoming
+        in: query
+        required: false
+        description: Only rules with an approved version whose effective_from is after today.
+        schema:
+          type: boolean
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createRule
+      summary: Define a new rule key
+      tags:
+      - Rule administration
+      description: |-
+        Defines a rule key (category, value type, enforcing services). A rule has no effect until a version of it
+        is approved, so defining one needs no approval; it writes an audit record. Used for keys outside the §4.2
+        seed, e.g. [Default] parameters that other services read from the rule engine.
+
+        Requirements: FR-SHR-010.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `RULE_KEY_EXISTS`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - sse-compliance-admin
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RULE_ADMIN_ROLE_REQUIRED
+      - MFI_ID_NOT_ACCEPTED
+      - RULE_KEY_EXISTS
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleCreate'
+      responses:
+        '201':
+          description: Defined.
+          headers:
+            Location:
+              description: /api/rule-engine/v1/rules/{ruleKey}
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /rules/{ruleKey}:
+    get:
+      operationId: getRule
+      summary: Read one rule
+      tags:
+      - Rules
+      description: |-
+        Requirements: FR-SHR-010.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/JurisdictionFilter'
+      - $ref: '#/components/parameters/ProviderTypeFilter'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /rules/{ruleKey}/versions:
+    get:
+      operationId: listRuleVersions
+      summary: List the versions of a rule
+      tags:
+      - Rules
+      description: |-
+        Newest version first. Callers without `sse-compliance-admin` see only `APPROVED` versions; `status` other
+        than `APPROVED` from them is `400 VALIDATION_FAILED`. Requirements: FR-SHR-010, FR-SHR-014 (G8).
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/JurisdictionFilter'
+      - $ref: '#/components/parameters/ProviderTypeFilter'
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RuleVersionStatus'
+      - name: effective_on
+        in: query
+        required: false
+        description: Only versions in force on this date.
+        schema:
+          $ref: '#/components/schemas/Date'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/RuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: draftRuleVersion
+      summary: Draft a new rule version
+      tags:
+      - Rule administration
+      description: |-
+        Stores a `DRAFT` version with the next version number of the rule. The value must match the rule's
+        `value_type` and the unit (`422 RULE_VALUE_INVALID`, with `errors[]`); both language texts are required.
+        A draft has no effect and is not visible outside the SSE compliance administrators. Writes an audit record
+        (CREATE). Requirements: FR-SHR-010, FR-SHR-011.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `NOT_FOUND`,
+        `RULE_VALUE_INVALID`, `INTERNAL_ERROR`.
+      x-callers:
+      - sse-compliance-admin
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RULE_ADMIN_ROLE_REQUIRED
+      - MFI_ID_NOT_ACCEPTED
+      - NOT_FOUND
+      - RULE_VALUE_INVALID
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleVersionDraft'
+      responses:
+        '201':
+          description: Draft stored.
+          headers:
+            Location:
+              description: /api/rule-engine/v1/rules/{ruleKey}/versions/{version}
+              schema:
+                type: string
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /rules/{ruleKey}/versions/{version}:
+    get:
+      operationId: getRuleVersion
+      summary: Read one rule version
+      tags:
+      - Rules
+      description: |-
+        Any caller may read an `APPROVED` version (also ended ones, so past decisions can be re-explained); other
+        statuses only `sse-compliance-admin`. Returns `ETag` (the `row_version`).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/RuleVersionNumber'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateRuleVersionDraft
+      summary: Change a draft (or returned) rule version
+      tags:
+      - Rule administration
+      description: |-
+        Only in status `DRAFT` or `RETURNED` (`409 INVALID_TRANSITION` otherwise), only by an SSE compliance
+        administrator, with `If-Match: <row_version>`. A `RETURNED` version goes back to `DRAFT`. Members left out
+        are unchanged. Writes an audit record (UPDATE, before/after). Requirements: FR-SHR-011.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `NOT_FOUND`,
+        `INVALID_TRANSITION`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `RULE_VALUE_INVALID`, `INTERNAL_ERROR`.
+      x-callers:
+      - sse-compliance-admin
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RULE_ADMIN_ROLE_REQUIRED
+      - MFI_ID_NOT_ACCEPTED
+      - NOT_FOUND
+      - INVALID_TRANSITION
+      - IF_MATCH_REQUIRED
+      - VERSION_CONFLICT
+      - RULE_VALUE_INVALID
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/RuleVersionNumber'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleVersionPatch'
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /rules/{ruleKey}/versions/{version}:submit:
+    post:
+      operationId: submitRuleVersion
+      summary: Submit a draft rule version for approval
+      tags:
+      - Rule administration
+      description: |-
+        Moves a `DRAFT` version to `PENDING_APPROVAL` and raises the institution-iam approval task
+        (type `rule-engine.rule-version.activate`) on behalf of the caller, who becomes the maker. Refused when
+        `effective_from` is before today's business date (`422 EFFECTIVE_DATE_IN_PAST`), when the period overlaps
+        an approved or pending version for the same jurisdiction and any shared provider type, other than the
+        version it supersedes by starting later (`409 RULE_VERSION_OVERLAP`), or when institution-iam cannot take
+        the task (`503 APPROVAL_TASK_UNAVAILABLE`, nothing changed). Writes an audit record (SUBMIT).
+        Requirements: FR-SHR-011, D-24.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `NOT_FOUND`, `INVALID_TRANSITION`,
+        `RULE_VERSION_OVERLAP`, `EFFECTIVE_DATE_IN_PAST`, `RULE_VALUE_INVALID`, `APPROVAL_TASK_UNAVAILABLE`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - sse-compliance-admin
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RULE_ADMIN_ROLE_REQUIRED
+      - NOT_FOUND
+      - INVALID_TRANSITION
+      - RULE_VERSION_OVERLAP
+      - EFFECTIVE_DATE_IN_PAST
+      - RULE_VALUE_INVALID
+      - APPROVAL_TASK_UNAVAILABLE
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/RuleVersionNumber'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Pending approval.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /rules/{ruleKey}/versions/{version}:discard:
+    post:
+      operationId: discardRuleVersion
+      summary: Discard a draft or returned rule version
+      tags:
+      - Rule administration
+      description: |-
+        `DRAFT` or `RETURNED` → `DISCARDED` (kept, never deleted). Writes an audit record.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `NOT_FOUND`, `INVALID_TRANSITION`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - sse-compliance-admin
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RULE_ADMIN_ROLE_REQUIRED
+      - NOT_FOUND
+      - INVALID_TRANSITION
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/RuleVersionNumber'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Discarded.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /rules/{ruleKey}/versions/{version}/explanation:
+    get:
+      operationId: explainRuleVersion
+      summary: Explain a rule version to a user, citing the regulation
+      tags:
+      - Rules
+      description: |-
+        The read API screens use to explain why something was blocked (FR-SHR-013): the rule's title, statement,
+        the message to show when it blocks, the value as displayed, unit and source citation, in Kiswahili or
+        English per `Accept-Language` (`Content-Language` says which), plus the `pending_confirmation` notice when
+        flagged. Works for any `APPROVED` version, also one that has ended, so a past decision is re-explained
+        with the version it recorded. With `tightening_version` (MFI tokens only), the MFI's tightening that
+        applied is included; a tightening of another MFI is `404 NOT_FOUND`. Requirements: FR-SHR-013.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (any user)
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/RuleKey'
+      - $ref: '#/components/parameters/RuleVersionNumber'
+      - name: tightening_version
+        in: query
+        required: false
+        description: The MFI tightening version recorded with the decision, if one applied.
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            Content-Language:
+              schema:
+                $ref: '#/components/schemas/Language'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Explanation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /upcoming-rules:
+    get:
+      operationId: listUpcomingRuleVersions
+      summary: Approved future-dated rule versions with days remaining (countdown)
+      tags:
+      - Rules
+      description: |-
+        Approved versions whose `effective_from` is after today's business date, ordered by `effective_from`, with
+        `days_remaining` = `effective_from` − today on the chassis clock (follows simulated time). Visible from the
+        moment of approval; drafts and pending versions are never listed. For an MFI token the list is filtered to
+        the MFI's jurisdiction and provider type and also contains the MFI's own approved future-dated tightenings
+        (`scope: MFI_TIGHTENING`); a platform token filters with `jurisdiction` / `provider_type`. web-workspace
+        shows the countdown banner from this list. Requirements: FR-SHR-014 (G8).
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/JurisdictionFilter'
+      - $ref: '#/components/parameters/ProviderTypeFilter'
+      - name: rule_key
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RuleKey'
+      - name: within_days
+        in: query
+        required: false
+        description: Only versions taking effect within this many days.
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 3660
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/UpcomingRuleVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /effective-rules:
+    get:
+      operationId: listEffectiveRules
+      summary: The rule set that applies to the caller's MFI
+      tags:
+      - Rules
+      description: |-
+        MFI tokens only (`403 FORBIDDEN` for platform tokens). For each rule key (all, or the `rule_key` values
+        given), the value the MFI is evaluated under on `as_of` (default today): platform version and, if stricter,
+        the MFI's tightening, plus the next approved change if one is scheduled. Used by web-workspace#21 (rule list
+        for the MFI) and by collections to load its dfa-sync tables for an MFI that has no
+        `rule.RuleVersionApproved` history yet. Requirements: FR-SHR-011, FR-SHR-014 (G8, D-12).
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace
+      - collections
+      - every service
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - name: rule_key
+        in: query
+        required: false
+        description: Repeatable; at most 50.
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RuleKey'
+      - name: category
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Category'
+      - name: enforced_by
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/ServiceName'
+      - name: as_of
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Date'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/EffectiveRule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tightenings:
+    post:
+      operationId: requestTightening
+      summary: Request an MFI tightening (stricter value) of a rule
+      tags:
+      - MFI tightening
+      description: |-
+        Stores a `PENDING_APPROVAL` tightening for the token's MFI and raises an institution-iam MFI approval task
+        (type `rule-engine.tightening.activate`) on behalf of the caller (the maker); a second `mfi-admin` approves.
+        Checked against the platform version in force on `effective_from` for the MFI (recorded as
+        `base_rule_version`): if that version is not `mfi_may_tighten`, or the value is not stricter in its
+        `tighten.direction`, the request is refused with `422 RULE_BLOCKED` carrying that `rule_key` and
+        `rule_version`. `revert_to_platform: true` (no `value`) ends the MFI's tightening so the platform value
+        applies again; it also needs approval. One pending tightening per rule key and MFI
+        (`409 TIGHTENING_PENDING`). Writes an audit record. Requirements: FR-SHR-011, D-24.
+
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`,
+        `UNAUTHENTICATED`, `FORBIDDEN`, `RULE_ADMIN_ROLE_REQUIRED`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`,
+        `UNKNOWN_RULE_KEY`, `NO_RULE_VERSION_IN_FORCE`, `RULE_BLOCKED`, `RULE_VALUE_INVALID`,
+        `EFFECTIVE_DATE_IN_PAST`, `TIGHTENING_PENDING`, `APPROVAL_TASK_UNAVAILABLE`, `INTERNAL_ERROR`.
+      x-callers:
+      - mfi-admin
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RULE_ADMIN_ROLE_REQUIRED
+      - MFI_ID_NOT_ACCEPTED
+      - MFI_READ_ONLY
+      - UNKNOWN_RULE_KEY
+      - NO_RULE_VERSION_IN_FORCE
+      - RULE_BLOCKED
+      - RULE_VALUE_INVALID
+      - EFFECTIVE_DATE_IN_PAST
+      - TIGHTENING_PENDING
+      - APPROVAL_TASK_UNAVAILABLE
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TighteningRequest'
+      responses:
+        '201':
+          description: Pending approval.
+          headers:
+            Location:
+              description: /api/rule-engine/v1/tightenings/{tighteningId}
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tightening'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      operationId: listTightenings
+      summary: List the MFI's tightenings
+      tags:
+      - MFI tightening
+      description: |-
+        The token's MFI only; platform tokens get `403 FORBIDDEN`. Requirements: FR-SHR-011 (G8, web-workspace#21).
+
+        Stable problem codes: `VALIDATION_FAILED`, `INVALID_PAGINATION`, `UNAUTHENTICATED`, `FORBIDDEN`,
+        `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (MFI users)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - INVALID_PAGINATION
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      parameters:
+      - name: rule_key
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RuleKey'
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/TighteningStatus'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/CursorPage'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Tightening'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tightenings/{tighteningId}:
+    get:
+      operationId: getTightening
+      summary: Read one tightening of the MFI
+      tags:
+      - MFI tightening
+      description: |-
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INTERNAL_ERROR`.
+      x-callers:
+      - web-workspace (MFI users)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - NOT_FOUND
+      - INTERNAL_ERROR
+      parameters:
+      - name: tighteningId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tightening'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /events:
+    post:
+      operationId: receiveEvents
+      summary: Event inbox (cdc-relay delivery)
+      tags:
+      - Event inbox
+      description: |-
+        The smss-chassis inbox endpoint (`EventsEndpoint`, smss-chassis `public-api.md` "Inbox and POST /events"):
+        only the `cdc-relay` client-credentials token is accepted; the body is one §18.3 envelope
+        (`smss-chassis/events/EventEnvelope.json`); `204` only after the inbox row and the handler's work committed,
+        also for a redelivered `event_id` (idempotent by `event_id`, no `Idempotency-Key`); non-2xx when the handler
+        fails, so the relay retries. Unknown envelope and payload fields are ignored; unsubscribed event types are
+        acknowledged with `204` and not acted on.
+
+        Event types rule-engine acts on: `institution.TaskDecided` whose `source_service` is `rule-engine`
+        (approves, rejects or returns the rule version or tightening of the task's business key, D-24, only after
+        the five checks in the API description; a failed check is ignored with `204` and raises `exception.Raised`
+        `RULE_DECISION_REJECTED`) and `exceptions.StatusChanged` for exceptions rule-engine raised (D-04).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+      x-callers:
+      - cdc-relay
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../libs/smss-chassis/contracts/events/EventEnvelope.json
+      responses:
+        '204':
+          description: Committed to the inbox (or a redelivery).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    keycloak:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Keycloak realm smss access token (FR-SHR-020/021): users via OIDC code + PKCE through the web-workspace
+        BFF; services via client credentials (D-14). Claims used: sub, mfi_id (absent for platform-level callers), roles,
+        azp (calling service).'
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'UUID chosen by the caller, required on every state-changing POST and PATCH (§18.1; not on /evaluate or
+        /events). A replay returns the stored response with Idempotent-Replayed: true; reuse with another request or by
+        another principal gives 409 IDEMPOTENCY_CONFLICT. Kept 7 days [Default].'
+      schema:
+        type: string
+        format: uuid
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 'The row_version read with the draft (§18.1). Missing: 428 IF_MATCH_REQUIRED; stale: 412 VERSION_CONFLICT.'
+      schema:
+        type: string
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      required: false
+      description: sw gives Kiswahili, anything else English.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size 1..500 (default 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque next_cursor from the previous page; the other query parameters must be unchanged.
+      schema:
+        type: string
+    RuleKey:
+      name: ruleKey
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/RuleKey'
+    RuleVersionNumber:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    JurisdictionFilter:
+      name: jurisdiction
+      in: query
+      required: false
+      description: For an MFI token defaults to the MFI's jurisdiction.
+      schema:
+        $ref: '#/components/schemas/Jurisdiction'
+    ProviderTypeFilter:
+      name: provider_type
+      in: query
+      required: false
+      description: For an MFI token defaults to the MFI's provider type. Matches versions listing it or '*'.
+      schema:
+        $ref: '#/components/schemas/ProviderType'
+  headers:
+    IdempotentReplayed:
+      description: true when the response is a replay of a stored one.
+      schema:
+        type: string
+        enum:
+        - 'true'
+    ETag:
+      description: The row_version of the rule version, for If-Match.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: 'See the operation''s x-problem-codes: VALIDATION_FAILED, INVALID_PAGINATION, IDEMPOTENCY_KEY_REQUIRED,
+        MFI_ID_NOT_ACCEPTED, EVALUATION_CONTEXT_INVALID.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unauthenticated:
+      description: 'UNAUTHENTICATED (WWW-Authenticate: Bearer).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: 'See the operation''s x-problem-codes: FORBIDDEN, RULE_ADMIN_ROLE_REQUIRED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: NOT_FOUND (also for a non-approved version the caller may not see, or a tightening of another MFI; never
+        reveals they exist).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Conflict:
+      description: 'See the operation''s x-problem-codes: IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, RULE_KEY_EXISTS,
+        RULE_VERSION_OVERLAP, TIGHTENING_PENDING, MFI_READ_ONLY.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    PreconditionFailed:
+      description: VERSION_CONFLICT (stale If-Match).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    PreconditionRequired:
+      description: IF_MATCH_REQUIRED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unprocessable:
+      description: 'See the operation''s x-problem-codes: RULE_BLOCKED (with rule_key and rule_version), UNKNOWN_RULE_KEY,
+        NO_RULE_VERSION_IN_FORCE, FACT_INVALID, RULE_VALUE_INVALID, EFFECTIVE_DATE_IN_PAST.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    InternalError:
+      description: INTERNAL_ERROR.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    ServiceUnavailable:
+      description: APPROVAL_TASK_UNAVAILABLE (Retry-After may be set); nothing was changed.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+    MfiId:
+      type: string
+      format: uuid
+      readOnly: true
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+      description: 'Tenant id: platform-issued UUIDv7 (FR-PLT-004), read-only, taken from the token. Never accepted in a
+        request (400 MFI_ID_NOT_ACCEPTED).'
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC timestamp with offset.
+      examples:
+      - '2026-12-07T07:30:00Z'
+    Date:
+      type: string
+      format: date
+      description: Business date (EAT), ISO-8601.
+      examples:
+      - '2026-12-07'
+    Decimal:
+      type: string
+      pattern: ^-?[0-9]{1,16}(\.[0-9]{1,8})?$
+      description: Decimal as a string (never a JSON number), e.g. "0.05" or "20000000.00".
+    RuleKey:
+      type: string
+      pattern: ^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\.[A-Z0-9_]+)*$
+      maxLength: 80
+      description: Stable rule key; §4.2 rule ID (e.g. BR-COL-001), with a .PARAM suffix for a row holding several
+        parameters (e.g. BR-INS-005.ROTATION_MAX_YEARS).
+      examples:
+      - BR-COL-001
+    Category:
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]*$
+      maxLength: 30
+      description: Rule group, e.g. MEM, ORG, LSV, COL, FIN, CMP, INS (the §4.2 prefixes) or PLT for platform [Default]
+        parameters.
+    Jurisdiction:
+      type: string
+      enum:
+      - TZ-MAINLAND
+      - TZ-ZANZIBAR
+      description: SHARED-CORE §4. institution-iam's jurisdiction_profile (tz-mainland, tz-zanzibar) maps to these upper-case
+        codes.
+    ProviderType:
+      type: string
+      pattern: ^[a-z][a-z0-9_]*$
+      maxLength: 60
+      description: Tier 2 provider type code as on the MFI record in institution-iam (ProviderType). See open items on the
+        provider-type list.
+    ProviderTypeOrAll:
+      type: string
+      pattern: ^([a-z][a-z0-9_]*|\*)$
+      maxLength: 60
+      description: A provider type code, or '*' for every provider type.
+    ServiceName:
+      type: string
+      pattern: ^[a-z][a-z0-9-]*$
+      maxLength: 60
+      description: Package name from the root CLAUDE.md table (= Keycloak client id).
+    Language:
+      type: string
+      enum:
+      - en
+      - sw
+    LocalisedText:
+      type: object
+      description: English and Kiswahili text (NFR-USE-001); both required.
+      required:
+      - en
+      - sw
+      properties:
+        en:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        sw:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    ValueType:
+      type: string
+      enum:
+      - DECIMAL
+      - MONEY
+      - INTEGER
+      - BOOLEAN
+      - CODE
+      - CODE_LIST
+      - DURATION
+      - TABLE
+      description: |-
+        Shape of `value`: DECIMAL — Decimal string (rates and ratios as fractions, e.g. "0.05"); MONEY — TZS string
+        with two decimals; INTEGER — JSON integer (days, counts, years); BOOLEAN; CODE — one code string; CODE_LIST —
+        array of code strings (e.g. required fields, banned fee types); DURATION — ISO-8601 duration string (e.g. P72H);
+        TABLE — TableValue (e.g. classification bands, provision rates).
+    Unit:
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]*$
+      maxLength: 30
+      description: Unit of the value, e.g. TZS, FRACTION, CALENDAR_DAYS, WORKING_DAYS, HOURS, MONTHS, YEARS, COUNT,
+        NONE. For a TABLE each column carries its own unit; the version unit is NONE.
+    RuleValue:
+      description: The value or table, shaped by value_type. Decimals and money are strings (Decimal); JSON numbers with
+        a fraction are never used. CODE and DURATION are strings, CODE_LIST an array of strings, TABLE a TableValue.
+      anyOf:
+      - $ref: '#/components/schemas/Decimal'
+      - type: string
+      - type: integer
+      - type: boolean
+      - type: array
+        items:
+          type: string
+      - $ref: '#/components/schemas/TableValue'
+    TableValue:
+      type: object
+      description: Value of a TABLE rule. Cells follow the column type (DECIMAL and MONEY as strings).
+      required:
+      - columns
+      - rows
+      properties:
+        columns:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+            - name
+            - type
+            properties:
+              name:
+                type: string
+                pattern: ^[a-z][a-z0-9_]*$
+              type:
+                type: string
+                enum:
+                - DECIMAL
+                - MONEY
+                - INTEGER
+                - BOOLEAN
+                - CODE
+              unit:
+                $ref: '#/components/schemas/Unit'
+        rows:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties:
+              type:
+              - string
+              - integer
+              - boolean
+              - 'null'
+      examples:
+      - columns:
+        - name: class
+          type: CODE
+        - name: from_dpd
+          type: INTEGER
+          unit: CALENDAR_DAYS
+        - name: to_dpd
+          type: INTEGER
+          unit: CALENDAR_DAYS
+        rows:
+        - class: CURRENT
+          from_dpd: 0
+          to_dpd: 5
+        - class: LOSS
+          from_dpd: 91
+          to_dpd: null
+    Check:
+      type: object
+      description: |-
+        How evaluate checks a fact against the value. Without a check (or when the fact is not supplied) evaluate
+        returns the value (outcome VALUE). Operators: LTE / LT / GTE / GT / EQ / NE (fact compared with value:
+        PASS when "fact <op> value" holds); IN / NOT_IN (fact in CODE_LIST); INCLUDES_ALL (fact array contains every
+        value item, e.g. mandatory fields); IS_TRUE / IS_FALSE (fact boolean, value ignored); LOOKUP (TABLE: the row
+        whose [column_from, column_to] range contains the fact, returned in lookup_result; outcome VALUE).
+      required:
+      - fact
+      - operator
+      properties:
+        fact:
+          type: string
+          pattern: ^[a-z][a-z0-9_]*$
+          maxLength: 60
+          description: Name of the fact in EvaluateRequest.facts.
+        operator:
+          type: string
+          enum:
+          - LTE
+          - LT
+          - GTE
+          - GT
+          - EQ
+          - NE
+          - IN
+          - NOT_IN
+          - INCLUDES_ALL
+          - IS_TRUE
+          - IS_FALSE
+          - LOOKUP
+        column_from:
+          type: string
+          description: LOOKUP only.
+        column_to:
+          type: string
+          description: LOOKUP only; a null cell means open-ended.
+    Tighten:
+      type: object
+      description: Present when mfi_may_tighten is true; says which direction is stricter (FR-SHR-011).
+      required:
+      - direction
+      properties:
+        direction:
+          type: string
+          enum:
+          - HIGHER_IS_STRICTER
+          - LOWER_IS_STRICTER
+          - SUPERSET_IS_STRICTER
+          - TRUE_IS_STRICTER
+        columns:
+          type: array
+          description: TABLE only - the columns an MFI may tighten (cell by cell, in direction); other cells must equal the
+            platform value.
+          items:
+            type: string
+    SourceCitation:
+      type: object
+      description: The regulation the value comes from (FR-SHR-010), shown by the explain API.
+      required:
+      - reference
+      properties:
+        reference:
+          type: string
+          maxLength: 200
+          description: Citation as in §4.2, e.g. "reg. 56(2)(a); LC-05".
+        instrument:
+          type: string
+          maxLength: 300
+          description: Full name of the instrument, e.g. the Tier 2 Regulations (GN 679) or the Financial Consumer Protection
+            Regulations.
+        note:
+          oneOf:
+          - $ref: '#/components/schemas/LocalisedText'
+          - type: 'null'
+    ActorRef:
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          type: string
+          enum:
+          - USER
+          - SYSTEM
+          description: SYSTEM for the seeded §4.2 rule set (rule-engine#03).
+        id:
+          type: string
+          description: Keycloak sub for USER; e.g. rule-engine-seed for SYSTEM.
+    RuleVersionStatus:
+      type: string
+      enum:
+      - DRAFT
+      - PENDING_APPROVAL
+      - RETURNED
+      - REJECTED
+      - APPROVED
+      - DISCARDED
+    InForceState:
+      type:
+      - string
+      - 'null'
+      enum:
+      - UPCOMING
+      - IN_FORCE
+      - ENDED
+      - null
+      description: For APPROVED versions, relative to today's business date; null otherwise.
+    RuleRef:
+      type: object
+      description: What a caller records on a decision (FR-SHR-012).
+      required:
+      - rule_key
+      - rule_version
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        rule_version:
+          type: integer
+          minimum: 1
+        tightening_version:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: The MFI tightening version that applied, if any.
+    RuleCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - rule_key
+      - category
+      - value_type
+      - title
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        category:
+          $ref: '#/components/schemas/Category'
+        value_type:
+          $ref: '#/components/schemas/ValueType'
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        enforced_by:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceName'
+    Rule:
+      type: object
+      required:
+      - rule_key
+      - category
+      - value_type
+      - title
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        category:
+          $ref: '#/components/schemas/Category'
+        value_type:
+          $ref: '#/components/schemas/ValueType'
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        enforced_by:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceName'
+        current:
+          description: Approved version in force today for the requested (or the MFI's) jurisdiction and provider type.
+          oneOf:
+          - $ref: '#/components/schemas/RuleVersionSummary'
+          - type: 'null'
+          readOnly: true
+        next:
+          description: Next approved future-dated version for the same context.
+          oneOf:
+          - $ref: '#/components/schemas/RuleVersionSummary'
+          - type: 'null'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/ActorRef'
+          readOnly: true
+    RuleVersionSummary:
+      type: object
+      required:
+      - rule_version
+      - jurisdiction
+      - provider_types
+      - value
+      - unit
+      - effective_from
+      - effective_to
+      - mfi_may_tighten
+      - pending_confirmation
+      properties:
+        rule_version:
+          type: integer
+          minimum: 1
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderTypeOrAll'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        mfi_may_tighten:
+          type: boolean
+        pending_confirmation:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+    RuleVersionDraft:
+      type: object
+      additionalProperties: false
+      description: A new draft. effective_to is normally left out (open-ended); approving a later version ends this one.
+      required:
+      - jurisdiction
+      - provider_types
+      - value
+      - unit
+      - source
+      - effective_from
+      - title
+      - statement
+      - block_message
+      - mfi_may_tighten
+      properties:
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ProviderTypeOrAll'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        check:
+          oneOf:
+          - $ref: '#/components/schemas/Check'
+          - type: 'null'
+        mfi_may_tighten:
+          type: boolean
+        tighten:
+          description: Required when mfi_may_tighten is true, null otherwise.
+          oneOf:
+          - $ref: '#/components/schemas/Tighten'
+          - type: 'null'
+        pending_confirmation:
+          type: boolean
+          default: false
+          description: Value not yet confirmed by counsel (OI-01, OI-02); shown on every screen where it applies.
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        statement:
+          allOf:
+          - $ref: '#/components/schemas/LocalisedText'
+          description: What the rule requires, in plain words.
+        block_message:
+          allOf:
+          - $ref: '#/components/schemas/LocalisedText'
+          description: Message shown to a user when the rule blocks; may use the placeholder {value}.
+    RuleVersionPatch:
+      type: object
+      additionalProperties: false
+      description: Any member of RuleVersionDraft; members left out are unchanged.
+      properties:
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ProviderTypeOrAll'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        check:
+          oneOf:
+          - $ref: '#/components/schemas/Check'
+          - type: 'null'
+        mfi_may_tighten:
+          type: boolean
+        tighten:
+          oneOf:
+          - $ref: '#/components/schemas/Tighten'
+          - type: 'null'
+        pending_confirmation:
+          type: boolean
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        statement:
+          $ref: '#/components/schemas/LocalisedText'
+        block_message:
+          $ref: '#/components/schemas/LocalisedText'
+    RuleVersion:
+      type: object
+      description: A rule version with the ten FR-SHR-010 fields (rule_key, jurisdiction, provider_types, value, unit,
+        source, effective_from/effective_to, approval_ref, created_by, approved_by).
+      required:
+      - rule_version_id
+      - rule_key
+      - rule_version
+      - jurisdiction
+      - provider_types
+      - value_type
+      - value
+      - unit
+      - source
+      - effective_from
+      - effective_to
+      - status
+      - mfi_may_tighten
+      - pending_confirmation
+      - title
+      - statement
+      - block_message
+      - approval_ref
+      - created_by
+      - approved_by
+      - row_version
+      properties:
+        rule_version_id:
+          $ref: '#/components/schemas/Uuid'
+          readOnly: true
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+          readOnly: true
+        rule_version:
+          type: integer
+          minimum: 1
+          readOnly: true
+          description: Gapless per rule_key across jurisdictions.
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_types:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ProviderTypeOrAll'
+        value_type:
+          $ref: '#/components/schemas/ValueType'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+          description: Exclusive; null = open-ended. Set when a later version is approved.
+        requested_effective_from:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+          readOnly: true
+          description: Set only when the approval came after the requested date and effective_from moved to the approval
+            date ([Default]).
+        check:
+          oneOf:
+          - $ref: '#/components/schemas/Check'
+          - type: 'null'
+        mfi_may_tighten:
+          type: boolean
+        tighten:
+          oneOf:
+          - $ref: '#/components/schemas/Tighten'
+          - type: 'null'
+        pending_confirmation:
+          type: boolean
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        statement:
+          $ref: '#/components/schemas/LocalisedText'
+        block_message:
+          $ref: '#/components/schemas/LocalisedText'
+        status:
+          $ref: '#/components/schemas/RuleVersionStatus'
+        in_force_state:
+          $ref: '#/components/schemas/InForceState'
+        approval_ref:
+          type:
+          - string
+          - 'null'
+          maxLength: 100
+          readOnly: true
+          description: The institution-iam approval task id (set on submit), or seed:<migration> for the seeded rule set.
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/ActorRef'
+          readOnly: true
+          description: The maker.
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        submitted_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+          readOnly: true
+        approved_by:
+          type: array
+          readOnly: true
+          description: The checker(s), empty until approved ([Default] one checker; an array so a second checker can be
+            added without a breaking change).
+          items:
+            $ref: '#/components/schemas/ActorRef'
+        decided_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+          readOnly: true
+        decision_comment:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+        row_version:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: Optimistic-lock version for If-Match.
+    EvaluateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - rule_keys
+      properties:
+        rule_keys:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/RuleKey'
+        facts:
+          type: object
+          description: Named facts (snake_case). Decimals and money as strings; integers, booleans, codes and arrays of
+            codes as JSON values. A fact a rule does not check is ignored.
+          propertyNames:
+            pattern: ^[a-z][a-z0-9_]*$
+          additionalProperties:
+            type:
+            - string
+            - integer
+            - boolean
+            - array
+        as_of:
+          $ref: '#/components/schemas/Date'
+        jurisdiction:
+          allOf:
+          - $ref: '#/components/schemas/Jurisdiction'
+          description: Platform-level tokens only (required there); refused for MFI tokens.
+        provider_type:
+          allOf:
+          - $ref: '#/components/schemas/ProviderType'
+          description: Platform-level tokens only (required there); refused for MFI tokens.
+    EvaluationResult:
+      type: object
+      required:
+      - decision
+      - as_of
+      - jurisdiction
+      - provider_type
+      - results
+      - blocking_rules
+      properties:
+        decision:
+          type: string
+          enum:
+          - ALLOW
+          - BLOCK
+        as_of:
+          $ref: '#/components/schemas/Date'
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_type:
+          $ref: '#/components/schemas/ProviderType'
+        results:
+          type: array
+          description: One per requested rule key, in request order.
+          items:
+            $ref: '#/components/schemas/RuleResult'
+        blocking_rules:
+          type: array
+          description: The rules whose outcome is BLOCK; put the first in your RULE_BLOCKED problem.
+          items:
+            $ref: '#/components/schemas/RuleRef'
+    RuleResult:
+      type: object
+      required:
+      - rule_key
+      - rule_version
+      - rule_version_id
+      - value_type
+      - value
+      - unit
+      - value_origin
+      - outcome
+      - effective_from
+      - effective_to
+      - pending_confirmation
+      - source
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        rule_version:
+          type: integer
+          minimum: 1
+          description: The platform version applied; record it with rule_key (FR-SHR-012).
+        rule_version_id:
+          $ref: '#/components/schemas/Uuid'
+        tightening_version:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: The MFI tightening version applied, if the MFI's stricter value was used; record it too.
+        value_type:
+          $ref: '#/components/schemas/ValueType'
+        value:
+          allOf:
+          - $ref: '#/components/schemas/RuleValue'
+          description: The effective value (tightened when value_origin is MFI_TIGHTENING).
+        platform_value:
+          description: The platform value when a tightening applied.
+          oneOf:
+          - $ref: '#/components/schemas/RuleValue'
+          - type: 'null'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        value_origin:
+          type: string
+          enum:
+          - PLATFORM
+          - MFI_TIGHTENING
+        check:
+          oneOf:
+          - $ref: '#/components/schemas/Check'
+          - type: 'null'
+        outcome:
+          type: string
+          enum:
+          - VALUE
+          - PASS
+          - BLOCK
+        reason_code:
+          type:
+          - string
+          - 'null'
+          enum:
+          - ABOVE_MAXIMUM
+          - BELOW_MINIMUM
+          - NOT_EQUAL
+          - NOT_ALLOWED
+          - NOT_IN_ALLOWED_SET
+          - MISSING_REQUIRED
+          - MUST_BE_TRUE
+          - MUST_BE_FALSE
+          - null
+          description: Set when outcome is BLOCK.
+        lookup_result:
+          type:
+          - object
+          - 'null'
+          description: For LOOKUP checks, the matching table row.
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        pending_confirmation:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+    Explanation:
+      type: object
+      required:
+      - rule_key
+      - rule_version
+      - language
+      - title
+      - statement
+      - block_message
+      - value
+      - value_display
+      - unit
+      - source
+      - jurisdiction
+      - provider_types
+      - effective_from
+      - effective_to
+      - in_force_state
+      - pending_confirmation
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        rule_version:
+          type: integer
+          minimum: 1
+        language:
+          $ref: '#/components/schemas/Language'
+        title:
+          type: string
+        statement:
+          type: string
+        block_message:
+          type: string
+          description: With {value} filled in (the effective value when a tightening is included).
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        value_display:
+          type: string
+          description: The value formatted for display in the language, e.g. "siku 14 za kalenda" / "14 calendar days".
+        unit:
+          $ref: '#/components/schemas/Unit'
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderTypeOrAll'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        in_force_state:
+          $ref: '#/components/schemas/InForceState'
+        pending_confirmation:
+          type: boolean
+        pending_confirmation_notice:
+          type:
+          - string
+          - 'null'
+          description: Text to show when pending_confirmation is true.
+        tightening:
+          description: The MFI's tightening when tightening_version was given.
+          oneOf:
+          - type: object
+            required:
+            - tightening_version
+            - value
+            - value_display
+            properties:
+              tightening_version:
+                type: integer
+                minimum: 1
+              value:
+                $ref: '#/components/schemas/RuleValue'
+              value_display:
+                type: string
+              approved_at:
+                $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+    UpcomingRuleVersion:
+      type: object
+      required:
+      - scope
+      - rule_key
+      - rule_version
+      - title
+      - jurisdiction
+      - provider_types
+      - value
+      - unit
+      - effective_from
+      - days_remaining
+      - approved_at
+      - pending_confirmation
+      - source
+      properties:
+        scope:
+          type: string
+          enum:
+          - PLATFORM
+          - MFI_TIGHTENING
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        rule_version:
+          type: integer
+          minimum: 1
+          description: For MFI_TIGHTENING, the platform version it is based on.
+        tightening_version:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        jurisdiction:
+          $ref: '#/components/schemas/Jurisdiction'
+        provider_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderTypeOrAll'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        current_value:
+          description: The value in force today for the same context, for comparison.
+          oneOf:
+          - $ref: '#/components/schemas/RuleValue'
+          - type: 'null'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        days_remaining:
+          type: integer
+          minimum: 1
+          description: effective_from minus today's business date on the chassis clock (FR-SHR-014 countdown).
+        approved_at:
+          $ref: '#/components/schemas/Timestamp'
+        pending_confirmation:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+    EffectiveRule:
+      type: object
+      required:
+      - rule_key
+      - title
+      - as_of
+      - rule_version
+      - value_type
+      - value
+      - unit
+      - value_origin
+      - effective_from
+      - mfi_may_tighten
+      - pending_confirmation
+      - source
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        title:
+          $ref: '#/components/schemas/LocalisedText'
+        as_of:
+          $ref: '#/components/schemas/Date'
+        rule_version:
+          type: integer
+          minimum: 1
+        tightening_version:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+        value_type:
+          $ref: '#/components/schemas/ValueType'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        platform_value:
+          oneOf:
+          - $ref: '#/components/schemas/RuleValue'
+          - type: 'null'
+        unit:
+          $ref: '#/components/schemas/Unit'
+        value_origin:
+          type: string
+          enum:
+          - PLATFORM
+          - MFI_TIGHTENING
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        mfi_may_tighten:
+          type: boolean
+        tighten:
+          oneOf:
+          - $ref: '#/components/schemas/Tighten'
+          - type: 'null'
+        pending_confirmation:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/SourceCitation'
+        next:
+          description: The next approved change for the MFI, if scheduled.
+          oneOf:
+          - $ref: '#/components/schemas/UpcomingRuleVersion'
+          - type: 'null'
+    TighteningStatus:
+      type: string
+      enum:
+      - PENDING_APPROVAL
+      - RETURNED
+      - REJECTED
+      - APPROVED
+      - LAPSED
+    TighteningRequest:
+      type: object
+      additionalProperties: false
+      description: Exactly one of value or revert_to_platform true.
+      required:
+      - rule_key
+      - effective_from
+      - reason
+      properties:
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        value:
+          $ref: '#/components/schemas/RuleValue'
+        revert_to_platform:
+          type: boolean
+          default: false
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    Tightening:
+      type: object
+      required:
+      - tightening_id
+      - mfi_id
+      - rule_key
+      - tightening_version
+      - base_rule_version
+      - value
+      - revert_to_platform
+      - effective_from
+      - effective_to
+      - status
+      - reason
+      - approval_ref
+      - created_by
+      - created_at
+      - approved_by
+      properties:
+        tightening_id:
+          $ref: '#/components/schemas/Uuid'
+          readOnly: true
+        mfi_id:
+          $ref: '#/components/schemas/MfiId'
+        rule_key:
+          $ref: '#/components/schemas/RuleKey'
+        tightening_version:
+          type: integer
+          minimum: 1
+          readOnly: true
+          description: Gapless per MFI and rule_key.
+        base_rule_version:
+          type: integer
+          minimum: 1
+          readOnly: true
+          description: Platform version the value was checked against.
+        value:
+          oneOf:
+          - $ref: '#/components/schemas/RuleValue'
+          - type: 'null'
+        revert_to_platform:
+          type: boolean
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/TighteningStatus'
+        in_force_state:
+          $ref: '#/components/schemas/InForceState'
+        reason:
+          type: string
+        approval_ref:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+          description: The institution-iam approval task id.
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/ActorRef'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        approved_by:
+          type: array
+          readOnly: true
+          items:
+            $ref: '#/components/schemas/ActorRef'
+        decided_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+          readOnly: true
+    CursorPage:
+      type: object
+      description: 'Cursor page (smss-chassis CursorPage): ?limit (1..500, default 50) and ?cursor; no unbounded mode.'
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items: {}
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor for the next page, null on the last page.
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis ProblemAdvice. Null members are
+        omitted. Title and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes; clients branch on it, never on title or detail.
+        rule_key:
+          type: string
+          description: With RULE_BLOCKED and NO_RULE_VERSION_IN_FORCE.
+        rule_version:
+          type: integer
+          description: With RULE_BLOCKED.
+        unknown_rule_keys:
+          type: array
+          items:
+            type: string
+          description: With UNKNOWN_RULE_KEY.
+        errors:
+          type: array
+          description: Validation failures (bean validation, FACT_INVALID, RULE_VALUE_INVALID); JSON pointer of the field and
+            a code, never the rejected value.
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+  x-problem-codes:
+    VALIDATION_FAILED:
+      status: 400
+      source: chassis
+      when: Bean validation, unreadable body, bad parameter or header.
+    INVALID_PAGINATION:
+      status: 400
+      source: chassis
+      when: limit outside 1..500 or unreadable cursor.
+    IDEMPOTENCY_KEY_REQUIRED:
+      status: 400
+      source: chassis
+      when: State-changing POST or PATCH without a UUID Idempotency-Key.
+    IDEMPOTENCY_CONFLICT:
+      status: 409
+      source: chassis
+      when: Idempotency-Key reused with another request or by another principal.
+    UNAUTHENTICATED:
+      status: 401
+      source: chassis
+      when: No or invalid bearer token.
+    FORBIDDEN:
+      status: 403
+      source: chassis
+      when: Token lacks the client or data scope, e.g. a platform token on /effective-rules or /tightenings, or a caller
+        other than cdc-relay on /events.
+    NOT_FOUND:
+      status: 404
+      source: chassis
+      when: No such rule, version (or one the caller may not see) or tightening of the caller's MFI.
+    INVALID_TRANSITION:
+      status: 409
+      source: chassis
+      when: The version's status does not allow the action (e.g. PATCH or submit of a non-draft).
+    IF_MATCH_REQUIRED:
+      status: 428
+      source: chassis
+      when: PATCH without If-Match.
+    VERSION_CONFLICT:
+      status: 412
+      source: chassis
+      when: Stale If-Match.
+    RULE_BLOCKED:
+      status: 422
+      source: chassis
+      when: A rule refused the request; carries rule_key and rule_version. Here - a tightening that is not stricter than
+        the platform value, or of a rule version not marked mfi_may_tighten (FR-SHR-011). Evaluate itself never returns
+        it; callers return it from their own APIs when evaluate says BLOCK.
+    INTERNAL_ERROR:
+      status: 500
+      source: chassis
+      when: Unexpected; details only in the server log.
+    MFI_READ_ONLY:
+      status: 409
+      source: chassis
+      when: The MFI is read-only (G3, smss-chassis MFI status guard); writes are refused.
+    MFI_ID_NOT_ACCEPTED:
+      status: 400
+      when: A request body carries mfi_id; the tenant comes from the token only (FR-PLT-004, §18.1). Nothing is stored.
+    EVALUATION_CONTEXT_INVALID:
+      status: 400
+      when: An MFI token sent jurisdiction or provider_type, or a platform token left either out.
+    UNKNOWN_RULE_KEY:
+      status: 422
+      when: A requested rule key is not defined; unknown_rule_keys lists them.
+    NO_RULE_VERSION_IN_FORCE:
+      status: 422
+      when: The rule exists but no approved version is in force on as_of for the jurisdiction and provider type; carries
+        rule_key.
+    FACT_INVALID:
+      status: 422
+      when: A supplied fact has the wrong type for the check of the version applied; errors[] names it.
+    RULE_ADMIN_ROLE_REQUIRED:
+      status: 403
+      when: Platform rule administration without sse-compliance-admin (and a token without mfi_id), or a tightening request
+        without mfi-admin.
+    RULE_KEY_EXISTS:
+      status: 409
+      when: POST /rules with a rule_key that is already defined.
+    RULE_VALUE_INVALID:
+      status: 422
+      when: The value does not match the rule's value_type, the unit, the table columns, the check, or tighten is missing
+        when mfi_may_tighten is true; errors[] names the fields.
+    RULE_VERSION_OVERLAP:
+      status: 409
+      when: The effective period overlaps an approved or pending version for the same jurisdiction and a shared provider
+        type.
+    EFFECTIVE_DATE_IN_PAST:
+      status: 422
+      when: effective_from is before today's business date (chassis clock) at submission; rules are never back-dated.
+    TIGHTENING_PENDING:
+      status: 409
+      when: The MFI already has a pending tightening for the rule key.
+    APPROVAL_TASK_UNAVAILABLE:
+      status: 503
+      when: institution-iam did not accept the approval task; nothing was changed, retry later.

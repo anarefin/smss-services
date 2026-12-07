@@ -1,0 +1,82 @@
+# rule-engine reporting view (D-09, CC-007).
+#
+# The stable column list compliance-reporting's projector may read through row-level CDC (cdc-relay).
+# Columns not listed here never leave the service: in particular draft texts, checks, tighten settings,
+# decision comments, the reason text of MFI tightenings and the outbox/inbox/idempotency tables.
+# Backward-compatible only: columns and tables may be added; removing, renaming or retyping one needs a new
+# view_version under CONTRACT-CHANGES.md rule 4, with the old version served until the projector has moved.
+#
+# Types are PostgreSQL types. Platform rules and rule versions are platform reference data (FR-PLT-014) kept in
+# smss-chassis G1 global tables (scope global, no mfi_id; GlobalTableRegistry), the same pattern as
+# institution-iam's holiday table and documents' platform templates. MFI tightenings are tenant-scoped (scope
+# tenant, mfi_id platform-issued UUIDv7, FR-PLT-004) and are replicated into RLS-protected tables.
+# Only rule versions that reached approval are replicated (status APPROVED); drafts, pending, returned,
+# rejected and discarded versions stay inside rule-engine. value is jsonb in the shape of value_type, with
+# decimals and money as JSON strings. Rows are append-only: rule_version.effective_to, rule_version.status and
+# mfi_tightening.status / effective_to follow the lifecycle (a later approval ends the earlier version).
+# Evaluations are not stored by rule-engine: each consumer records rule_key and rule_version on its own
+# decision rows and publishes them in its own reporting view (FR-SHR-012).
+view:
+  package: rule-engine
+  schema: rule_engine
+  view_version: 1
+  compatibility: backward-compatible
+
+tables:
+  - name: rule
+    scope: global
+    description: Rule catalogue (FR-SHR-010). G1 global table, no mfi_id.
+    primary_key: [rule_key]
+    columns:
+      - {name: rule_key, type: text, nullable: false}
+      - {name: category, type: text, nullable: false}
+      - {name: value_type, type: text, nullable: false, description: "DECIMAL, MONEY, INTEGER, BOOLEAN, CODE, CODE_LIST, DURATION, TABLE"}
+      - {name: title_en, type: text, nullable: false}
+      - {name: title_sw, type: text, nullable: false}
+      - {name: enforced_by, type: "text[]", nullable: false, description: Package names}
+      - {name: created_at, type: timestamptz, nullable: false}
+
+  - name: rule_version
+    scope: global
+    description: Approved rule versions with the FR-SHR-010 fields (G1 global table, no mfi_id). Only status APPROVED is replicated.
+    primary_key: [rule_version_id]
+    columns:
+      - {name: rule_version_id, type: uuid, nullable: false}
+      - {name: rule_key, type: text, nullable: false}
+      - {name: version, type: integer, nullable: false, description: Gapless per rule_key}
+      - {name: jurisdiction, type: text, nullable: false, description: "TZ-MAINLAND, TZ-ZANZIBAR"}
+      - {name: provider_types, type: "text[]", nullable: false, description: "Provider type codes or *"}
+      - {name: value, type: jsonb, nullable: false, description: Value or table; decimals as strings}
+      - {name: unit, type: text, nullable: false}
+      - {name: source_reference, type: text, nullable: false}
+      - {name: effective_from, type: date, nullable: false, description: Inclusive}
+      - {name: effective_to, type: date, nullable: true, description: Exclusive; null = open-ended}
+      - {name: status, type: text, nullable: false, description: APPROVED}
+      - {name: mfi_may_tighten, type: boolean, nullable: false}
+      - {name: pending_confirmation, type: boolean, nullable: false}
+      - {name: approval_ref, type: text, nullable: false, description: "institution-iam task id, or seed:<migration>"}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: created_by, type: text, nullable: false, description: Keycloak sub of the maker or SYSTEM id}
+      - {name: approved_by, type: "text[]", nullable: false, description: Keycloak subs of the checker(s)}
+      - {name: approved_at, type: timestamptz, nullable: false}
+
+  - name: mfi_tightening
+    scope: tenant
+    description: MFI tightenings (stricter values) and their maker-checker outcome (FR-SHR-011, D-24).
+    primary_key: [mfi_id, tightening_id]
+    columns:
+      - {name: tightening_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: rule_key, type: text, nullable: false}
+      - {name: tightening_version, type: integer, nullable: false, description: Gapless per MFI and rule_key}
+      - {name: base_rule_version, type: integer, nullable: false}
+      - {name: value, type: jsonb, nullable: true, description: Null when revert_to_platform}
+      - {name: revert_to_platform, type: boolean, nullable: false}
+      - {name: effective_from, type: date, nullable: false}
+      - {name: effective_to, type: date, nullable: true}
+      - {name: status, type: text, nullable: false, description: "PENDING_APPROVAL, RETURNED, REJECTED, APPROVED, LAPSED"}
+      - {name: approval_ref, type: text, nullable: true, description: institution-iam task id}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: created_by, type: text, nullable: false, description: Keycloak sub of the maker}
+      - {name: decided_at, type: timestamptz, nullable: true}
+      - {name: approved_by, type: "text[]", nullable: true}

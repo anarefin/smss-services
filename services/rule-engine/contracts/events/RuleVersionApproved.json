@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/rule-engine/events/RuleVersionApproved.json",
+  "title": "rule.RuleVersionApproved (version 1)",
+  "description": "Emitted when an approved change to a rule affects one MFI: a platform rule version or the MFI's own tightening was approved under maker-checker (FR-SHR-011, D-12, D-24). Consumer: collections (dfa-sync keeps the rules each MFI's devices apply offline). It is emitted at approval, also for a future-dated version, so consumers see it before it takes effect (FR-SHR-014). One event per affected MFI, always under that MFI's envelope mfi_id (platform-issued UUIDv7, FR-PLT-004; not repeated in the payload): a tightening gives one event for its MFI; a platform version (kept in a G1 global table, no mfi_id of its own) is fanned out to one event per MFI whose jurisdiction matches and whose provider type is listed (or '*'), MFI list from the institution-iam tenant directory (exited MFIs excluded). effective_value is what the MFI is evaluated under from effective_from: the stricter of the platform value and the MFI's tightening (value_origin says which); a tightening that is no longer stricter than the new platform value lapses and the event shows the platform value. A version stays in force for the MFI until effective_to or until a later event for the same rule_key takes effect. Envelope: source rule-engine, aggregate_id = rule_key (so aggregate_seq orders the changes of one rule per MFI), value_date = effective_from. Decimal and money values are strings, never JSON numbers. Consumers ignore unknown payload fields. An MFI onboarded later receives no past events: it loads its rules with GET /api/rule-engine/v1/effective-rules. Example: examples/RuleVersionApproved.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "rule.RuleVersionApproved"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "rule-engine"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/ruleKey"
+        },
+        "value_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "payload": {
+          "$ref": "#/$defs/payload"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "ruleKey": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\\.[A-Z0-9_]+)*$",
+      "maxLength": 80,
+      "description": "Stable rule key, e.g. BR-COL-001 or BR-INS-005.ROTATION_MAX_YEARS."
+    },
+    "Jurisdiction": {
+      "type": "string",
+      "enum": ["TZ-MAINLAND", "TZ-ZANZIBAR"]
+    },
+    "ProviderTypeOrAll": {
+      "type": "string",
+      "pattern": "^([a-z][a-z0-9_]*|\\*)$",
+      "description": "Provider type code from the MFI record in institution-iam, or '*' for all."
+    },
+    "ValueType": {
+      "type": "string",
+      "enum": ["DECIMAL", "MONEY", "INTEGER", "BOOLEAN", "CODE", "CODE_LIST", "DURATION", "TABLE"],
+      "description": "Shape of the value; see the rule-engine OpenAPI ValueType. DECIMAL and MONEY are strings, TABLE an object with columns and rows."
+    },
+    "RuleValue": {
+      "type": ["string", "integer", "boolean", "array", "object"],
+      "description": "Value or table, shaped by value_type. JSON numbers with a fraction are not allowed: decimals are strings."
+    },
+    "Unit": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "maxLength": 30
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "rule_key",
+        "rule_version",
+        "rule_version_id",
+        "scope",
+        "tightening_version",
+        "jurisdiction",
+        "provider_types",
+        "effective_from",
+        "effective_to",
+        "value_type",
+        "unit",
+        "effective_value",
+        "value_origin",
+        "pending_confirmation",
+        "source_reference",
+        "approval_ref",
+        "approved_at"
+      ],
+      "properties": {
+        "rule_key": {
+          "$ref": "#/$defs/ruleKey"
+        },
+        "rule_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Platform version in force for the MFI from effective_from (for scope MFI_TIGHTENING, the version the tightening was checked against). With rule_key, what consumers record on decisions (FR-SHR-012)."
+        },
+        "rule_version_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["PLATFORM", "MFI_TIGHTENING"],
+          "description": "PLATFORM: a platform rule version was approved. MFI_TIGHTENING: this MFI's tightening (or its revert to the platform value) was approved."
+        },
+        "tightening_version": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "The MFI's tightening version that applies from effective_from, or null when the platform value applies."
+        },
+        "jurisdiction": {
+          "$ref": "#/$defs/Jurisdiction"
+        },
+        "provider_types": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ProviderTypeOrAll"
+          }
+        },
+        "effective_from": {
+          "$ref": "#/$defs/date",
+          "description": "Inclusive business date (EAT) from which effective_value applies."
+        },
+        "effective_to": {
+          "oneOf": [
+            { "$ref": "#/$defs/date" },
+            { "type": "null" }
+          ],
+          "description": "Exclusive end, null = open-ended."
+        },
+        "value_type": {
+          "$ref": "#/$defs/ValueType"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        },
+        "effective_value": {
+          "$ref": "#/$defs/RuleValue",
+          "description": "Value the MFI is evaluated under from effective_from."
+        },
+        "platform_value": {
+          "oneOf": [
+            { "$ref": "#/$defs/RuleValue" },
+            { "type": "null" }
+          ],
+          "description": "The platform value when value_origin is MFI_TIGHTENING, else null."
+        },
+        "value_origin": {
+          "type": "string",
+          "enum": ["PLATFORM", "MFI_TIGHTENING"]
+        },
+        "pending_confirmation": {
+          "type": "boolean",
+          "description": "Value not yet confirmed by counsel (OI-01, OI-02); devices show the flag where the rule applies."
+        },
+        "source_reference": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Short citation, e.g. 'reg. 56(2)(a); LC-05'. Full texts: GET /api/rule-engine/v1/rules/{rule_key}/versions/{rule_version}/explanation."
+        },
+        "approval_ref": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "institution-iam approval task id of the approval this event reports."
+        },
+        "approved_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the approval was processed, UTC with offset."
+        }
+      }
+    }
+  }
+}

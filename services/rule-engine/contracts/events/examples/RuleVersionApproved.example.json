@@ -1,0 +1,32 @@
+{
+  "event_id": "0193a2f4-5c6d-7e8f-9a0b-1c2d3e4f5a6b",
+  "event_type": "rule.RuleVersionApproved",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "rule-engine",
+  "aggregate_id": "BR-COL-001",
+  "aggregate_seq": 2,
+  "occurred_at": "2026-12-07T10:05:00Z",
+  "value_date": "2027-01-01",
+  "correlation_id": "0193a2f0-1111-7222-8333-444455556666",
+  "payload": {
+    "rule_key": "BR-COL-001",
+    "rule_version": 2,
+    "rule_version_id": "0193a2e0-aaaa-7bbb-8ccc-dddd00003333",
+    "scope": "PLATFORM",
+    "tightening_version": null,
+    "jurisdiction": "TZ-MAINLAND",
+    "provider_types": ["*"],
+    "effective_from": "2027-01-01",
+    "effective_to": null,
+    "value_type": "INTEGER",
+    "unit": "CALENDAR_DAYS",
+    "effective_value": 14,
+    "platform_value": null,
+    "value_origin": "PLATFORM",
+    "pending_confirmation": false,
+    "source_reference": "reg. 56(2)(a); LC-05",
+    "approval_ref": "0193a2e5-bbbb-7ccc-8ddd-eeee00004444",
+    "approved_at": "2026-12-07T10:05:00Z"
+  }
+}
