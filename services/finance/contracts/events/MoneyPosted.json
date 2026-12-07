@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/finance/events/MoneyPosted.json",
+  "title": "finance.MoneyPosted (version 1)",
+  "description": "Emitted once per posted journal (FR-FIN-011), in the same transaction as the journal (D-30): event postings, manual journals and corrections after approval, reversals, provisioning, year-end close, vouchers, borrowings, the opening balance. A journal is immutable, so each journal has exactly one MoneyPosted; a reversal is a new journal with its own event and `reverses_journal_id`. Envelope: aggregate_id = journal_id, aggregate_seq = 0, value_date = the journal's value date, correlation_id = the source event's correlation_id (ptx_id for payment events) or the journal request id for manual journals. Consumer: compliance-reporting. Value date, posting date and accounting period are separate fields; a late posting keeps its original value date in the open period (FR-FIN-051). Consumers ignore unknown payload fields. Example: examples/MoneyPosted.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "finance.MoneyPosted"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "finance"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "$ref": "#/$defs/Date"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "Non-negative TZS amount, exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "SignedMoney": {
+      "type": "string",
+      "pattern": "^-?[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount that may be negative, exactly two decimals, NUMERIC(18,2)."
+    },
+    "Currency": {
+      "type": "string",
+      "const": "TZS",
+      "description": "Books are in TZS only (§11)."
+    },
+    "Rate": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,6})?$",
+      "description": "Decimal fraction, at most 6 decimals (5 % = \"0.050000\")."
+    },
+    "PeriodCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-3])$",
+      "description": "YYYY-MM; YYYY-13 = adjustment period."
+    },
+    "AccountCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}$"
+    },
+    "RuleRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_key",
+        "rule_version"
+      ],
+      "description": "Rule key and version used (FR-SHR-012), as rule-engine RuleRef (CC-007).",
+      "properties": {
+        "rule_key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\\.[A-Z0-9_]+)*$"
+        },
+        "rule_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tightening_version": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "Line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "line_no",
+        "account_code",
+        "account_type",
+        "control_role",
+        "bot_mapping_code",
+        "branch_id",
+        "debit",
+        "credit"
+      ],
+      "description": "One line; exactly one of debit / credit is non-zero; branch on every line (FR-FIN-003). No member names or identifiers.",
+      "properties": {
+        "line_no": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "account_code": {
+          "$ref": "#/$defs/AccountCode"
+        },
+        "account_type": {
+          "type": "string",
+          "enum": [
+            "asset",
+            "liability",
+            "equity",
+            "income",
+            "expense"
+          ]
+        },
+        "control_role": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "loans_receivable_current",
+                "loans_receivable_especially_mentioned",
+                "loans_receivable_substandard",
+                "loans_receivable_doubtful",
+                "loans_receivable_loss",
+                "housing_loans_receivable",
+                "interest_receivable",
+                "fees_receivable",
+                "loan_loss_provision",
+                "written_off_loans_memorandum",
+                "cash_collateral_liability",
+                "compulsory_savings_liability",
+                "overpayment_liability",
+                "segregated_collateral_bank",
+                "suspense_unidentified_receipts",
+                "officer_cash_in_transit",
+                "custody_difference_receivable",
+                "payout_clearing",
+                "collection_clearing",
+                "inter_branch"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bot_mapping_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40,
+          "description": "Null until the BoT mapping is defined (OI-04)."
+        },
+        "branch_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "debit": {
+          "$ref": "#/$defs/Money"
+        },
+        "credit": {
+          "$ref": "#/$defs/Money"
+        },
+        "loan_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "product_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40
+        },
+        "loan_class": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "current",
+                "especially_mentioned",
+                "substandard",
+                "doubtful",
+                "loss"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "journal_id",
+        "journal_no",
+        "kind",
+        "source_event_id",
+        "source_event_type",
+        "rule",
+        "value_date",
+        "posting_date",
+        "period",
+        "late_posting",
+        "currency",
+        "total_debit",
+        "total_credit",
+        "reverses_journal_id",
+        "replaces_journal_id",
+        "lines",
+        "posted_at"
+      ],
+      "properties": {
+        "journal_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "journal_no": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "event",
+            "manual",
+            "reversal",
+            "correction",
+            "provisioning",
+            "year_end_close",
+            "voucher",
+            "borrowing",
+            "opening_balance",
+            "statement_reconciliation"
+          ]
+        },
+        "source_event_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_event_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "rule": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "rule_id",
+                "rule_code",
+                "rule_version"
+              ],
+              "properties": {
+                "rule_id": {
+                  "$ref": "#/$defs/Uuid"
+                },
+                "rule_code": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*$",
+                  "maxLength": 60
+                },
+                "rule_version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value_date": {
+          "$ref": "#/$defs/Date"
+        },
+        "posting_date": {
+          "$ref": "#/$defs/Date"
+        },
+        "period": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "period_id",
+            "code",
+            "kind"
+          ],
+          "properties": {
+            "period_id": {
+              "$ref": "#/$defs/Uuid"
+            },
+            "code": {
+              "$ref": "#/$defs/PeriodCode"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "regular",
+                "adjustment"
+              ]
+            }
+          }
+        },
+        "late_posting": {
+          "type": "boolean"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "total_debit": {
+          "$ref": "#/$defs/Money"
+        },
+        "total_credit": {
+          "$ref": "#/$defs/Money"
+        },
+        "reverses_journal_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replaces_journal_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/Line"
+          }
+        },
+        "posted_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

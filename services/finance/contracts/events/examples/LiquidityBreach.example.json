@@ -1,0 +1,28 @@
+{
+  "event_id": "0193c100-0000-7aaa-8bbb-000000000204",
+  "event_type": "finance.LiquidityBreach",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "finance",
+  "aggregate_id": "0193c230-0000-7aaa-8bbb-000000000231",
+  "aggregate_seq": 0,
+  "occurred_at": "2026-12-07T02:12:00Z",
+  "value_date": "2026-12-06",
+  "correlation_id": null,
+  "payload": {
+    "snapshot_id": "0193c230-0000-7aaa-8bbb-000000000231",
+    "business_date": "2026-12-06",
+    "currency": "TZS",
+    "cash": "1200000.00",
+    "bank_balances": "2300000.00",
+    "segregated_collateral_excluded": "4100000.00",
+    "eligible_securities": "0.00",
+    "liquid_assets": "3500000.00",
+    "total_assets": "80000000.00",
+    "ratio": "0.043750",
+    "minimum_ratio": "0.050000",
+    "minimum_ratio_rule": {"rule_key": "BR-FIN-004", "rule_version": 1, "tightening_version": null},
+    "shortfall": "500000.00",
+    "eligible_securities_tagging_complete": false
+  }
+}

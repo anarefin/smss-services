@@ -1,0 +1,96 @@
+{
+  "event_id": "0193c100-0000-7aaa-8bbb-000000000201",
+  "event_type": "finance.MoneyPosted",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "finance",
+  "aggregate_id": "0193c001-0000-7aaa-8bbb-000000000001",
+  "aggregate_seq": 0,
+  "occurred_at": "2026-12-07T09:15:02Z",
+  "value_date": "2026-12-07",
+  "correlation_id": "PTX-2026-000481",
+  "payload": {
+    "journal_id": "0193c001-0000-7aaa-8bbb-000000000001",
+    "journal_no": "JV-2026-0004812",
+    "kind": "event",
+    "source_event_id": "0193b200-0000-7aaa-8bbb-000000000301",
+    "source_event_type": "loan.LoanActivated",
+    "rule": {
+      "rule_id": "0193c0aa-0000-7aaa-8bbb-0000000000a1",
+      "rule_code": "LOAN_ACTIVATED_MOBILE_MONEY",
+      "rule_version": 1
+    },
+    "value_date": "2026-12-07",
+    "posting_date": "2026-12-07",
+    "period": {
+      "period_id": "0193c0bb-0000-7aaa-8bbb-0000000000b1",
+      "code": "2026-12",
+      "kind": "regular"
+    },
+    "late_posting": false,
+    "currency": "TZS",
+    "total_debit": "1000000.00",
+    "total_credit": "1000000.00",
+    "reverses_journal_id": null,
+    "replaces_journal_id": null,
+    "lines": [
+      {
+        "line_no": 1,
+        "account_code": "1310-01",
+        "account_type": "asset",
+        "control_role": "loans_receivable_current",
+        "bot_mapping_code": null,
+        "branch_id": "0193a010-0000-7aaa-8bbb-000000000010",
+        "debit": "1000000.00",
+        "credit": "0.00",
+        "loan_id": "0193b300-0000-7aaa-8bbb-000000000401",
+        "product_id": "0193b0f0-0000-7aaa-8bbb-0000000000f1",
+        "channel": null,
+        "loan_class": "current"
+      },
+      {
+        "line_no": 2,
+        "account_code": "1150-01",
+        "account_type": "asset",
+        "control_role": "payout_clearing",
+        "bot_mapping_code": null,
+        "branch_id": "0193a010-0000-7aaa-8bbb-000000000010",
+        "debit": "0.00",
+        "credit": "920000.00",
+        "loan_id": "0193b300-0000-7aaa-8bbb-000000000401",
+        "product_id": null,
+        "channel": "mobile_money",
+        "loan_class": null
+      },
+      {
+        "line_no": 3,
+        "account_code": "4120-01",
+        "account_type": "income",
+        "control_role": null,
+        "bot_mapping_code": null,
+        "branch_id": "0193a010-0000-7aaa-8bbb-000000000010",
+        "debit": "0.00",
+        "credit": "30000.00",
+        "loan_id": "0193b300-0000-7aaa-8bbb-000000000401",
+        "product_id": "0193b0f0-0000-7aaa-8bbb-0000000000f1",
+        "channel": null,
+        "loan_class": null
+      },
+      {
+        "line_no": 4,
+        "account_code": "2210-01",
+        "account_type": "liability",
+        "control_role": "cash_collateral_liability",
+        "bot_mapping_code": null,
+        "branch_id": "0193a010-0000-7aaa-8bbb-000000000010",
+        "debit": "0.00",
+        "credit": "50000.00",
+        "loan_id": "0193b300-0000-7aaa-8bbb-000000000401",
+        "product_id": null,
+        "channel": null,
+        "loan_class": null
+      }
+    ],
+    "posted_at": "2026-12-07T09:15:02Z"
+  }
+}

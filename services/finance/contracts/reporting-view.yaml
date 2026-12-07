@@ -1,0 +1,524 @@
+# finance reporting view (D-09, CC-010).
+#
+# The stable column list compliance-reporting's projector may read through row-level CDC (cdc-relay): chart of
+# accounts, periods, journals and journal lines, posting rule versions, pending postings, bank accounts, statements and
+# statement lines, reconciliation matches and items, daily control results, provisioning, capital and liquidity
+# snapshots, restoration cases, close runs, financial years, vouchers, lenders and borrowing facilities. Columns not
+# listed here never leave the service: in particular voucher payee names, lender names, narratives, line and voucher
+# descriptions, statement line references and descriptions (they can carry customer names or MSISDNs), bank account
+# numbers and wallet short codes, comments and rejection notes, approver and maker user ids, attachments and document
+# content, restoration-plan text, import batches and import rows, and the outbox/inbox/idempotency tables.
+# Backward-compatible only: columns and tables may be added; removing, renaming or retyping one needs a new
+# view_version under CONTRACT-CHANGES.md rule 4, with the old version served until the projector has moved.
+#
+# Types are PostgreSQL types. Every table is tenant-scoped (scope tenant, mfi_id NOT NULL, platform-issued UUIDv7,
+# FR-PLT-004) and is replicated into RLS-protected tables. Money is numeric(18,2) in TZS (D-31); rates numeric(9,6) as
+# decimal fractions (0.050000 = 5 %). Enumerations are the OpenAPI values (lower_snake statuses, UPPER codes).
+# Journals and journal lines are insert-only (FR-FIN-013); no row is ever deleted. Columns that change over a row's
+# life (row-level CDC delivers the updates):
+#   gl_account.name_en, branch_dimension, bot_mapping_code, capital_component, liquid_asset_class, status, row_version;
+#   period.status, closed_at, close_run_id, available_for_posting;
+#   journal.reversed_by_journal_id, replaced_by_journal_id;
+#   posting_rule_version.status, effective_from;
+#   pending_posting.status, reason, attempts, last_attempt_at, journal_id, approved_at;
+#   bank_account.status, statement_source, branch_id;
+#   statement.matched_count, unmatched_count, matching_status; statement_line.match_status, match_id, recon_item_id;
+#   recon_match.status, unlocked_at; recon_item.status, age_days, ageing, resolved_at, match_id;
+#   control_result.status, approved_at; provision_run.status, journal_id, completed_at;
+#   capital_snapshot.* and liquidity_snapshot.* (a same-day rerun replaces the figures and increments run_no);
+#   restoration_case.status, plan_approved_at, closed_at, distribution_block_active;
+#   close_run.status, checklist_*, completed_at; financial_year.status, year_end_journal_id, statements_final, closed_at;
+#   voucher.status, journal_id, reversal_journal_id; funding_facility.status, drawn, outstanding_principal,
+#     accrued_interest, interest_rate, maturity_date; facility_drawdown.status, outstanding_principal, journal_id;
+#   facility_repayment.status, journal_id.
+# Every other column is fixed once the row is written.
+view:
+  package: finance
+  schema: finance
+  view_version: 1
+  compatibility: backward-compatible
+
+tables:
+  - name: gl_account
+    scope: tenant
+    description: Chart of accounts (FR-FIN-001, FR-FIN-002) with the BoT mapping code (OI-04) and the capital / liquidity tags.
+    primary_key: [account_id]
+    columns:
+      - {name: account_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: code, type: text, nullable: false, description: NNNN-NN}
+      - {name: name_en, type: text, nullable: false}
+      - {name: type, type: text, nullable: false, description: "asset, liability, equity, income, expense"}
+      - {name: normal_balance, type: text, nullable: false, description: "debit, credit"}
+      - {name: level, type: smallint, nullable: false, description: "1..4"}
+      - {name: parent_account_id, type: uuid, nullable: true}
+      - {name: origin, type: text, nullable: false, description: "template, mfi"}
+      - {name: template_version, type: text, nullable: true}
+      - {name: postable, type: boolean, nullable: false}
+      - {name: branch_dimension, type: boolean, nullable: false}
+      - {name: control, type: boolean, nullable: false}
+      - {name: control_role, type: text, nullable: true, description: OpenAPI ControlRole}
+      - {name: channel, type: text, nullable: true}
+      - {name: memorandum, type: boolean, nullable: false}
+      - {name: bot_mapping_code, type: text, nullable: true, description: Null until the BoT templates arrive (OI-04)}
+      - {name: capital_component, type: text, nullable: true, description: reg. 3 component (open item)}
+      - {name: liquid_asset_class, type: text, nullable: true, description: "cash, bank, eligible_securities (open item)"}
+      - {name: status, type: text, nullable: false, description: "active, inactive"}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: row_version, type: bigint, nullable: false}
+
+  - name: period
+    scope: tenant
+    description: Accounting periods; month 13 = the year's adjustment period (FR-FIN-051).
+    primary_key: [period_id]
+    columns:
+      - {name: period_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: code, type: text, nullable: false, description: "YYYY-MM or YYYY-13"}
+      - {name: year, type: smallint, nullable: false}
+      - {name: month, type: smallint, nullable: false}
+      - {name: kind, type: text, nullable: false, description: "regular, adjustment"}
+      - {name: start_date, type: date, nullable: false}
+      - {name: end_date, type: date, nullable: false}
+      - {name: status, type: text, nullable: false, description: "open, closing, closed"}
+      - {name: available_for_posting, type: boolean, nullable: false}
+      - {name: close_run_id, type: uuid, nullable: true}
+      - {name: closed_at, type: timestamptz, nullable: true}
+
+  - name: journal
+    scope: tenant
+    description: Posted journal headers (FR-FIN-011, FR-FIN-013); insert-only except the reversal / replacement links.
+    primary_key: [journal_id]
+    columns:
+      - {name: journal_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: journal_no, type: text, nullable: false}
+      - {name: kind, type: text, nullable: false, description: OpenAPI JournalKind}
+      - {name: source_event_id, type: uuid, nullable: true}
+      - {name: source_event_type, type: text, nullable: true}
+      - {name: rule_id, type: uuid, nullable: true}
+      - {name: rule_version, type: integer, nullable: true}
+      - {name: value_date, type: date, nullable: false}
+      - {name: posting_date, type: date, nullable: false}
+      - {name: period_id, type: uuid, nullable: false}
+      - {name: late_posting, type: boolean, nullable: false}
+      - {name: total_debit, type: "numeric(18,2)", nullable: false}
+      - {name: total_credit, type: "numeric(18,2)", nullable: false}
+      - {name: reverses_journal_id, type: uuid, nullable: true}
+      - {name: reversed_by_journal_id, type: uuid, nullable: true}
+      - {name: replaces_journal_id, type: uuid, nullable: true}
+      - {name: replaced_by_journal_id, type: uuid, nullable: true}
+      - {name: request_id, type: uuid, nullable: true}
+      - {name: approval_levels, type: smallint, nullable: false, description: Number of checker approvals (0 for event postings)}
+      - {name: posted_at, type: timestamptz, nullable: false}
+
+  - name: journal_line
+    scope: tenant
+    description: Journal lines with branch on every line (FR-FIN-003); insert-only. No descriptions.
+    primary_key: [journal_id, line_no]
+    columns:
+      - {name: journal_id, type: uuid, nullable: false}
+      - {name: line_no, type: integer, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: account_id, type: uuid, nullable: false}
+      - {name: account_code, type: text, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: debit, type: "numeric(18,2)", nullable: false}
+      - {name: credit, type: "numeric(18,2)", nullable: false}
+      - {name: value_date, type: date, nullable: false}
+      - {name: posting_date, type: date, nullable: false}
+      - {name: period_id, type: uuid, nullable: false}
+      - {name: loan_id, type: uuid, nullable: true}
+      - {name: product_id, type: uuid, nullable: true}
+      - {name: channel, type: text, nullable: true}
+      - {name: fee_type, type: text, nullable: true}
+      - {name: component, type: text, nullable: true}
+      - {name: loan_class, type: text, nullable: true}
+      - {name: ptx_id, type: text, nullable: true}
+
+  - name: posting_rule_version
+    scope: tenant
+    description: Posting rule versions (FR-FIN-010) without the template lines.
+    primary_key: [rule_id, version]
+    columns:
+      - {name: rule_id, type: uuid, nullable: false}
+      - {name: version, type: integer, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: rule_code, type: text, nullable: false}
+      - {name: event_type, type: text, nullable: false}
+      - {name: origin, type: text, nullable: false, description: "seeded, mfi"}
+      - {name: status, type: text, nullable: false, description: "pending_approval, active, superseded, rejected"}
+      - {name: effective_from, type: timestamptz, nullable: true}
+      - {name: created_at, type: timestamptz, nullable: false}
+
+  - name: pending_posting
+    scope: tenant
+    description: Events held as pending postings (FR-FIN-012); reason_detail is not listed.
+    primary_key: [pending_posting_id]
+    columns:
+      - {name: pending_posting_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: source_event_id, type: uuid, nullable: false}
+      - {name: event_type, type: text, nullable: false}
+      - {name: value_date, type: date, nullable: true}
+      - {name: branch_id, type: uuid, nullable: true}
+      - {name: amount_hint, type: "numeric(18,2)", nullable: true}
+      - {name: reason, type: text, nullable: false, description: OpenAPI PendingPostingReason}
+      - {name: status, type: text, nullable: false, description: "open, pending_approval, approved_for_close, posted"}
+      - {name: attempts, type: integer, nullable: false}
+      - {name: last_attempt_at, type: timestamptz, nullable: false}
+      - {name: journal_id, type: uuid, nullable: true}
+      - {name: received_at, type: timestamptz, nullable: false}
+      - {name: approved_at, type: timestamptz, nullable: true}
+
+  - name: bank_account
+    scope: tenant
+    description: Bank and wallet accounts (FR-FIN-020) without the account number or short code.
+    primary_key: [bank_account_id]
+    columns:
+      - {name: bank_account_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: kind, type: text, nullable: false, description: "bank, mobile_wallet"}
+      - {name: purpose, type: text, nullable: false, description: "operating, segregated_collateral, collection, payout"}
+      - {name: provider_name, type: text, nullable: false}
+      - {name: gl_account_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: true}
+      - {name: statement_source, type: text, nullable: false, description: "provider_fetch, upload"}
+      - {name: opened_on, type: date, nullable: false}
+      - {name: status, type: text, nullable: false, description: "active, closed"}
+      - {name: origin, type: text, nullable: false, description: "capture, import"}
+
+  - name: statement
+    scope: tenant
+    description: Imported statements (FR-FIN-020).
+    primary_key: [statement_id]
+    columns:
+      - {name: statement_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: bank_account_id, type: uuid, nullable: false}
+      - {name: statement_date, type: date, nullable: false}
+      - {name: source, type: text, nullable: false, description: "provider_fetch, upload"}
+      - {name: format, type: text, nullable: false, description: "api, mt940, csv, xlsx"}
+      - {name: provider_mode, type: text, nullable: false, description: SIMULATED in this edition}
+      - {name: opening_balance, type: "numeric(18,2)", nullable: true}
+      - {name: closing_balance, type: "numeric(18,2)", nullable: true}
+      - {name: line_count, type: integer, nullable: false}
+      - {name: matched_count, type: integer, nullable: false}
+      - {name: unmatched_count, type: integer, nullable: false}
+      - {name: matching_status, type: text, nullable: false}
+      - {name: imported_at, type: timestamptz, nullable: false}
+
+  - name: statement_line
+    scope: tenant
+    description: Statement lines without reference or description text.
+    primary_key: [line_id]
+    columns:
+      - {name: line_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: statement_id, type: uuid, nullable: false}
+      - {name: bank_account_id, type: uuid, nullable: false}
+      - {name: value_date, type: date, nullable: false}
+      - {name: booking_date, type: date, nullable: true}
+      - {name: direction, type: text, nullable: false, description: "credit, debit"}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: provider_txn_id, type: text, nullable: true}
+      - {name: match_status, type: text, nullable: false, description: "unmatched, matched, recon_item"}
+      - {name: match_id, type: uuid, nullable: true}
+      - {name: recon_item_id, type: uuid, nullable: true}
+
+  - name: recon_match
+    scope: tenant
+    description: Locked matches (FR-FIN-021).
+    primary_key: [match_id]
+    columns:
+      - {name: match_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: bank_account_id, type: uuid, nullable: false}
+      - {name: method, type: text, nullable: false, description: "provider_txn_id, amount_date_reference, manual"}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: date_difference_days, type: integer, nullable: true}
+      - {name: reference_score, type: "numeric(7,6)", nullable: true}
+      - {name: status, type: text, nullable: false, description: "locked, pending_unlock, unlocked"}
+      - {name: matched_at, type: timestamptz, nullable: false}
+      - {name: unlocked_at, type: timestamptz, nullable: true}
+
+  - name: recon_item
+    scope: tenant
+    description: Reconciliation items with ageing (FR-FIN-021, FR-FIN-023); no reference text, owner as role only.
+    primary_key: [recon_item_id]
+    columns:
+      - {name: recon_item_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: bank_account_id, type: uuid, nullable: false}
+      - {name: side, type: text, nullable: false, description: "statement, book"}
+      - {name: direction, type: text, nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: value_date, type: date, nullable: false}
+      - {name: owner_role, type: text, nullable: false}
+      - {name: age_days, type: integer, nullable: false}
+      - {name: ageing, type: text, nullable: false}
+      - {name: status, type: text, nullable: false, description: "open, pending_approval, approved_open, matched, resolved"}
+      - {name: match_id, type: uuid, nullable: true}
+      - {name: created_at, type: timestamptz, nullable: false}
+      - {name: resolved_at, type: timestamptz, nullable: true}
+
+  - name: control_result
+    scope: tenant
+    description: Daily control results (FR-FIN-022, FR-FIN-023); evidence text not listed.
+    primary_key: [result_id]
+    columns:
+      - {name: result_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: run_id, type: uuid, nullable: false}
+      - {name: business_date, type: date, nullable: false}
+      - {name: latest, type: boolean, nullable: false, description: Result of the day's latest run}
+      - {name: control, type: text, nullable: false, description: OpenAPI ControlType}
+      - {name: subject_loan_class, type: text, nullable: true}
+      - {name: subject_bank_account_id, type: uuid, nullable: true}
+      - {name: subject_branch_id, type: uuid, nullable: true}
+      - {name: outcome, type: text, nullable: false, description: "pass, fail"}
+      - {name: critical, type: boolean, nullable: false}
+      - {name: blocks_close, type: boolean, nullable: false}
+      - {name: subledger_amount, type: "numeric(18,2)", nullable: true}
+      - {name: gl_amount, type: "numeric(18,2)", nullable: true}
+      - {name: difference, type: "numeric(18,2)", nullable: true}
+      - {name: status, type: text, nullable: false, description: "passed, failed_open, pending_approval, approved_open, cleared"}
+      - {name: approved_at, type: timestamptz, nullable: true}
+
+  - name: provision_run
+    scope: tenant
+    description: Month-end provision runs (FR-FIN-030) with the rule refs used.
+    primary_key: [provision_run_id]
+    columns:
+      - {name: provision_run_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: period_id, type: uuid, nullable: false}
+      - {name: status, type: text, nullable: false, description: "running, computed, posted, failed"}
+      - {name: include_accrued_interest, type: boolean, nullable: false}
+      - {name: total_required, type: "numeric(18,2)", nullable: false}
+      - {name: previous_total, type: "numeric(18,2)", nullable: false}
+      - {name: change, type: "numeric(18,2)", nullable: false}
+      - {name: journal_id, type: uuid, nullable: true}
+      - {name: rule_refs, type: jsonb, nullable: false, description: "[{rule_key, rule_version, tightening_version}]"}
+      - {name: started_at, type: timestamptz, nullable: false}
+      - {name: completed_at, type: timestamptz, nullable: true}
+
+  - name: provision_line
+    scope: tenant
+    description: Required provision per loan (FR-FIN-030).
+    primary_key: [provision_run_id, loan_id]
+    columns:
+      - {name: provision_run_id, type: uuid, nullable: false}
+      - {name: loan_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: product_id, type: uuid, nullable: true}
+      - {name: loan_class, type: text, nullable: false}
+      - {name: housing, type: boolean, nullable: false}
+      - {name: outstanding_principal, type: "numeric(18,2)", nullable: false}
+      - {name: accrued_interest_included, type: "numeric(18,2)", nullable: false}
+      - {name: base, type: "numeric(18,2)", nullable: false}
+      - {name: rate, type: "numeric(9,6)", nullable: false}
+      - {name: required, type: "numeric(18,2)", nullable: false}
+
+  - name: capital_snapshot
+    scope: tenant
+    description: Daily core capital (FR-FIN-040), one row per business date (latest run).
+    primary_key: [snapshot_id]
+    columns:
+      - {name: snapshot_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: business_date, type: date, nullable: false}
+      - {name: paid_up_shares, type: "numeric(18,2)", nullable: false}
+      - {name: capital_grants, type: "numeric(18,2)", nullable: false}
+      - {name: reserves, type: "numeric(18,2)", nullable: false}
+      - {name: retained_earnings, type: "numeric(18,2)", nullable: false}
+      - {name: current_year_result, type: "numeric(18,2)", nullable: false}
+      - {name: deductions, type: "numeric(18,2)", nullable: true}
+      - {name: core_capital, type: "numeric(18,2)", nullable: false}
+      - {name: minimum_capital, type: "numeric(18,2)", nullable: false}
+      - {name: minimum_capital_rule_key, type: text, nullable: false}
+      - {name: minimum_capital_rule_version, type: integer, nullable: false}
+      - {name: alert_threshold, type: "numeric(9,6)", nullable: false}
+      - {name: alert_threshold_rule_key, type: text, nullable: false}
+      - {name: alert_threshold_rule_version, type: integer, nullable: false}
+      - {name: ratio_to_minimum, type: "numeric(9,6)", nullable: false}
+      - {name: status, type: text, nullable: false, description: "ok, alert, breach"}
+      - {name: tagging_complete, type: boolean, nullable: false}
+      - {name: restoration_case_id, type: uuid, nullable: true}
+      - {name: run_no, type: integer, nullable: false}
+      - {name: computed_at, type: timestamptz, nullable: false}
+
+  - name: liquidity_snapshot
+    scope: tenant
+    description: Daily liquid assets ratio (FR-FIN-042), one row per business date (latest run).
+    primary_key: [snapshot_id]
+    columns:
+      - {name: snapshot_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: business_date, type: date, nullable: false}
+      - {name: cash, type: "numeric(18,2)", nullable: false}
+      - {name: bank_balances, type: "numeric(18,2)", nullable: false}
+      - {name: segregated_collateral_excluded, type: "numeric(18,2)", nullable: false}
+      - {name: eligible_securities, type: "numeric(18,2)", nullable: false}
+      - {name: liquid_assets, type: "numeric(18,2)", nullable: false}
+      - {name: total_assets, type: "numeric(18,2)", nullable: false}
+      - {name: ratio, type: "numeric(9,6)", nullable: false}
+      - {name: alert_threshold, type: "numeric(9,6)", nullable: false}
+      - {name: alert_threshold_rule_key, type: text, nullable: false}
+      - {name: alert_threshold_rule_version, type: integer, nullable: false}
+      - {name: minimum_ratio, type: "numeric(9,6)", nullable: false}
+      - {name: minimum_ratio_rule_key, type: text, nullable: false}
+      - {name: minimum_ratio_rule_version, type: integer, nullable: false}
+      - {name: status, type: text, nullable: false, description: "ok, alert, breach"}
+      - {name: eligible_securities_tagging_complete, type: boolean, nullable: false}
+      - {name: run_no, type: integer, nullable: false}
+      - {name: computed_at, type: timestamptz, nullable: false}
+
+  - name: restoration_case
+    scope: tenant
+    description: Capital restoration plan cases (FR-FIN-041) without plan text; quarterly targets as figures only.
+    primary_key: [case_id]
+    columns:
+      - {name: case_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: opened_on, type: date, nullable: false}
+      - {name: shortfall_date, type: date, nullable: false}
+      - {name: deadline, type: date, nullable: false}
+      - {name: deadline_rule_key, type: text, nullable: false}
+      - {name: deadline_rule_version, type: integer, nullable: false}
+      - {name: shortfall, type: "numeric(18,2)", nullable: false}
+      - {name: capital_snapshot_id, type: uuid, nullable: false}
+      - {name: status, type: text, nullable: false, description: "open, plan_pending_approval, plan_approved, restored, closed"}
+      - {name: quarterly_targets, type: jsonb, nullable: false, description: "[{quarter, target_core_capital}]"}
+      - {name: distribution_block_active, type: boolean, nullable: false}
+      - {name: plan_approved_at, type: timestamptz, nullable: true}
+      - {name: closed_at, type: timestamptz, nullable: true}
+
+  - name: close_run
+    scope: tenant
+    description: PeriodClose runs and checklist outcome (FR-FIN-050); evidence and blocking-item text not listed.
+    primary_key: [close_run_id]
+    columns:
+      - {name: close_run_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: period_id, type: uuid, nullable: false}
+      - {name: status, type: text, nullable: false, description: "running, waiting, awaiting_approval, completed"}
+      - {name: checklist_status, type: jsonb, nullable: false, description: "{item: pending|pass|fail} for the eight items"}
+      - {name: approved_open_pending_postings, type: integer, nullable: false}
+      - {name: approved_open_recon_items, type: integer, nullable: false}
+      - {name: approved_open_control_results, type: integer, nullable: false}
+      - {name: started_at, type: timestamptz, nullable: false}
+      - {name: completed_at, type: timestamptz, nullable: true}
+
+  - name: financial_year
+    scope: tenant
+    description: Financial years and year-end close (FR-FIN-052).
+    primary_key: [mfi_id, year]
+    columns:
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: year, type: smallint, nullable: false}
+      - {name: start_date, type: date, nullable: false}
+      - {name: end_date, type: date, nullable: false}
+      - {name: status, type: text, nullable: false, description: "open, closing, closed"}
+      - {name: year_end_journal_id, type: uuid, nullable: true}
+      - {name: statements_final, type: boolean, nullable: false}
+      - {name: closed_at, type: timestamptz, nullable: true}
+
+  - name: voucher
+    scope: tenant
+    description: Expense and other-income vouchers (FR-FIN-060) without payee, narrative or line descriptions.
+    primary_key: [voucher_id]
+    columns:
+      - {name: voucher_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: voucher_no, type: text, nullable: false}
+      - {name: kind, type: text, nullable: false, description: "expense, other_income"}
+      - {name: value_date, type: date, nullable: false}
+      - {name: branch_id, type: uuid, nullable: false}
+      - {name: net_amount, type: "numeric(18,2)", nullable: false}
+      - {name: tax_amount, type: "numeric(18,2)", nullable: false}
+      - {name: gross_amount, type: "numeric(18,2)", nullable: false}
+      - {name: status, type: text, nullable: false, description: "pending_approval, posted, rejected, pending_reversal, reversed"}
+      - {name: journal_id, type: uuid, nullable: true}
+      - {name: reversal_journal_id, type: uuid, nullable: true}
+      - {name: created_at, type: timestamptz, nullable: false}
+
+  - name: voucher_tax_line
+    scope: tenant
+    description: Voucher tax lines with the rule ref used (FR-FIN-060).
+    primary_key: [voucher_id, tax_code]
+    columns:
+      - {name: voucher_id, type: uuid, nullable: false}
+      - {name: tax_code, type: text, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: base, type: "numeric(18,2)", nullable: false}
+      - {name: rate, type: "numeric(9,6)", nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: rule_key, type: text, nullable: false}
+      - {name: rule_version, type: integer, nullable: false}
+
+  - name: lender
+    scope: tenant
+    description: Lenders (FR-FIN-061) without names.
+    primary_key: [lender_id]
+    columns:
+      - {name: lender_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: lender_type, type: text, nullable: false}
+      - {name: country, type: text, nullable: false, description: ISO 3166-1 alpha-2}
+      - {name: foreign, type: boolean, nullable: false}
+      - {name: status, type: text, nullable: false}
+
+  - name: funding_facility
+    scope: tenant
+    description: Borrowing facilities (FR-FIN-061), for the liquidity maturity report.
+    primary_key: [facility_id]
+    columns:
+      - {name: facility_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: lender_id, type: uuid, nullable: false}
+      - {name: facility_ref, type: text, nullable: false}
+      - {name: kind, type: text, nullable: false}
+      - {name: limit_amount, type: "numeric(18,2)", nullable: false}
+      - {name: interest_rate, type: "numeric(9,6)", nullable: false}
+      - {name: rate_type, type: text, nullable: false}
+      - {name: accrual_convention, type: text, nullable: true}
+      - {name: start_date, type: date, nullable: false}
+      - {name: maturity_date, type: date, nullable: false}
+      - {name: foreign, type: boolean, nullable: false}
+      - {name: bot_submission_reference, type: text, nullable: true, description: FR-INS-013}
+      - {name: drawn, type: "numeric(18,2)", nullable: false}
+      - {name: outstanding_principal, type: "numeric(18,2)", nullable: false}
+      - {name: accrued_interest, type: "numeric(18,2)", nullable: false}
+      - {name: status, type: text, nullable: false, description: "active, matured, closed"}
+
+  - name: facility_drawdown
+    scope: tenant
+    description: Drawdowns with their repayment schedule as figures.
+    primary_key: [drawdown_id]
+    columns:
+      - {name: drawdown_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: facility_id, type: uuid, nullable: false}
+      - {name: value_date, type: date, nullable: false}
+      - {name: amount, type: "numeric(18,2)", nullable: false}
+      - {name: outstanding_principal, type: "numeric(18,2)", nullable: false}
+      - {name: schedule, type: jsonb, nullable: false, description: "[{due_date, principal, interest}]"}
+      - {name: status, type: text, nullable: false, description: "pending_approval, posted, rejected"}
+      - {name: journal_id, type: uuid, nullable: true}
+
+  - name: facility_repayment
+    scope: tenant
+    description: Facility repayments.
+    primary_key: [repayment_id]
+    columns:
+      - {name: repayment_id, type: uuid, nullable: false}
+      - {name: mfi_id, type: uuid, nullable: false}
+      - {name: facility_id, type: uuid, nullable: false}
+      - {name: drawdown_id, type: uuid, nullable: true}
+      - {name: value_date, type: date, nullable: false}
+      - {name: principal, type: "numeric(18,2)", nullable: false}
+      - {name: interest, type: "numeric(18,2)", nullable: false}
+      - {name: status, type: text, nullable: false, description: "pending_approval, posted, rejected"}
+      - {name: journal_id, type: uuid, nullable: true}

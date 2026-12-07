@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/finance/events/PeriodClosed.json",
+  "title": "finance.PeriodClosed (version 1)",
+  "description": "Emitted when the PeriodClose workflow completes (FR-FIN-050): every checklist item passed and the finance lead approved with MFA (institution-iam task finance.period.close). Saved in the same transaction as the period status change. The period accepts no further postings (FR-FIN-051). Also emitted for the 13th adjustment period when the year's statements are made final (kind adjustment, close_run_id null). Envelope: aggregate_id = period_id, value_date = period end_date, correlation_id = close_run_id (or the statement set id for the adjustment period). Consumer: compliance-reporting. Consumers ignore unknown payload fields. Example: examples/PeriodClosed.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "finance.PeriodClosed"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "finance"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "$ref": "#/$defs/Date"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, smss-chassis clock."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "Non-negative TZS amount, exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "SignedMoney": {
+      "type": "string",
+      "pattern": "^-?[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount that may be negative, exactly two decimals, NUMERIC(18,2)."
+    },
+    "Currency": {
+      "type": "string",
+      "const": "TZS",
+      "description": "Books are in TZS only (§11)."
+    },
+    "Rate": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,6})?$",
+      "description": "Decimal fraction, at most 6 decimals (5 % = \"0.050000\")."
+    },
+    "PeriodCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-3])$",
+      "description": "YYYY-MM; YYYY-13 = adjustment period."
+    },
+    "AccountCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}$"
+    },
+    "RuleRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_key",
+        "rule_version"
+      ],
+      "description": "Rule key and version used (FR-SHR-012), as rule-engine RuleRef (CC-007).",
+      "properties": {
+        "rule_key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*(\\.[A-Z0-9_]+)*$"
+        },
+        "rule_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tightening_version": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "Payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "period_id",
+        "period_code",
+        "year",
+        "month",
+        "kind",
+        "start_date",
+        "end_date",
+        "close_run_id",
+        "closed_at",
+        "approved_by",
+        "checklist",
+        "currency",
+        "trial_balance",
+        "approved_open_items",
+        "provision_run_id"
+      ],
+      "properties": {
+        "period_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "period_code": {
+          "$ref": "#/$defs/PeriodCode"
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 2100
+        },
+        "month": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 13
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "regular",
+            "adjustment"
+          ]
+        },
+        "start_date": {
+          "$ref": "#/$defs/Date"
+        },
+        "end_date": {
+          "$ref": "#/$defs/Date"
+        },
+        "close_run_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "approved_by": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "user_id",
+                "approval_task_id"
+              ],
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "approval_task_id": {
+                  "$ref": "#/$defs/Uuid"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "item",
+              "status"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "enum": [
+                  "branch_days_closed",
+                  "dpd_classification_frozen",
+                  "accrual_complete",
+                  "provisioning_posted",
+                  "pending_postings_cleared",
+                  "reconciliations_passed",
+                  "trial_balance_balanced",
+                  "finance_lead_approval"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "const": "pass"
+              }
+            }
+          }
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "trial_balance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total_debit",
+            "total_credit"
+          ],
+          "properties": {
+            "total_debit": {
+              "$ref": "#/$defs/Money"
+            },
+            "total_credit": {
+              "$ref": "#/$defs/Money"
+            }
+          }
+        },
+        "approved_open_items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pending_postings",
+            "reconciliation_items",
+            "control_results"
+          ],
+          "description": "Counts of items approved to stay open and listed in the close pack (FR-FIN-012, 023).",
+          "properties": {
+            "pending_postings": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reconciliation_items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "control_results": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "provision_run_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "close_pack_document_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "event_id": "0193c100-0000-7aaa-8bbb-000000000202",
+  "event_type": "finance.PeriodClosed",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "finance",
+  "aggregate_id": "0193c0bb-0000-7aaa-8bbb-0000000000b0",
+  "aggregate_seq": 2,
+  "occurred_at": "2026-12-05T14:40:00Z",
+  "value_date": "2026-11-30",
+  "correlation_id": "0193c0cc-0000-7aaa-8bbb-0000000000c1",
+  "payload": {
+    "period_id": "0193c0bb-0000-7aaa-8bbb-0000000000b0",
+    "period_code": "2026-11",
+    "year": 2026,
+    "month": 11,
+    "kind": "regular",
+    "start_date": "2026-11-01",
+    "end_date": "2026-11-30",
+    "close_run_id": "0193c0cc-0000-7aaa-8bbb-0000000000c1",
+    "closed_at": "2026-12-05T14:40:00Z",
+    "approved_by": {
+      "user_id": "kc-user-0042",
+      "approval_task_id": "0193c0dd-0000-7aaa-8bbb-0000000000d1"
+    },
+    "checklist": [
+      {"item": "branch_days_closed", "status": "pass"},
+      {"item": "dpd_classification_frozen", "status": "pass"},
+      {"item": "accrual_complete", "status": "pass"},
+      {"item": "provisioning_posted", "status": "pass"},
+      {"item": "pending_postings_cleared", "status": "pass"},
+      {"item": "reconciliations_passed", "status": "pass"},
+      {"item": "trial_balance_balanced", "status": "pass"},
+      {"item": "finance_lead_approval", "status": "pass"}
+    ],
+    "currency": "TZS",
+    "trial_balance": {
+      "total_debit": "1873450200.00",
+      "total_credit": "1873450200.00"
+    },
+    "approved_open_items": {
+      "pending_postings": 0,
+      "reconciliation_items": 2,
+      "control_results": 0
+    },
+    "provision_run_id": "0193c0ee-0000-7aaa-8bbb-0000000000e1",
+    "close_pack_document_id": "0193c0ff-0000-7aaa-8bbb-0000000000f2"
+  }
+}
