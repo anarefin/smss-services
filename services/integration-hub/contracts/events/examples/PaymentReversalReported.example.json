@@ -1,0 +1,27 @@
+{
+  "event_id": "0193b008-0001-7000-8000-000000000008",
+  "event_type": "hub.PaymentReversalReported",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "QKL7XYZ123",
+  "aggregate_seq": 1,
+  "occurred_at": "2026-12-07T13:05:02Z",
+  "value_date": "2026-12-07",
+  "correlation_id": "PTX-0193b008-0042",
+  "payload": {
+    "provider": "sim-mpesa",
+    "provider_txn_id": "QKL7XYZ123",
+    "reversal_reference": "RVK9ABC456",
+    "reason": "REVERSAL",
+    "original_direction": "PAYOUT",
+    "original_operation_id": "0193b008-aaaa-7bbb-8ccc-000000000008",
+    "client_reference": "PTX-0193b008-0042",
+    "account": "600123",
+    "amount": "250000.00",
+    "reason_detail": "Reversed by the provider.",
+    "reversed_at": "2026-12-07T13:05:00Z",
+    "value_date": "2026-12-07",
+    "provider_mode": "SIMULATED"
+  }
+}

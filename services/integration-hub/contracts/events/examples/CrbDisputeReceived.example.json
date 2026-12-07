@@ -1,0 +1,28 @@
+{
+  "event_id": "0193b001-0001-7000-8000-000000000001",
+  "event_type": "hub.CrbDisputeReceived",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "0193b001-aaaa-7bbb-8ccc-000000000001",
+  "aggregate_seq": 1,
+  "occurred_at": "2026-12-07T08:00:02Z",
+  "value_date": "2026-12-07",
+  "correlation_id": "0193b001-dddd-7eee-8fff-000000000001",
+  "payload": {
+    "dispute_id": "0193b001-aaaa-7bbb-8ccc-000000000001",
+    "bureau": "sim-crb-a",
+    "dispute_reference": "DSP-2026-000123",
+    "subject": {
+      "national_id": "19900101123450000123",
+      "full_name": "Asha Juma Mwinyi"
+    },
+    "account_number": "LN-000981",
+    "dispute_type": "PAID_NOT_UPDATED",
+    "description": "Borrower states the loan was repaid in October.",
+    "raised_on": "2026-12-07",
+    "bureau_response_due_on": "2026-12-28",
+    "received_at": "2026-12-07T08:00:01Z",
+    "provider_mode": "SIMULATED"
+  }
+}

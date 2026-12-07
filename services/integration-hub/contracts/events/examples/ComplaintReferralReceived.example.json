@@ -1,0 +1,29 @@
+{
+  "event_id": "0193b002-0001-7000-8000-000000000002",
+  "event_type": "hub.ComplaintReferralReceived",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "0193b002-aaaa-7bbb-8ccc-000000000002",
+  "aggregate_seq": 1,
+  "occurred_at": "2026-12-07T09:10:01Z",
+  "value_date": "2026-12-07",
+  "correlation_id": "0193b002-dddd-7eee-8fff-000000000002",
+  "payload": {
+    "referral_id": "0193b002-aaaa-7bbb-8ccc-000000000002",
+    "regulator": "sim-bot",
+    "referral_reference": "REF-2026-0456",
+    "referred_at": "2026-12-07T09:10:00Z",
+    "received_by_regulator_on": "2026-12-05",
+    "complainant": {
+      "name": "Baraka Said",
+      "msisdn": "255712345678"
+    },
+    "member_national_id": "19850505123450000456",
+    "loan_reference": "LN-000777",
+    "category": "Charges",
+    "details": "Complainant disputes a late-payment charge.",
+    "received_at": "2026-12-07T09:10:01Z",
+    "provider_mode": "SIMULATED"
+  }
+}

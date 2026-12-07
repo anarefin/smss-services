@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/integration-hub/events/SubmissionAcknowledged.json",
+  "title": "hub.SubmissionAcknowledged (version 1)",
+  "description": "A recipient acknowledged a submission sent through a submission port (D-06): credit bureau file, regulatory return, FIU report, insurer bordereau or claim. Consumers match it by correlation_id. A credit bureau file whose records were partly rejected is acknowledged with partially_accepted true, record_counts and rejection_file_ref; a file rejected as a whole is hub.SubmissionRejected. For FIU reports the payload carries nothing of the report (tipping-off) and only aml consumes it. value_date = null. Published once per submission. Envelope: source integration-hub, aggregate_id = correlation_id. Consumers ignore unknown payload fields. Example: examples/SubmissionAcknowledged.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "hub.SubmissionAcknowledged"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "integration-hub"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, chassis clock (SIM-007)."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ],
+      "description": "INT-007; SIMULATED is the only value in this edition (LIVE added by a later CC)."
+    },
+    "ProviderProfileId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$",
+      "description": "Opaque id of the provider profile (integration-hub GET /provider-profiles/{profile}); consumers never branch on its value."
+    },
+    "RecordCounts": {
+      "type": "object",
+      "required": [
+        "submitted",
+        "accepted",
+        "rejected"
+      ],
+      "properties": {
+        "submitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Payload": {
+      "type": "object",
+      "required": [
+        "port",
+        "submission_kind",
+        "correlation_id",
+        "client_reference",
+        "provider_profile",
+        "provider_reference",
+        "acknowledgement_reference",
+        "partially_accepted",
+        "record_counts",
+        "acceptance_file_ref",
+        "rejection_file_ref",
+        "acknowledged_at",
+        "provider_mode"
+      ],
+      "properties": {
+        "port": {
+          "type": "string",
+          "enum": [
+            "CREDIT_BUREAU_FILE",
+            "REGULATORY_SUBMISSION",
+            "FIU_SUBMISSION",
+            "INSURANCE"
+          ]
+        },
+        "submission_kind": {
+          "type": "string",
+          "enum": [
+            "CREDIT_BUREAU_FILE",
+            "REGULATORY_RETURN",
+            "FIU_REPORT",
+            "BORDEREAU",
+            "CLAIM"
+          ]
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Uuid",
+          "description": "The operation_id integration-hub returned when the submission was sent (also the envelope correlation_id and aggregate_id)."
+        },
+        "client_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The submitter's own reference, as sent."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_profile": {
+          "$ref": "#/$defs/ProviderProfileId"
+        },
+        "provider_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The recipient's submission id."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acknowledgement_reference": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "The recipient's acknowledgement or reference (for a claim: the insurer's claim reference)."
+        },
+        "partially_accepted": {
+          "type": "boolean"
+        },
+        "record_counts": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RecordCounts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acceptance_file_ref": {
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "integration-hub path of the acceptance file."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejection_file_ref": {
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "integration-hub path of the rejection file (records rejected)."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acknowledged_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "provider_mode": {
+          "$ref": "#/$defs/ProviderMode"
+        }
+      }
+    }
+  }
+}

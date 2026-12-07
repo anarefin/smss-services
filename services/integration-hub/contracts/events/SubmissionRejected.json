@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/integration-hub/events/SubmissionRejected.json",
+  "title": "hub.SubmissionRejected (version 1)",
+  "description": "A recipient rejected a submission sent through a submission port (D-06). Consumers match it by correlation_id. reason_code is from the provider-neutral list of integration-hub (components.x-reason-codes); reasons[] carries the recipient's itemised findings. For FIU reports the payload carries nothing of the report (tipping-off). value_date = null. Published once per submission. Envelope: source integration-hub, aggregate_id = correlation_id. Consumers ignore unknown payload fields. Example: examples/SubmissionRejected.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "hub.SubmissionRejected"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "integration-hub"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, chassis clock (SIM-007)."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ],
+      "description": "INT-007; SIMULATED is the only value in this edition (LIVE added by a later CC)."
+    },
+    "ProviderProfileId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$",
+      "description": "Opaque id of the provider profile (integration-hub GET /provider-profiles/{profile}); consumers never branch on its value."
+    },
+    "RecordCounts": {
+      "type": "object",
+      "required": [
+        "submitted",
+        "accepted",
+        "rejected"
+      ],
+      "properties": {
+        "submitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Reason": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "location": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Payload": {
+      "type": "object",
+      "required": [
+        "port",
+        "submission_kind",
+        "correlation_id",
+        "client_reference",
+        "provider_profile",
+        "provider_reference",
+        "reason_code",
+        "reason",
+        "reasons",
+        "record_counts",
+        "rejection_file_ref",
+        "rejected_at",
+        "provider_mode"
+      ],
+      "properties": {
+        "port": {
+          "type": "string",
+          "enum": [
+            "CREDIT_BUREAU_FILE",
+            "REGULATORY_SUBMISSION",
+            "FIU_SUBMISSION",
+            "INSURANCE"
+          ]
+        },
+        "submission_kind": {
+          "type": "string",
+          "enum": [
+            "CREDIT_BUREAU_FILE",
+            "REGULATORY_RETURN",
+            "FIU_REPORT",
+            "BORDEREAU",
+            "CLAIM"
+          ]
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Uuid",
+          "description": "The operation_id integration-hub returned when the submission was sent (also the envelope correlation_id and aggregate_id)."
+        },
+        "client_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The submitter's own reference, as sent."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_profile": {
+          "$ref": "#/$defs/ProviderProfileId"
+        },
+        "provider_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The recipient's submission id."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "FILE_STRUCTURE_INVALID",
+            "UNSUPPORTED_FORMAT_VERSION",
+            "TEMPLATE_UNKNOWN",
+            "PERIOD_MISMATCH",
+            "RECORDS_REJECTED",
+            "REJECTED_BY_RECIPIENT",
+            "DUPLICATE_SUBMISSION",
+            "POLICY_UNKNOWN",
+            "TOTALS_MISMATCH"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short neutral explanation."
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reason"
+          }
+        },
+        "record_counts": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RecordCounts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejection_file_ref": {
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "integration-hub path of the rejection file, when the recipient produced one."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "provider_mode": {
+          "$ref": "#/$defs/ProviderMode"
+        }
+      }
+    }
+  }
+}

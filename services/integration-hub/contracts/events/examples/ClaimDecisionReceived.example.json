@@ -1,0 +1,33 @@
+{
+  "event_id": "0193b005-0001-7000-8000-000000000005",
+  "event_type": "hub.ClaimDecisionReceived",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "0193b005-aaaa-7bbb-8ccc-000000000005",
+  "aggregate_seq": 3,
+  "occurred_at": "2026-12-07T12:00:02Z",
+  "value_date": "2026-12-07",
+  "correlation_id": "0193b005-aaaa-7bbb-8ccc-000000000005",
+  "payload": {
+    "correlation_id": "0193b005-aaaa-7bbb-8ccc-000000000005",
+    "client_reference": "CLM-000045",
+    "insurer": "sim-ins",
+    "claim_reference": "CLM-INS-77012",
+    "policy_number": "MP-2026-001",
+    "certificate_number": "CERT-004512",
+    "decision": "PARTIALLY_APPROVED",
+    "claim_amount": "1500000.00",
+    "approved_amount": "1200000.00",
+    "decision_reason": "Cover limited to the outstanding balance.",
+    "decided_on": "2026-12-07",
+    "payment": {
+      "payment_reference": "INSPAY-9001",
+      "account_number": "0150123456789",
+      "amount": "1200000.00",
+      "value_date": "2026-12-08"
+    },
+    "received_at": "2026-12-07T12:00:01Z",
+    "provider_mode": "SIMULATED"
+  }
+}

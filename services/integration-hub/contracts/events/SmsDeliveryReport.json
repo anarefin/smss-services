@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/integration-hub/events/SmsDeliveryReport.json",
+  "title": "hub.SmsDeliveryReport (version 1)",
+  "description": "The final delivery status of an SMS sent through the Sms port (D-06). Only final statuses are published, once per message; a message whose provider never reports stays non-final and gets no event (FR-SHR-052). notifications matches it by message_id (the operation_id of POST /sms-messages). value_date = null. Envelope: source integration-hub, aggregate_id = message_id. Consumers ignore unknown payload fields. Example: examples/SmsDeliveryReport.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "hub.SmsDeliveryReport"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "integration-hub"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, chassis clock (SIM-007)."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ],
+      "description": "INT-007; SIMULATED is the only value in this edition (LIVE added by a later CC)."
+    },
+    "ProviderProfileId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$",
+      "description": "Opaque id of the provider profile (integration-hub GET /provider-profiles/{profile}); consumers never branch on its value."
+    },
+    "Payload": {
+      "type": "object",
+      "required": [
+        "message_id",
+        "client_reference",
+        "provider_profile",
+        "provider_reference",
+        "final_status",
+        "outcome",
+        "reason_code",
+        "sent_at",
+        "delivered_at",
+        "final_status_at",
+        "segments",
+        "provider_mode"
+      ],
+      "properties": {
+        "message_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "client_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_profile": {
+          "$ref": "#/$defs/ProviderProfileId"
+        },
+        "provider_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "final_status": {
+          "type": "string",
+          "enum": [
+            "DELIVERED",
+            "UNDELIVERABLE",
+            "EXPIRED"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "SUCCEEDED",
+            "FAILED"
+          ]
+        },
+        "reason_code": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "RECIPIENT_UNREACHABLE",
+                "MESSAGE_EXPIRED"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sent_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delivered_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp",
+              "description": "Set when DELIVERED."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "final_status_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "segments": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_mode": {
+          "$ref": "#/$defs/ProviderMode"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "final_status": {
+                "const": "DELIVERED"
+              }
+            },
+            "required": [
+              "final_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "outcome": {
+                "const": "SUCCEEDED"
+              },
+              "reason_code": {
+                "type": "null"
+              },
+              "delivered_at": {
+                "$ref": "#/$defs/Timestamp"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "outcome": {
+                "const": "FAILED"
+              },
+              "reason_code": {
+                "type": "string"
+              },
+              "delivered_at": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

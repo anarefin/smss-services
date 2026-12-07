@@ -1,0 +1,5331 @@
+# integration-hub OpenAPI 3.1 contract (CC-008). Changes follow CONTRACT-CHANGES.md.
+openapi: 3.1.0
+info:
+  title: integration-hub API
+  version: 1.0.0
+  summary: The 13 provider-neutral ports, callback intake, adapter binding administration and provider profiles with their
+    finality rules.
+  description: |-
+    Published by integration-hub (CC-008). Requirements INT-001 (13 ports, one outcome taxonomy), INT-002 (binding per
+    MFI and capability, `live` reserved), INT-003 (timeouts, retries, circuit breaker, masked logging), INT-004 (signed
+    callback intake), INT-006 (metering), INT-007 (`provider_mode = SIMULATED`, watermark), INT-010 and INT-012
+    (behaviour the contract suites check); SRS §19, §18.1, §18.3; decisions D-03, D-04, D-05, D-06, D-13, D-14, D-23,
+    D-25; FR-SHR-043 and SIM-010 for the finality rules. Conventions follow SRS §18.1 and smss-chassis `public-api.md`.
+
+    - **The only way out.** integration-hub is the only component that talks to providers (§19, INT-005). Business
+      services call the ports below; in this edition every port has one implementation, the simulator adapter calling
+      provider-sim (`services/provider-sim/contracts/providers/*.yaml`). Business services cannot tell a simulator
+      from a live provider: **port models are provider-neutral** (no provider names, provider field names, provider
+      status or reason codes, or simulator concepts). The provider's own codes are kept only in the hub's masked call
+      log. A live provider is added later as one adapter plus a provider profile (§19.8), with no change here.
+
+    - **Ports (INT-001).** IdentityVerification, CreditBureauEnquiry, CreditBureauFile, Payout, Collection,
+      AccountNameLookup, StatementFetch, Sms, Email, RegulatorySubmission, FiuSubmission, Insurance, ScreeningLists
+      (enum `Port`; tags). Each call creates a hub **operation** (`operation_id`) and is answered with a `PortResult`:
+      `outcome` (ACCEPTED, SUCCEEDED, FAILED, UNKNOWN, UNAVAILABLE), `reason_code` from the published provider-neutral
+      list (`components.x-reason-codes`; required for FAILED), `provider_mode`, `provider_profile` (opaque id, used only
+      to read the profile's rules), `provider_reference` (the provider's own reference) and a port-specific `result`.
+      **Every outcome, including UNKNOWN and UNAVAILABLE, is a `200`/`202` response**; problem+json is used only when
+      the hub refuses the request itself (validation, tenancy, binding, idempotency). Asynchronous completion reaches
+      callers as: payment-tracker evidence and inbound payments (D-05), hub events (D-06), or the stored state read with
+      `GET /<port>/{operationId}`.
+
+    - **Unknown outcomes (INT-003, INT-010).** No answer in time from the provider gives UNKNOWN (`PROVIDER_TIMEOUT`)
+      for non-idempotent operations: payout, payment request, submissions, SMS, email, dispute resolution. The hub
+      **never resends** them; the status query, a callback or the statement resolves them. Idempotent operations
+      (identity verification, credit enquiry, name lookup, status query, statement fetch, list reads) are retried by
+      the hub within the profile's timeout and give UNAVAILABLE when they still fail. A circuit breaker per (MFI,
+      provider profile) opens on repeated failures: synchronous calls answer UNAVAILABLE `CIRCUIT_OPEN`; queueable
+      ones (payout, payment request, submissions, SMS, email) are stored in a durable queue and answered ACCEPTED with
+      `queued: true`; the queue drains when the circuit closes (no data loss).
+
+    - **Tenancy.** Every port operation, binding and stored result belongs to one MFI (tables with `mfi_id NOT NULL` and
+      forced RLS). The MFI is named in the `mfi` query parameter, as on provider-sim's control API: platform-level tokens
+      (the business services' client-credentials tokens and SSE users, without `mfi_id`) must send it (else
+      `400 MFI_REQUIRED`); a token with an `mfi_id` claim may omit it or must name its own MFI (else
+      `404 MFI_SCOPE_MISMATCH`). The tenant is never taken from a body: a request body with an `mfi_id` member is
+      refused with `400 MFI_ID_NOT_ACCEPTED`. A stored operation of another MFI is `404 NOT_FOUND`. Provider profiles
+      are environment-wide reference data (no `mfi`). The callback intake has no caller tenant: it routes each callback
+      to the MFI by the receiving account or short code in the body (bindings' `accounts`).
+
+    - **Who may call (D-14).** Service-to-service calls only, with a Keycloak client-credentials JWT; `x-callers`
+      names the service clients each port admits (others `403 FORBIDDEN`). Binding administration: SSE operators
+      (`sse-operator`, platform token) and institution-iam (onboarding stage 2). Provider profiles: any authenticated
+      client. Callback intake: the providers of the profile (for simulated profiles provider-sim's client-credentials
+      token plus the signature). `/events`: cdc-relay only.
+
+    - **Bindings (INT-002).** Configuration per MFI and capability: provider profile, mode, endpoint, credential
+      reference and the MFI's account identifiers at the provider. Mode `simulator` only; the value `live` is reserved
+      and rejected (`422 BINDING_MODE_REJECTED`). Credentials live in Vault under the MFI's path; only their reference
+      appears in this API. A port call with no ACTIVE binding is `422 BINDING_MISSING` and makes no provider call.
+
+    - **Provider profiles and finality rules.** `GET /provider-profiles` and `GET /provider-profiles/{profile}` serve
+      each profile's capabilities, timeouts, retryable operations, callback rules (signature scheme, timestamp
+      tolerance, acknowledgement deadline) and, for money capabilities, the finality rules (which outcome from which
+      evidence source is final, status-query support and delay, acceptance window, reversal window, settlement lag,
+      statement cut-off), versioned by `rules_version`. Developer decision CC-008: integration-hub owns and serves the
+      per-profile finality rules; payment-tracker fetches them and records the `rules_version` it classified with
+      (payment-tracker#04, FR-SHR-043).
+
+    - **Writes.** Every state-changing POST and PATCH requires `Idempotency-Key` (UUID, 7 days [Default]); a replay
+      returns the stored response with `Idempotent-Replayed: true` and **never makes a second provider call**; reuse
+      with another request or principal is `409 IDEMPOTENCY_CONFLICT`. Two POSTs take no key: the callback intake
+      (provider callbacks carry none; deduplicated on the provider transaction id) and `/events` (chassis inbox,
+      idempotent by `event_id`). Binding PATCH needs `If-Match` (`row_version`). No DELETE anywhere.
+
+    - **Errors.** RFC 9457 `application/problem+json` with a stable `code`; the catalogue is
+      `components.x-problem-codes` (`source: chassis` marks codes emitted by smss-chassis) and each operation lists
+      the codes it can return in `x-problem-codes`. Title and detail follow `Accept-Language` (`sw` / English).
+
+    - **Values.** Money as strings with exactly two decimals (TZS, NUMERIC(18,2)), never JSON numbers; dates ISO-8601;
+      timestamps UTC with offset from the chassis clock (simulated time when enabled, SIM-007); members snake_case.
+      Lists use cursor pagination `?limit&cursor` (1..500, default 50), `{items, next_cursor}`.
+
+    - **SIMULATED (INT-007).** Every port response, every stored record and every hub event payload carries
+      `provider_mode` (`SIMULATED`, the only value in this edition). Screens, PDFs and exports built from such records
+      show the watermark in `info.x-simulated-watermark`.
+
+    - **Logging (INT-003).** Every provider request and response is logged in full with personal data (names, national
+      ids, MSISDNs, account numbers, email addresses) masked through the smss-chassis masking library; credentials never
+      appear.
+
+    - **Events.** integration-hub publishes `hub.CrbDisputeReceived`, `hub.ComplaintReferralReceived`,
+      `hub.SubmissionAcknowledged`, `hub.SubmissionRejected`, `hub.ClaimDecisionReceived`, `hub.ScreeningListPublished`,
+      `hub.SmsDeliveryReport`, `hub.PaymentReversalReported` (D-06, schemas in `events/`), each saved with its outbox row
+      in the same transaction as the stored callback; and, with the smss-chassis schemas, `exception.Raised` /
+      `exception.Resolved` (D-04), `platform.UsageReported` (D-23) and audit records (D-03). It consumes
+      `exceptions.StatusChanged` (D-04). It calls payment-tracker `POST /payments/inbound` and
+      `POST /payments/{ptxId}/evidence` (D-05).
+
+    - **x-callers** names the intended callers (Keycloak client ids or roles); it documents, the token decides.
+  x-simulated-watermark:
+    en: SIMULATED – not a real transaction or regulatory submission
+    description: INT-007 watermark, verbatim from the SRS, for screens, PDFs and exported files built from records with provider_mode
+      SIMULATED (integration-hub#08; rendered identically by documents and web-workspace). No Kiswahili text is defined yet
+      (open item).
+servers:
+- url: /api/integration-hub/v1
+  description: Base path (§18.1); internal network only, not routed by APISIX to users except the binding administration and
+    provider-profile reads for SSE operators.
+security:
+- keycloak: []
+tags:
+- name: IdentityVerification
+  description: Port 1 (INT-001).
+- name: CreditBureauEnquiry
+  description: Port 2.
+- name: CreditBureauFile
+  description: Port 3, including the dispute response.
+- name: Payout
+  description: Port 4, including the status query.
+- name: Collection
+  description: 'Port 5: payment requests; inbound payments go to payment-tracker (D-05).'
+- name: AccountNameLookup
+  description: Port 6.
+- name: StatementFetch
+  description: Port 7.
+- name: Sms
+  description: Port 8.
+- name: Email
+  description: Port 9.
+- name: RegulatorySubmission
+  description: Port 10.
+- name: FiuSubmission
+  description: Port 11.
+- name: Insurance
+  description: Port 12.
+- name: ScreeningLists
+  description: Port 13.
+- name: Callback intake
+  description: Signed provider callbacks (INT-004).
+- name: Binding administration
+  description: Per-MFI adapter bindings (INT-002).
+- name: Provider profiles
+  description: Profiles, timeouts, callback rules and finality rules.
+- name: Event inbox
+  description: smss-chassis inbox for cdc-relay deliveries.
+paths:
+  /identity-verifications:
+    post:
+      operationId: verifyIdentity
+      summary: Verify a person's identity (demographic or biometric)
+      tags:
+      - IdentityVerification
+      description: |-
+        IdentityVerification port. Compares the submitted particulars (DEMOGRAPHIC) or a fingerprint (BIOMETRIC) with the
+        national identity registry and answers synchronously:
+
+        | Outcome | When | reason_code |
+        |---|---|---|
+        | SUCCEEDED | the record matches; `result.match_score` and `result.registered_person` returned | — |
+        | FAILED | no record / particulars do not match / fingerprint does not match | `IDENTITY_NOT_FOUND`, `IDENTITY_DATA_MISMATCH` (registered_person returned), `BIOMETRIC_NO_MATCH` |
+        | UNKNOWN | no answer within the profile timeout (the caller keeps the member pending verification and may verify again with a new Idempotency-Key; verification is idempotent at the provider) | `PROVIDER_TIMEOUT` |
+        | UNAVAILABLE | provider unavailable or circuit open | `PROVIDER_UNAVAILABLE`, `PROVIDER_ERROR`, `CIRCUIT_OPEN` |
+
+        Idempotent operation: retried by the hub on transport errors (INT-003). Personal data is masked in the hub's logs.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - customer-origination
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityVerificationRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityVerificationResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /identity-verifications/{operationId}:
+    get:
+      operationId: getIdentityVerification
+      summary: Stored result of an identity verification
+      tags:
+      - IdentityVerification
+      description: |-
+        The stored port result of an earlier call (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - customer-origination
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityVerificationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-enquiries:
+    post:
+      operationId: creditEnquiry
+      summary: Credit report enquiry
+      tags:
+      - CreditBureauEnquiry
+      description: |-
+        CreditBureauEnquiry port. Returns a structured credit report for the subject from the bureau bound for the MFI.
+        SUCCEEDED covers both a report (`result.subject_found: true`) and a valid "no record" answer
+        (`subject_found: false`). UNKNOWN on timeout (`PROVIDER_TIMEOUT`), UNAVAILABLE on bureau outage (FR-ORG-011 outage
+        route). The report document (PDF) is fetched with `GET /credit-enquiries/{operationId}/report` when
+        `result.report_document_available` is true. The consent reference is mandatory. Idempotent operation (retried on
+        transport errors).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - customer-origination
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditEnquiryRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditEnquiryResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-enquiries/{operationId}:
+    get:
+      operationId: getCreditEnquiry
+      summary: Stored credit report enquiry result
+      tags:
+      - CreditBureauEnquiry
+      description: |-
+        The stored port result of an earlier enquiry (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - customer-origination
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditEnquiryResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-enquiries/{operationId}/report:
+    get:
+      operationId: getCreditReportDocument
+      summary: Credit report document
+      tags:
+      - CreditBureauEnquiry
+      description: |-
+        The bureau's report document for a SUCCEEDED enquiry with `report_document_available: true`, fetched from the
+        bureau on first request and stored raw by the hub. Header `X-Provider-Mode: SIMULATED`; simulated documents carry
+        the watermark "SIMULATED – not a real transaction or regulatory submission" (INT-007).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`, `NOT_ACCEPTABLE`.
+      x-callers:
+      - customer-origination
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      - NOT_ACCEPTABLE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Report document.
+          headers:
+            X-Provider-Mode:
+              $ref: '#/components/headers/XProviderMode'
+          content:
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-bureau-files:
+    post:
+      operationId: submitCreditBureauFile
+      summary: Submit the monthly credit data file
+      tags:
+      - CreditBureauFile
+      description: |-
+        CreditBureauFile port. Multipart: `metadata` and `file`, a JSON document in the SMSS interim format
+        `smss-interim-crb-monthly-file` (SIM-011, OI-12; the version the document declares). Answered `ACCEPTED`; the
+        returned `operation_id` is the **correlation id** carried by the outcome event:
+
+        - every record accepted, or some accepted and some rejected → `hub.SubmissionAcknowledged` (port
+          `CREDIT_BUREAU_FILE`, `record_counts`, and `rejection_file_ref` when records were rejected);
+        - the whole file rejected → `hub.SubmissionRejected` (reason code, reasons, `rejection_file_ref`).
+
+        The acceptance and rejection files are downloadable from the hub once the outcome is known. A file name already
+        used for the MFI and period with other content is FAILED `DUPLICATE_SUBMISSION`. Non-idempotent at the provider:
+        never resent on timeout (UNKNOWN, resolved from the status the hub polls). Queueable: while the circuit is open
+        the call is answered ACCEPTED with `queued: true`.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - metadata
+              - file
+              properties:
+                metadata:
+                  $ref: '#/components/schemas/CreditBureauFileMetadata'
+                file:
+                  type: string
+                  contentMediaType: application/json
+                  description: The credit data file (smss-interim-crb-monthly-file JSON document).
+            encoding:
+              metadata:
+                contentType: application/json
+              file:
+                contentType: application/json
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-bureau-files/{operationId}:
+    get:
+      operationId: getCreditBureauFile
+      summary: Credit data file submission status
+      tags:
+      - CreditBureauFile
+      description: |-
+        Stored status of a submission, with record counts once processed.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-bureau-files/{operationId}/acceptance-file:
+    get:
+      operationId: getCreditBureauAcceptanceFile
+      summary: Bureau acceptance file
+      tags:
+      - CreditBureauFile
+      description: |-
+        The bureau's acceptance file for a processed submission, in the interim format's acceptance-file schema
+        (`smss-interim-crb-monthly-file`, same format version as the submitted file), stored raw by the hub.
+        `404 NOT_FOUND` until the outcome is known or when the bureau produced no such file. This path is the
+        `acceptance_file_ref` of the outcome events.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Acceptance file.
+          headers:
+            X-Provider-Mode:
+              $ref: '#/components/headers/XProviderMode'
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Interim-format acceptance file.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-bureau-files/{operationId}/rejection-file:
+    get:
+      operationId: getCreditBureauRejectionFile
+      summary: Bureau rejection file
+      tags:
+      - CreditBureauFile
+      description: |-
+        The bureau's rejection file for a processed submission, in the interim format's rejection-file schema
+        (`smss-interim-crb-monthly-file`, same format version as the submitted file), stored raw by the hub.
+        `404 NOT_FOUND` until the outcome is known or when the bureau produced no such file. This path is the
+        `rejection_file_ref` of the outcome events.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Rejection file.
+          headers:
+            X-Provider-Mode:
+              $ref: '#/components/headers/XProviderMode'
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Interim-format rejection file.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /credit-bureau-disputes/{disputeId}/resolution:
+    post:
+      operationId: resolveCreditBureauDispute
+      summary: Send the lender's resolution of a bureau dispute
+      tags:
+      - CreditBureauFile
+      description: |-
+        CreditBureauFile port, dispute response (FR-CMP-023; answers the open question of compliance-reporting#19). A
+        dispute raised by a bureau reaches the MFI as `hub.CrbDisputeReceived` with a hub `dispute_id`; the lender sends its
+        outcome and, for `CORRECTED`, the corrected record back to the same bureau through this operation. SUCCEEDED when
+        the bureau confirms receipt; FAILED / UNKNOWN / UNAVAILABLE as usual. A repeat with the same Idempotency-Key returns
+        the stored result; a new resolution of the same dispute is sent to the bureau again and its answer returned (FAILED
+        `REJECTED_BY_PROVIDER` if it refuses). An unknown `disputeId` for the MFI is `404 NOT_FOUND`. The correction itself
+        is also included in the next monthly file by compliance-reporting.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`, `NOT_FOUND`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/DisputeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisputeResolutionRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisputeResolutionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /payouts:
+    post:
+      operationId: createPayout
+      summary: Instruct a payout
+      tags:
+      - Payout
+      description: |-
+        Payout port: pays a beneficiary's mobile wallet or bank account from the MFI's account at the bound provider.
+        Caller: payment-tracker (one call per payout attempt, `client_reference` = the attempt / ptx id).
+
+        - **Answer.** Normally `ACCEPTED` (instruction taken); `FAILED` when the provider refuses at once (e.g.
+          `ACCOUNT_CLOSED`); `UNKNOWN` (`PROVIDER_TIMEOUT`, `PROVIDER_ERROR`) when the instruction may or may not have
+          been taken: **the hub never resends a payout instruction** (INT-003, INT-010); the caller resolves it with
+          `POST /payouts/{operationId}:status-query`, the callback or the statement. `UNAVAILABLE` only when nothing reached
+          the provider (outage answer). While the circuit is open the instruction is queued durably and answered `ACCEPTED`
+          with `queued: true`; it is sent when the circuit closes (no data loss).
+        - **Evidence (D-05).** Every later callback and status-query result for the payout is normalised to this port
+          model and handed to payment-tracker `POST /api/payment-tracker/v1/payments/{ptxId}/evidence` (ptx id =
+          `client_reference`) with its own idempotency key, so a duplicate, late or out-of-order callback is delivered once
+          and never regresses a final state. The evidence carries `outcome`, `reason_code`, `evidence_source`,
+          `provider_profile`, `profile_rules_version`, `provider_reference`, `value_date`, `amount` and `provider_mode`;
+          payment-tracker decides finality with the profile's finality rules (`GET /provider-profiles/{profile}`).
+        - **Reversal.** A provider reversal after success is published as `hub.PaymentReversalReported`.
+        - **Profile choice.** The binding for capability PAYOUT and the requested `channel` is used; when the MFI has
+          several (e.g. two mobile-money profiles) the request names `provider_profile`, else `422 BINDING_AMBIGUOUS`.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /payouts/{operationId}:
+    get:
+      operationId: getPayout
+      summary: Latest known state of a payout
+      tags:
+      - Payout
+      description: |-
+        The hub's latest normalised state of the payout (no provider call), with the evidence received so far.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /payouts/{operationId}:status-query:
+    post:
+      operationId: queryPayoutStatus
+      summary: Ask the provider for the payout's status
+      tags:
+      - Payout
+      description: |-
+        Payout port status query (INT-010): asks the provider for the current status of the payout and returns it in the
+        port model; the result is also handed to payment-tracker as evidence (`evidence_source: STATUS_QUERY`). Safe to
+        repeat (idempotent at the provider; retried on transport errors). A query that finds no transaction inside the
+        profile's acceptance window stays `UNKNOWN`; after it, `FAILED` `TRANSACTION_NOT_FOUND`. On a profile whose finality
+        rules say `status_query: NOT_AVAILABLE` the call is refused with `422 OPERATION_NOT_SUPPORTED_BY_PROFILE` (the
+        statement settles); `AVAILABLE_AFTER_DELAY` answers `UNKNOWN` until the delay has passed.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `NOT_FOUND`, `OPERATION_NOT_SUPPORTED_BY_PROFILE`.
+      x-callers:
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - NOT_FOUND
+      - OPERATION_NOT_SUPPORTED_BY_PROFILE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /collection-requests:
+    post:
+      operationId: requestCollection
+      summary: Ask a payer to approve a payment (push request)
+      tags:
+      - Collection
+      description: |-
+        Collection port, outbound part: sends a payment request to the payer's mobile wallet for approval (push). Answer
+        `ACCEPTED`; the payer's answer completes the operation: approved → `SUCCEEDED` (the money itself arrives as an
+        inbound payment, below), declined → `FAILED` `PAYER_DECLINED`, no answer → `FAILED` `PAYER_NO_RESPONSE`; read it with
+        `GET /collection-requests/{operationId}`. Not resent on timeout (UNKNOWN).
+
+        Collection port, inbound part (no caller operation, D-05): every inbound payment the provider reports (wallet
+        payment to the MFI's short code, bank credit to the MFI's account, including insurer proceeds) arrives at the
+        callback intake, is routed to the MFI by the receiving account or short code and handed to payment-tracker
+        `POST /api/payment-tracker/v1/payments/inbound` once (idempotency key derived from the provider reference) with
+        provider reference, receiving account, payer, amount, value date, `provider_profile` and `provider_mode`. A payment
+        to an account no MFI is bound to raises `exception.Raised` (type `HUB_CALLBACK_UNKNOWN_ACCOUNT` [Default],
+        FR-COL-011, D-04) and is not sent on. A provider reversal or a bounced bank deposit is published as
+        `hub.PaymentReversalReported`.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`, `OPERATION_NOT_SUPPORTED_BY_PROFILE`.
+      x-callers:
+      - collections
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      - OPERATION_NOT_SUPPORTED_BY_PROFILE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionRequestResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /collection-requests/{operationId}:
+    get:
+      operationId: getCollectionRequest
+      summary: State of a payment request
+      tags:
+      - Collection
+      description: |-
+        The hub's latest normalised state of the payment request (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - collections
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionRequestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /account-name-lookups:
+    post:
+      operationId: lookupAccountName
+      summary: Registered name of an account
+      tags:
+      - AccountNameLookup
+      description: |-
+        AccountNameLookup port: the name under which a mobile wallet is registered, so the caller can compare it with the
+        member's name before a payout (process A, E4). SUCCEEDED with `result.registered_name`; FAILED `ACCOUNT_NOT_FOUND`
+        for an unregistered wallet; the comparison itself is the caller's. Idempotent (retried on transport errors). A
+        profile without name lookup (bank profiles) is `422 OPERATION_NOT_SUPPORTED_BY_PROFILE`.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`, `OPERATION_NOT_SUPPORTED_BY_PROFILE`.
+      x-callers:
+      - customer-origination
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      - OPERATION_NOT_SUPPORTED_BY_PROFILE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountNameLookupRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountNameLookupResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /account-name-lookups/{operationId}:
+    get:
+      operationId: getAccountNameLookup
+      summary: Stored name lookup result
+      tags:
+      - AccountNameLookup
+      description: |-
+        The stored port result of an earlier lookup (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - customer-origination
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountNameLookupResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /statements:
+    get:
+      operationId: fetchStatement
+      summary: Fetch the statement of an MFI account for a day
+      tags:
+      - StatementFetch
+      description: |-
+        StatementFetch port. Fetches (or returns the already fetched) statement of one of the MFI's provider accounts
+        (`account` = an account identifier of one of its bindings: wallet short code or bank account number) for one day,
+        in one model for wallet and bank statements whatever the provider's format (JSON, MT940, CSV). The first
+        successful fetch is stored raw (`GET /statements/{statementId}/raw`) and reused; `refresh=true` fetches again
+        (a new statement record; both are kept). Lines are passed through faithfully: duplicate or unmatched lines are not
+        removed. A day not yet available is `UNAVAILABLE` `STATEMENT_NOT_READY`. Read operation: idempotent and retried.
+
+        The hub also fetches statements on its own schedule to pass statement evidence for payouts to payment-tracker
+        (evidence_source `STATEMENT`, SIM-002).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - finance
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/Account'
+      - $ref: '#/components/parameters/StatementDate'
+      - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: Port result with the statement when SUCCEEDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /statements/{statementId}:
+    get:
+      operationId: getStatement
+      summary: A fetched statement
+      tags:
+      - StatementFetch
+      description: |-
+        A statement fetched earlier (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - finance
+      - payment-tracker
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/StatementId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /statements/{statementId}/raw:
+    get:
+      operationId: getStatementRaw
+      summary: The statement as received from the provider
+      tags:
+      - StatementFetch
+      description: |-
+        The raw statement bytes as received (evidence; content type as received: application/json, text/csv or application/x-mt940).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`, `NOT_ACCEPTABLE`.
+      x-callers:
+      - finance
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      - NOT_ACCEPTABLE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/StatementId'
+      responses:
+        '200':
+          description: Raw statement.
+          headers:
+            X-Provider-Mode:
+              $ref: '#/components/headers/XProviderMode'
+          content:
+            application/json:
+              schema:
+                type: object
+            text/csv:
+              schema:
+                type: string
+                contentMediaType: text/csv
+            application/x-mt940:
+              schema:
+                type: string
+                contentMediaType: application/x-mt940
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sms-messages:
+    post:
+      operationId: sendSms
+      summary: Send one SMS
+      tags:
+      - Sms
+      description: |-
+        Sms port: one text to one recipient from the MFI's registered sender ID (the binding's, unless `sender_id` names
+        another of the MFI's registered IDs). Answer `ACCEPTED` with `message_id` (= `operation_id`), or `FAILED`
+        `SENDER_ID_NOT_REGISTERED` / `MESSAGE_TOO_LONG` (more than 2 segments). The final delivery report is published as
+        `hub.SmsDeliveryReport` (DELIVERED → SUCCEEDED; UNDELIVERABLE / EXPIRED → FAILED). Some recipients never produce a
+        report: the message then stays `ACCEPTED` (non-final, FR-SHR-052); the hub does not invent a final status.
+        Queueable: while the circuit is open the message is answered ACCEPTED with `queued: true`. Not resent on timeout
+        (UNKNOWN). MSISDNs are masked in logs.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - notifications
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sms-messages/{operationId}:
+    get:
+      operationId: getSms
+      summary: Latest state of an SMS
+      tags:
+      - Sms
+      description: |-
+        The hub's latest state of the message (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - notifications
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /emails:
+    post:
+      operationId: sendEmail
+      summary: Send one email
+      tags:
+      - Email
+      description: |-
+        Email port. Hands one message to the bound mail relay (in this edition the simulator's capture endpoint only; no
+        other mail host is configured, INT-005). `SUCCEEDED` when the relay accepted it (provider_reference = the relay's
+        queue id); `FAILED` `MESSAGE_REJECTED` on a permanent refusal (e.g. size); `UNAVAILABLE` on a temporary refusal;
+        `UNKNOWN` on timeout. No delivery reports exist for email. Message size cap 10 MiB [Default] including
+        attachments (`413 REQUEST_TOO_LARGE` above the hub's own cap). Addresses are masked in logs.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - notifications
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /emails/{operationId}:
+    get:
+      operationId: getEmail
+      summary: Stored result of an email
+      tags:
+      - Email
+      description: |-
+        The stored port result (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - notifications
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /regulatory-submissions:
+    post:
+      operationId: submitRegulatoryReturn
+      summary: Submit a regulatory return
+      tags:
+      - RegulatorySubmission
+      description: |-
+        RegulatorySubmission port. Multipart: `metadata`, `file` (a JSON document in the SMSS interim format
+        `smss-interim-bot-returns`, OI-04, SIM-011) and optionally `pack`, the human-readable pack (PDF or XLSX, not
+        validated by the recipient). Answered `ACCEPTED`; `operation_id` is the correlation id of the outcome event:
+        acknowledged → `hub.SubmissionAcknowledged` (acknowledgement reference), rejected → `hub.SubmissionRejected`
+        (reason code and reasons). A regulator complaint referral arrives through the callback intake and is published as
+        `hub.ComplaintReferralReceived`. Not resent on timeout; queueable while the circuit is open.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - metadata
+              - file
+              properties:
+                metadata:
+                  $ref: '#/components/schemas/RegulatorySubmissionMetadata'
+                file:
+                  type: string
+                  contentMediaType: application/json
+                  description: The return (smss-interim-bot-returns JSON document).
+                pack:
+                  type: string
+                  contentMediaType: application/pdf
+                  description: Optional human-readable pack (PDF or XLSX).
+            encoding:
+              metadata:
+                contentType: application/json
+              file:
+                contentType: application/json
+              pack:
+                contentType: application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /regulatory-submissions/{operationId}:
+    get:
+      operationId: getRegulatorySubmission
+      summary: Regulatory return submission status
+      tags:
+      - RegulatorySubmission
+      description: |-
+        Stored status of a submission.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - compliance-reporting
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /fiu-submissions:
+    post:
+      operationId: submitFiuReport
+      summary: File a suspicious transaction report
+      tags:
+      - FiuSubmission
+      description: |-
+        FiuSubmission port. Multipart: `metadata` and `file`, an XML document in the SMSS interim format
+        `smss-interim-str-goaml` (OI-14, SIM-011). Answered `ACCEPTED`; `operation_id` is the correlation id of
+        `hub.SubmissionAcknowledged` (FIU reference) or `hub.SubmissionRejected` (reason code and reasons). Only the aml
+        service may call this port and read its results (tipping-off: no other caller, and the report content never
+        appears in logs or events). Not resent on timeout; queueable while the circuit is open.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - aml
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - metadata
+              - file
+              properties:
+                metadata:
+                  $ref: '#/components/schemas/FiuSubmissionMetadata'
+                file:
+                  type: string
+                  contentMediaType: application/xml
+                  description: The report (smss-interim-str-goaml XML document).
+            encoding:
+              metadata:
+                contentType: application/json
+              file:
+                contentType: application/xml
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /fiu-submissions/{operationId}:
+    get:
+      operationId: getFiuSubmission
+      summary: FIU report submission status
+      tags:
+      - FiuSubmission
+      description: |-
+        Stored status of a submission.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - aml
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /insurance-bordereaux:
+    post:
+      operationId: submitBordereau
+      summary: Submit a monthly bordereau
+      tags:
+      - Insurance
+      description: |-
+        Insurance port: the monthly bordereau of a master policy (D-13). Answered `ACCEPTED`; `operation_id` is the
+        correlation id of `hub.SubmissionAcknowledged` (insurer reference) or `hub.SubmissionRejected` (e.g.
+        `POLICY_UNKNOWN`, `TOTALS_MISMATCH`), port `INSURANCE`, `submission_kind` `BORDEREAU`. Not resent on timeout;
+        queueable while the circuit is open.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - loan-servicing
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BordereauRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /insurance-bordereaux/{operationId}:
+    get:
+      operationId: getBordereau
+      summary: Bordereau submission status
+      tags:
+      - Insurance
+      description: |-
+        Stored status of a submission.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - loan-servicing
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /insurance-claims:
+    post:
+      operationId: submitInsuranceClaim
+      summary: Notify an insurance claim
+      tags:
+      - Insurance
+      description: |-
+        Insurance port: registers a claim with the insurer (D-13). Answered `ACCEPTED`; registration is
+        `hub.SubmissionAcknowledged` (port `INSURANCE`, `submission_kind` `CLAIM`, acknowledgement reference = the insurer's
+        claim reference) or `hub.SubmissionRejected`; the insurer's decision arrives later as `hub.ClaimDecisionReceived`.
+        Proceeds are paid by the insurer to the MFI's bank account and arrive as an inbound payment (Collection port).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - loan-servicing
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InsuranceClaimRequest'
+      responses:
+        '200':
+          description: Port result (outcome taxonomy, provider_mode, provider reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsuranceClaimResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /insurance-claims/{operationId}:
+    get:
+      operationId: getInsuranceClaim
+      summary: Latest state of an insurance claim
+      tags:
+      - Insurance
+      description: |-
+        The hub's latest state of the claim, including the decision once received (no provider call).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - loan-servicing
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Stored port result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsuranceClaimResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /screening-lists:
+    get:
+      operationId: listScreeningLists
+      summary: Screening lists available to the MFI
+      tags:
+      - ScreeningLists
+      description: |-
+        ScreeningLists port: the sanctions and PEP lists of the bound list provider with their current version. A new
+        version is announced as `hub.ScreeningListPublished` (one event per MFI bound to the provider). Read operation.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`.
+      x-callers:
+      - aml
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      responses:
+        '200':
+          description: Port result with the lists when SUCCEEDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreeningListsResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /screening-lists/{listId}/versions/{version}/entries:
+    get:
+      operationId: getScreeningListEntries
+      summary: Entries of one list version
+      tags:
+      - ScreeningLists
+      description: |-
+        ScreeningLists port: the entries of one version (`latest` allowed), cursor-paginated; earlier versions stay
+        retrievable. Fetched from the provider on first request and then served from the hub's stored copy. This path is
+        the `entries_ref` of `hub.ScreeningListPublished`.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `BINDING_MISSING`, `BINDING_AMBIGUOUS`, `NOT_FOUND`, `INVALID_PAGINATION`.
+      x-callers:
+      - aml
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - BINDING_MISSING
+      - BINDING_AMBIGUOUS
+      - NOT_FOUND
+      - INVALID_PAGINATION
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/ListId'
+      - $ref: '#/components/parameters/ListVersion'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Port result with one page of entries when SUCCEEDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreeningListEntriesResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /callbacks/{profile}:
+    post:
+      operationId: receiveProviderCallback
+      summary: Inbound provider callback for one provider profile
+      tags:
+      - Callback intake
+      description: |-
+        The one inbound endpoint providers call (INT-004); each binding's callback URL is
+        `/api/integration-hub/v1/callbacks/{profile}`. Bodies are **provider-shaped** (the provider's own schema: for the
+        simulated profiles, `services/provider-sim/contracts/callbacks/*.json`); the hub's adapter for the profile maps
+        them to the port models. Processing order for every delivery:
+
+        1. **Store raw first.** The delivery (headers, raw body bytes, receipt time) is appended to the raw callback store
+           before any check, so rejected deliveries are kept as evidence too.
+        2. **Check, per profile** (`callback` block of the provider profile): caller and network source on the profile's
+           source allow-list (`403 CALLBACK_SOURCE_NOT_ALLOWED`); profile header equal to the path and credential id
+           belonging to that profile (`400 CALLBACK_PROFILE_MISMATCH`); signature present and valid under the profile's
+           `signature_scheme` with a constant-time compare (`401 SIGNATURE_INVALID`); signed timestamp within
+           `timestamp_tolerance` of the hub's chassis clock (`401 CALLBACK_TIMESTAMP_INVALID`); body valid against the
+           profile's callback schemas (`400 CALLBACK_MALFORMED`). A rejected delivery is marked REJECTED with its code,
+           logged and never processed (§19.4 910, INT-010 malformed or unsigned).
+        3. **Acknowledge** with `202` and the receipt within the profile's `ack_deadline` (5 s [Default]), whatever the
+           downstream processing time. A delivery whose provider transaction id (with the callback type) was already
+           received is acknowledged with `status: DUPLICATE` and stored, but not processed again (§19.4 906).
+        4. **Process asynchronously:** route to the MFI by the receiving account or short code in the body (bindings'
+           `accounts`; the credential id must belong to the same MFI), then normalise: payout results → payment-tracker
+           evidence; inbound payments → payment-tracker `POST /payments/inbound`; reversals and bounced deposits →
+           `hub.PaymentReversalReported`; SMS delivery reports → `hub.SmsDeliveryReport`; submission results →
+           `hub.SubmissionAcknowledged` / `hub.SubmissionRejected`; bureau disputes → `hub.CrbDisputeReceived`; regulator
+           complaint referrals → `hub.ComplaintReferralReceived`; claim decisions → `hub.ClaimDecisionReceived`; new list
+           versions → `hub.ScreeningListPublished`. Each event is saved with its outbox row in one transaction. An unknown
+           receiving account raises `exception.Raised` `HUB_CALLBACK_UNKNOWN_ACCOUNT` [Default] (FR-COL-011, D-04, D-05).
+
+        **Simulated profiles (signature scheme `SIM_HMAC_SHA256`).** Headers `X-Sim-Delivery-Id`, `X-Sim-Profile`,
+        `X-Sim-Credential-Id`, `X-Sim-Timestamp`, `X-Sim-Signature` as published by provider-sim
+        (`callbacks/README.md`): signature `sha256=` + lower-case hex HMAC-SHA256(secret of (MFI, profile),
+        `X-Sim-Timestamp` + "." + raw body), timestamp tolerance 300 s [Default]; the caller presents provider-sim's
+        Keycloak client-credentials token. A live profile defines its own scheme and headers in its profile (§19.8).
+
+        **No Idempotency-Key.** Provider callbacks carry none; the chassis IdempotencyFilter does not run on this path.
+        Deduplication is on the provider transaction id in the body, never on the delivery id (a duplicate callback is a
+        new delivery with the same body). Any non-2xx answer makes the provider retry.
+
+        Stable problem codes: `SIGNATURE_INVALID`, `CALLBACK_TIMESTAMP_INVALID`, `CALLBACK_SOURCE_NOT_ALLOWED`, `CALLBACK_PROFILE_MISMATCH`, `CALLBACK_MALFORMED`, `PROVIDER_PROFILE_NOT_FOUND`, `UNAUTHENTICATED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `INTERNAL_ERROR`.
+      x-callers:
+      - provider-sim (client credentials; simulated profiles)
+      x-problem-codes:
+      - SIGNATURE_INVALID
+      - CALLBACK_TIMESTAMP_INVALID
+      - CALLBACK_SOURCE_NOT_ALLOWED
+      - CALLBACK_PROFILE_MISMATCH
+      - CALLBACK_MALFORMED
+      - PROVIDER_PROFILE_NOT_FOUND
+      - UNAUTHENTICATED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - INTERNAL_ERROR
+      parameters:
+      - $ref: '#/components/parameters/Profile'
+      - $ref: '#/components/parameters/XSimDeliveryId'
+      - $ref: '#/components/parameters/XSimProfile'
+      - $ref: '#/components/parameters/XSimCredentialId'
+      - $ref: '#/components/parameters/XSimTimestamp'
+      - $ref: '#/components/parameters/XSimSignature'
+      requestBody:
+        required: true
+        description: Provider-shaped callback body, verified over its raw bytes.
+        content:
+          application/json:
+            schema:
+              type: object
+              description: The provider's own callback schema for the profile.
+      responses:
+        '202':
+          description: 'Acknowledged: stored, accepted for asynchronous processing (or recognised as a duplicate).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      security:
+      - keycloak: []
+  /bindings:
+    get:
+      operationId: listBindings
+      summary: Adapter bindings of an MFI
+      tags:
+      - Binding administration
+      description: |-
+        The MFI's bindings, filtered by capability and status; cursor-paginated. Credentials are never returned, only their reference.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `INVALID_PAGINATION`.
+      x-callers:
+      - sse-operator (web-workspace, platform token)
+      - institution-iam (onboarding stage 2, client credentials)
+      - MFI services (read, own MFI)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - INVALID_PAGINATION
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/CapabilityFilter'
+      - $ref: '#/components/parameters/BindingStatusFilter'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of bindings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BindingPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createBinding
+      summary: Bind a capability of an MFI to a provider profile
+      tags:
+      - Binding administration
+      description: |-
+        INT-002: binds one capability (port) of the MFI to a provider profile with mode, endpoint, credential reference and
+        the MFI's account identifiers at that provider (used to route callbacks, INT-004). Validation:
+
+        - `mode` must be `simulator`; `live` is **reserved** and rejected with `422 BINDING_MODE_REJECTED` (nothing is
+          stored), as is any other value;
+        - the profile must offer the capability (`422 PROFILE_CAPABILITY_MISMATCH`) and its adapter must have a recorded
+          passing port contract-suite run for it (`422 ADAPTER_SUITE_NOT_PASSED`, INT-012);
+        - one binding per (MFI, capability, provider profile) (`409 BINDING_EXISTS`); an account identifier is unique per
+          profile across MFIs (`409 BINDING_ACCOUNT_IN_USE`);
+        - `credential_ref` names the MFI's credential in Vault under the MFI's path; the secret itself never passes through
+          this API, logs, config files, images, the database or a response.
+
+        The change is audited (before/after, credential reference only) in the same transaction (D-03).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `BINDING_MODE_REJECTED`, `PROFILE_CAPABILITY_MISMATCH`, `ADAPTER_SUITE_NOT_PASSED`, `PROVIDER_PROFILE_NOT_FOUND`, `BINDING_EXISTS`, `BINDING_ACCOUNT_IN_USE`.
+      x-callers:
+      - sse-operator (web-workspace, platform token)
+      - institution-iam (onboarding stage 2, client credentials)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - BINDING_MODE_REJECTED
+      - PROFILE_CAPABILITY_MISMATCH
+      - ADAPTER_SUITE_NOT_PASSED
+      - PROVIDER_PROFILE_NOT_FOUND
+      - BINDING_EXISTS
+      - BINDING_ACCOUNT_IN_USE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingCreateRequest'
+      responses:
+        '201':
+          description: Created binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Binding'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /bindings/{bindingId}:
+    get:
+      operationId: getBinding
+      summary: One binding
+      tags:
+      - Binding administration
+      description: |-
+        One binding of the MFI (credential reference only).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `NOT_FOUND`.
+      x-callers:
+      - sse-operator (web-workspace, platform token)
+      - institution-iam (onboarding stage 2, client credentials)
+      - MFI services (read, own MFI)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/BindingId'
+      responses:
+        '200':
+          description: The binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Binding'
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateBinding
+      summary: Change a binding
+      tags:
+      - Binding administration
+      description: |-
+        Changes endpoint, credential reference, accounts, default flag or status (`ACTIVE` / `DISABLED`) of a binding.
+        Capability and provider profile never change (bind another profile with POST and disable this one). `mode: live`
+        is rejected with `422 BINDING_MODE_REJECTED`. Needs `If-Match` with the binding's `row_version`. Audited in the
+        same transaction (D-03). There is no DELETE: a binding is disabled and kept.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MFI_REQUIRED`, `MFI_SCOPE_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `MFI_ID_NOT_ACCEPTED`, `REQUEST_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `NOT_FOUND`, `IF_MATCH_REQUIRED`, `VERSION_CONFLICT`, `BINDING_MODE_REJECTED`, `BINDING_ACCOUNT_IN_USE`.
+      x-callers:
+      - sse-operator (web-workspace, platform token)
+      - institution-iam (onboarding stage 2, client credentials)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - MFI_REQUIRED
+      - MFI_SCOPE_MISMATCH
+      - IDEMPOTENCY_KEY_REQUIRED
+      - IDEMPOTENCY_CONFLICT
+      - MFI_ID_NOT_ACCEPTED
+      - REQUEST_TOO_LARGE
+      - UNSUPPORTED_MEDIA_TYPE
+      - NOT_FOUND
+      - IF_MATCH_REQUIRED
+      - VERSION_CONFLICT
+      - BINDING_MODE_REJECTED
+      - BINDING_ACCOUNT_IN_USE
+      parameters:
+      - $ref: '#/components/parameters/Mfi'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/BindingId'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingUpdateRequest'
+      responses:
+        '200':
+          description: Changed binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Binding'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /provider-profiles:
+    get:
+      operationId: listProviderProfiles
+      summary: Provider profiles and their rules
+      tags:
+      - Provider profiles
+      description: |-
+        Every provider profile configured in this environment with its capabilities, mode, timeouts, retryable operations,
+        callback rules (signature scheme, timestamp tolerance, acknowledgement deadline), status-query support and the
+        **finality rules** (developer decision CC-008: integration-hub owns and serves the per-profile finality rules;
+        answers payment-tracker#04). Environment-wide reference data, no MFI scope. Profiles are configuration: a change
+        raises `rules_version` and is effective from `rules_effective_from`, without a code change or redeploy.
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `INVALID_PAGINATION`.
+      x-callers:
+      - payment-tracker
+      - any service client
+      - web-workspace (SSE operators)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - INVALID_PAGINATION
+      parameters:
+      - $ref: '#/components/parameters/CapabilityFilter'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of provider profiles.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderProfilePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /provider-profiles/{profile}:
+    get:
+      operationId: getProviderProfile
+      summary: One provider profile and its rules
+      tags:
+      - Provider profiles
+      description: |-
+        One provider profile with its rules (current `rules_version`; `?rules_version=` returns an earlier one, so a recorded classification can be re-checked).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `INTERNAL_ERROR`, `PROVIDER_PROFILE_NOT_FOUND`, `NOT_FOUND`.
+      x-callers:
+      - payment-tracker
+      - any service client
+      - web-workspace (SSE operators)
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - PROVIDER_PROFILE_NOT_FOUND
+      - NOT_FOUND
+      parameters:
+      - $ref: '#/components/parameters/Profile'
+      - $ref: '#/components/parameters/RulesVersion'
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /events:
+    post:
+      operationId: receiveEvent
+      summary: Event inbox (cdc-relay deliveries)
+      tags:
+      - Event inbox
+      description: |-
+        smss-chassis inbox: `exceptions.StatusChanged` for exceptions integration-hub raised (D-04). The event id is
+        recorded in the inbox before acting; a redelivered event is a no-op. No Idempotency-Key (idempotent by event_id).
+
+        Stable problem codes: `VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `INTERNAL_ERROR`.
+      x-callers:
+      - cdc-relay
+      x-problem-codes:
+      - VALIDATION_FAILED
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL_ERROR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventEnvelope'
+      responses:
+        '204':
+          description: Recorded (or already recorded).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    keycloak:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Keycloak realm smss access token. Ports: service clients via client credentials (D-14), listed per operation
+        in x-callers. Claims used: sub, mfi_id (absent for platform-level callers), roles, azp (calling service).'
+  parameters:
+    Mfi:
+      name: mfi
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      description: The MFI the call is for. Required for platform-level tokens (service clients and SSE users without an mfi_id
+        claim; else 400 MFI_REQUIRED); a token with mfi_id may omit it or must name its own MFI (else 404 MFI_SCOPE_MISMATCH).
+        Never read from a body.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      description: 'UUID chosen by the caller (§18.1). A replay returns the stored response with Idempotent-Replayed: true
+        and never makes a second provider call; reuse with another request or principal is 409 IDEMPOTENCY_CONFLICT. Kept
+        7 days [Default].'
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+      description: The binding's row_version (ETag). Missing 428 IF_MATCH_REQUIRED; stale 412 VERSION_CONFLICT.
+    OperationId:
+      name: operationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    DisputeId:
+      name: disputeId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      description: dispute_id from hub.CrbDisputeReceived.
+    StatementId:
+      name: statementId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    BindingId:
+      name: bindingId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    Profile:
+      name: profile
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ProviderProfileId'
+    ListId:
+      name: listId
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+    ListVersion:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^([1-9][0-9]*|latest)$
+    Account:
+      name: account
+      in: query
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+      description: An account identifier (SHORT_CODE or BANK_ACCOUNT) of one of the MFI's STATEMENT_FETCH bindings; else 422
+        BINDING_MISSING.
+    StatementDate:
+      name: date
+      in: query
+      required: true
+      schema:
+        $ref: '#/components/schemas/Date'
+    Refresh:
+      name: refresh
+      in: query
+      required: false
+      schema:
+        type: boolean
+        default: false
+    CapabilityFilter:
+      name: capability
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Port'
+    BindingStatusFilter:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - ACTIVE
+        - DISABLED
+    RulesVersion:
+      name: rules_version
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 50
+      description: Page size 1..500 (default 50).
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Opaque next_cursor of the previous page; other query parameters unchanged.
+    XSimDeliveryId:
+      name: X-Sim-Delivery-Id
+      in: header
+      required: false
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      description: 'Simulated profiles: one id per delivery (retries reuse it). Logged, not used for deduplication.'
+    XSimProfile:
+      name: X-Sim-Profile
+      in: header
+      required: false
+      schema:
+        $ref: '#/components/schemas/ProviderProfileId'
+      description: 'Simulated profiles: the sending profile; must equal the path profile.'
+    XSimCredentialId:
+      name: X-Sim-Credential-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 100
+      description: 'Simulated profiles: id (never the secret) of the MFI''s credential; selects the signing secret.'
+    XSimTimestamp:
+      name: X-Sim-Timestamp
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: ^[0-9]{10}$
+      description: 'Simulated profiles: Unix seconds (simulated clock) covered by the signature; missing → 401 SIGNATURE_INVALID.'
+    XSimSignature:
+      name: X-Sim-Signature
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: ^sha256=[0-9a-f]{64}$
+      description: 'Simulated profiles: sha256= + lower-case hex HMAC-SHA256(secret, timestamp + "." + raw body); missing
+        or wrong → 401 SIGNATURE_INVALID.'
+  headers:
+    IdempotentReplayed:
+      description: true when the response is a replay of a stored one.
+      schema:
+        type: string
+        enum:
+        - 'true'
+    ETag:
+      description: The binding's row_version, for If-Match.
+      schema:
+        type: string
+    XProviderMode:
+      description: provider_mode of a document or file response (INT-007).
+      schema:
+        $ref: '#/components/schemas/ProviderMode'
+  responses:
+    BadRequest:
+      description: 'See the operation''s x-problem-codes: CALLBACK_MALFORMED, CALLBACK_PROFILE_MISMATCH, IDEMPOTENCY_KEY_REQUIRED,
+        INVALID_PAGINATION, MFI_ID_NOT_ACCEPTED, MFI_REQUIRED, VALIDATION_FAILED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unauthenticated:
+      description: 'See the operation''s x-problem-codes: CALLBACK_TIMESTAMP_INVALID, SIGNATURE_INVALID, UNAUTHENTICATED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: 'See the operation''s x-problem-codes: CALLBACK_SOURCE_NOT_ALLOWED, FORBIDDEN.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: 'See the operation''s x-problem-codes: MFI_SCOPE_MISMATCH, NOT_FOUND, PROVIDER_PROFILE_NOT_FOUND.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotAcceptable:
+      description: 'See the operation''s x-problem-codes: NOT_ACCEPTABLE.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Conflict:
+      description: 'See the operation''s x-problem-codes: BINDING_ACCOUNT_IN_USE, BINDING_EXISTS, IDEMPOTENCY_CONFLICT.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    PreconditionFailed:
+      description: 'See the operation''s x-problem-codes: VERSION_CONFLICT.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooLarge:
+      description: 'See the operation''s x-problem-codes: REQUEST_TOO_LARGE.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    UnsupportedMediaType:
+      description: 'See the operation''s x-problem-codes: UNSUPPORTED_MEDIA_TYPE.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unprocessable:
+      description: 'See the operation''s x-problem-codes: ADAPTER_SUITE_NOT_PASSED, BINDING_AMBIGUOUS, BINDING_MISSING, BINDING_MODE_REJECTED,
+        OPERATION_NOT_SUPPORTED_BY_PROFILE, PROFILE_CAPABILITY_MISMATCH.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    PreconditionRequired:
+      description: 'See the operation''s x-problem-codes: IF_MATCH_REQUIRED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooManyRequests:
+      description: 'See the operation''s x-problem-codes: RATE_LIMITED.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+    InternalError:
+      description: 'See the operation''s x-problem-codes: INTERNAL_ERROR.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+  schemas:
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem (application/problem+json) as rendered by smss-chassis. Null members are omitted; title
+        and detail follow Accept-Language (sw / en).
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          description: about:blank unless stated.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine code from components.x-problem-codes.
+        errors:
+          type: array
+          description: Bean-validation failures; never carries the rejected value.
+          items:
+            type: object
+            required:
+            - field
+            - code
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+    Uuid:
+      type: string
+      format: uuid
+      pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+    Date:
+      type: string
+      format: date
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC with offset, from the smss-chassis clock (SIM-007).
+    Duration:
+      type: string
+      pattern: ^P(?!$)(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$
+      description: ISO-8601 duration, e.g. PT30S, PT24H, P7D.
+    Money:
+      type: string
+      pattern: ^[0-9]{1,16}\.[0-9]{2}$
+      description: TZS amount, string with exactly two decimals, NUMERIC(18,2) (§18.1); JSON numbers are refused.
+      examples:
+      - '184600.00'
+    SignedMoney:
+      type: string
+      pattern: ^-?[0-9]{1,16}\.[0-9]{2}$
+      description: Signed TZS amount, two decimals.
+    Decimal:
+      type: string
+      pattern: ^-?[0-9]{1,16}(\.[0-9]{1,8})?$
+      description: Decimal as a string.
+    Currency:
+      type: string
+      const: TZS
+      description: Only TZS in this edition.
+    Msisdn:
+      type: string
+      pattern: ^255[0-9]{9}$
+      description: Tanzanian MSISDN in international form without +.
+    NationalId:
+      type: string
+      pattern: ^[0-9]{20}$
+      description: National identification number (NIN, 20 digits).
+    ClientReference:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z0-9._:-]+$
+      description: The caller's own reference for the call (e.g. payment-tracker ptx / attempt id, notification id, return
+        id); echoed on results and events. No personal data.
+    Port:
+      type: string
+      enum:
+      - IDENTITY_VERIFICATION
+      - CREDIT_BUREAU_ENQUIRY
+      - CREDIT_BUREAU_FILE
+      - PAYOUT
+      - COLLECTION
+      - ACCOUNT_NAME_LOOKUP
+      - STATEMENT_FETCH
+      - SMS
+      - EMAIL
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      - INSURANCE
+      - SCREENING_LISTS
+      description: The 13 capabilities of INT-001; also the binding capability.
+    Outcome:
+      type: string
+      enum:
+      - ACCEPTED
+      - SUCCEEDED
+      - FAILED
+      - UNKNOWN
+      - UNAVAILABLE
+      description: |-
+        The single outcome taxonomy of every port (INT-001):
+        - ACCEPTED: the provider took the request; the final result follows (callback, status query, statement, event).
+        - SUCCEEDED: done (for a payout per the evidence; payment-tracker decides finality with the profile rules).
+        - FAILED: refused or failed; always with a reason_code from ReasonCode.
+        - UNKNOWN: it may or may not have happened (timeout, server error on a non-idempotent call); never resent blindly.
+        - UNAVAILABLE: nothing was done at the provider (outage, circuit open, statement not ready); safe to try later.
+    ReasonCode:
+      type: string
+      enum:
+      - PROVIDER_TIMEOUT
+      - PROVIDER_UNAVAILABLE
+      - PROVIDER_ERROR
+      - CIRCUIT_OPEN
+      - STATEMENT_NOT_READY
+      - IDENTITY_NOT_FOUND
+      - IDENTITY_DATA_MISMATCH
+      - BIOMETRIC_NO_MATCH
+      - ACCOUNT_NOT_FOUND
+      - ACCOUNT_CLOSED
+      - ACCOUNT_INVALID
+      - ACCOUNT_LIMIT_EXCEEDED
+      - ACCOUNT_SUSPENDED
+      - INSUFFICIENT_FUNDS
+      - TRANSACTION_EXPIRED
+      - TRANSACTION_NOT_FOUND
+      - PAYER_DECLINED
+      - PAYER_NO_RESPONSE
+      - SENDER_ID_NOT_REGISTERED
+      - MESSAGE_TOO_LONG
+      - RECIPIENT_UNREACHABLE
+      - MESSAGE_EXPIRED
+      - MESSAGE_REJECTED
+      - FILE_STRUCTURE_INVALID
+      - UNSUPPORTED_FORMAT_VERSION
+      - TEMPLATE_UNKNOWN
+      - PERIOD_MISMATCH
+      - RECORDS_REJECTED
+      - REJECTED_BY_RECIPIENT
+      - DUPLICATE_SUBMISSION
+      - POLICY_UNKNOWN
+      - TOTALS_MISMATCH
+      - REJECTED_BY_PROVIDER
+      description: Provider-neutral reason code; meanings, outcomes and ports in components.x-reason-codes. Required when
+        outcome is FAILED; set for UNKNOWN and UNAVAILABLE.
+    ProviderMode:
+      type: string
+      enum:
+      - SIMULATED
+      description: |-
+        INT-007: SIMULATED for everything produced through a simulator, the only mode in this edition. A live adapter (§19.8) adds LIVE by a later CC.
+        Records with SIMULATED carry the watermark of info.x-simulated-watermark wherever they are shown, printed or exported.
+    ProviderProfileId:
+      type: string
+      pattern: ^[a-z][a-z0-9-]{1,39}$
+      description: Opaque id of a configured provider profile (e.g. the binding's profile). Callers never branch on its value;
+        they use it only to look up the profile's rules.
+    EvidenceSource:
+      type: string
+      enum:
+      - RESPONSE
+      - CALLBACK
+      - STATUS_QUERY
+      - STATEMENT
+      description: Where the current outcome came from.
+    Mode:
+      type: string
+      enum:
+      - simulator
+      - live
+      description: Binding mode (INT-002). Only simulator is accepted; live is reserved and rejected with 422 BINDING_MODE_REJECTED.
+    PortResult:
+      type: object
+      description: Common part of every port response (INT-001, INT-007). FAILED always has a reason_code (PortResultRules).
+      required:
+      - operation_id
+      - port
+      - operation
+      - outcome
+      - reason_code
+      - provider_mode
+      - provider_profile
+      - provider_reference
+      - requested_at
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/Uuid'
+        port:
+          $ref: '#/components/schemas/Port'
+        operation:
+          type: string
+          description: Port operation, e.g. PAYOUT, STATUS_QUERY, SEND, SUBMIT, VERIFY, LOOKUP, FETCH.
+        client_reference:
+          oneOf:
+          - $ref: '#/components/schemas/ClientReference'
+          - type: 'null'
+        outcome:
+          $ref: '#/components/schemas/Outcome'
+        reason_code:
+          oneOf:
+          - $ref: '#/components/schemas/ReasonCode'
+          - type: 'null'
+        reason_detail:
+          oneOf:
+          - type: string
+            maxLength: 500
+            description: Short neutral explanation; no personal data, no provider codes.
+          - type: 'null'
+        queued:
+          type: boolean
+          description: true when the call is held in the hub's durable queue while the circuit is open (outcome ACCEPTED);
+            sent when it closes.
+        provider_mode:
+          $ref: '#/components/schemas/ProviderMode'
+        provider_profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        provider_reference:
+          oneOf:
+          - type: string
+            maxLength: 100
+            description: The provider's reference for this operation (transaction, enquiry, submission or message id); null
+              until the provider gave one.
+          - type: 'null'
+        requested_at:
+          $ref: '#/components/schemas/Timestamp'
+        completed_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+    PortResultRules:
+      description: outcome FAILED requires a non-null reason_code.
+      if:
+        properties:
+          outcome:
+            const: FAILED
+        required:
+        - outcome
+      then:
+        properties:
+          reason_code:
+            $ref: '#/components/schemas/ReasonCode'
+    IdentityVerificationRequest:
+      type: object
+      required:
+      - verification_type
+      - national_id
+      properties:
+        verification_type:
+          type: string
+          enum:
+          - DEMOGRAPHIC
+          - BIOMETRIC
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        national_id:
+          $ref: '#/components/schemas/NationalId'
+        given_name:
+          type: string
+          maxLength: 100
+        middle_name:
+          oneOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+        family_name:
+          type: string
+          maxLength: 100
+        date_of_birth:
+          $ref: '#/components/schemas/Date'
+        sex:
+          type: string
+          enum:
+          - MALE
+          - FEMALE
+        finger:
+          type: string
+          enum:
+          - RIGHT_THUMB
+          - RIGHT_INDEX
+          - RIGHT_MIDDLE
+          - RIGHT_RING
+          - RIGHT_LITTLE
+          - LEFT_THUMB
+          - LEFT_INDEX
+          - LEFT_MIDDLE
+          - LEFT_RING
+          - LEFT_LITTLE
+        fingerprint_image:
+          type: string
+          contentEncoding: base64
+          maxLength: 2000000
+          description: Fingerprint image (base64).
+      allOf:
+      - if:
+          properties:
+            verification_type:
+              const: DEMOGRAPHIC
+        then:
+          required:
+          - given_name
+          - family_name
+          - date_of_birth
+          properties:
+            given_name: true
+            family_name: true
+            date_of_birth: true
+      - if:
+          properties:
+            verification_type:
+              const: BIOMETRIC
+        then:
+          required:
+          - finger
+          - fingerprint_image
+          properties:
+            finger: true
+            fingerprint_image: true
+      additionalProperties: false
+    IdentityVerificationResult:
+      description: Identity verification result; result is null for UNKNOWN / UNAVAILABLE and for IDENTITY_NOT_FOUND.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - match_score
+              properties:
+                match_score:
+                  oneOf:
+                  - $ref: '#/components/schemas/Decimal'
+                  - type: 'null'
+                registered_person:
+                  oneOf:
+                  - type: object
+                    required:
+                    - national_id
+                    properties:
+                      national_id:
+                        $ref: '#/components/schemas/NationalId'
+                      given_name:
+                        type: string
+                        maxLength: 100
+                      middle_name:
+                        oneOf:
+                        - type: string
+                          maxLength: 100
+                        - type: 'null'
+                      family_name:
+                        type: string
+                        maxLength: 100
+                      date_of_birth:
+                        $ref: '#/components/schemas/Date'
+                      sex:
+                        type: string
+                        enum:
+                        - MALE
+                        - FEMALE
+                      nationality:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+                      region:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+                      district:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+                      photo:
+                        oneOf:
+                        - type: string
+                          contentEncoding: base64
+                          description: Registry photo (base64).
+                        - type: 'null'
+                  - type: 'null'
+            - type: 'null'
+    CreditEnquiryRequest:
+      type: object
+      required:
+      - client_reference
+      - enquiry_reason
+      - consent_reference
+      - subject
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        enquiry_reason:
+          type: string
+          enum:
+          - NEW_APPLICATION
+          - ACCOUNT_REVIEW
+          - GUARANTOR_CHECK
+        product_type:
+          type: string
+          enum:
+          - MICRO_LOAN
+          - GROUP_LOAN
+          - OTHER
+        amount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        consent_reference:
+          type: string
+          maxLength: 64
+          description: Reference of the subject's recorded consent.
+        subject:
+          type: object
+          required:
+          - national_id
+          properties:
+            national_id:
+              $ref: '#/components/schemas/NationalId'
+            family_name:
+              type: string
+            given_names:
+              type: string
+            date_of_birth:
+              $ref: '#/components/schemas/Date'
+            sex:
+              type: string
+              enum:
+              - MALE
+              - FEMALE
+            msisdn:
+              $ref: '#/components/schemas/Msisdn'
+      additionalProperties: false
+    CreditEnquiryResult:
+      description: Credit report enquiry result; provider_reference is the bureau's enquiry number.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - subject_found
+              - report_date
+              properties:
+                subject_found:
+                  type: boolean
+                  description: 'false: the bureau holds no record of the subject (a valid answer).'
+                report_date:
+                  $ref: '#/components/schemas/Date'
+                subject:
+                  oneOf:
+                  - type: object
+                    properties:
+                      national_id:
+                        $ref: '#/components/schemas/NationalId'
+                      family_name:
+                        type: string
+                      given_names:
+                        type: string
+                      date_of_birth:
+                        $ref: '#/components/schemas/Date'
+                  - type: 'null'
+                summary:
+                  oneOf:
+                  - type: object
+                    properties:
+                      risk_grade:
+                        type: string
+                        enum:
+                        - A
+                        - B
+                        - C
+                        - D
+                        - E
+                        - NOT_GRADED
+                      score:
+                        type: integer
+                      thin_file:
+                        type: boolean
+                      open_accounts:
+                        type: integer
+                      closed_accounts:
+                        type: integer
+                      total_outstanding:
+                        $ref: '#/components/schemas/Money'
+                      total_arrears:
+                        $ref: '#/components/schemas/Money'
+                      worst_current_days_past_due:
+                        type: integer
+                      worst_days_past_due_12m:
+                        type: integer
+                      adverse_listings:
+                        type: integer
+                      written_off_accounts:
+                        type: integer
+                      enquiries_last_90_days:
+                        type: integer
+                  - type: 'null'
+                accounts:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      lender_name:
+                        type: string
+                      account_number:
+                        type: string
+                      product_type:
+                        type: string
+                      opened_on:
+                        $ref: '#/components/schemas/Date'
+                      original_amount:
+                        $ref: '#/components/schemas/Money'
+                      outstanding_balance:
+                        $ref: '#/components/schemas/Money'
+                      arrears_amount:
+                        $ref: '#/components/schemas/Money'
+                      days_past_due:
+                        type: integer
+                        minimum: 0
+                      account_status:
+                        type: string
+                        enum:
+                        - CURRENT
+                        - IN_ARREARS
+                        - CLOSED
+                        - WRITTEN_OFF
+                      classification:
+                        type: string
+                        enum:
+                        - CURRENT
+                        - ESPECIALLY_MENTIONED
+                        - SUBSTANDARD
+                        - DOUBTFUL
+                        - LOSS
+                      last_updated:
+                        $ref: '#/components/schemas/Date'
+                adverse_information:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                        enum:
+                        - DEFAULT_LISTING
+                        - WRITE_OFF
+                        - COURT_JUDGEMENT
+                      date:
+                        $ref: '#/components/schemas/Date'
+                      amount:
+                        $ref: '#/components/schemas/Money'
+                      source:
+                        type: string
+                report_document_available:
+                  type: boolean
+            - type: 'null'
+    CreditBureauFileMetadata:
+      type: object
+      description: The institution code comes from the binding, never the request.
+      required:
+      - reporting_period
+      - file_name
+      - format_id
+      - format_version
+      - record_count
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        reporting_period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        file_name:
+          type: string
+          maxLength: 120
+        format_id:
+          type: string
+          const: smss-interim-crb-monthly-file
+        format_version:
+          type: string
+          pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+        record_count:
+          type: integer
+          minimum: 0
+        file_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      additionalProperties: false
+    RegulatorySubmissionMetadata:
+      type: object
+      description: The institution code comes from the binding.
+      required:
+      - return_code
+      - reporting_period
+      - file_name
+      - format_id
+      - format_version
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        return_code:
+          type: string
+          maxLength: 40
+        reporting_period:
+          type: string
+          maxLength: 20
+          description: Period as the return defines it, e.g. 2026-11 or 2026-Q4.
+        file_name:
+          type: string
+          maxLength: 120
+        format_id:
+          type: string
+          const: smss-interim-bot-returns
+        format_version:
+          type: string
+          pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+        submitted_by:
+          type: string
+          maxLength: 100
+          description: Name of the responsible officer as declared on the return.
+        file_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      additionalProperties: false
+    FiuSubmissionMetadata:
+      type: object
+      description: The reporting-entity id comes from the binding.
+      required:
+      - report_type
+      - file_name
+      - format_id
+      - format_version
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        report_type:
+          type: string
+          enum:
+          - STR
+        file_name:
+          type: string
+          maxLength: 120
+        format_id:
+          type: string
+          const: smss-interim-str-goaml
+        format_version:
+          type: string
+          pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+        file_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      additionalProperties: false
+    SubmissionReason:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        location:
+          oneOf:
+          - type: string
+            description: Path or XPath in the file.
+          - type: 'null'
+    RecordCounts:
+      type: object
+      required:
+      - submitted
+      - accepted
+      - rejected
+      properties:
+        submitted:
+          type: integer
+          minimum: 0
+        accepted:
+          type: integer
+          minimum: 0
+        rejected:
+          type: integer
+          minimum: 0
+    SubmissionResult:
+      description: Submission result; operation_id is the correlation id of hub.SubmissionAcknowledged / hub.SubmissionRejected.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - submission_status
+              properties:
+                submission_status:
+                  type: string
+                  enum:
+                  - SENT
+                  - ACKNOWLEDGED
+                  - PARTIALLY_ACKNOWLEDGED
+                  - REJECTED
+                  description: SENT until the recipient answered.
+                submission_kind:
+                  oneOf:
+                  - type: string
+                    enum:
+                    - CREDIT_BUREAU_FILE
+                    - REGULATORY_RETURN
+                    - FIU_REPORT
+                    - BORDEREAU
+                    - CLAIM
+                  - type: 'null'
+                acknowledgement_reference:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
+                record_counts:
+                  oneOf:
+                  - $ref: '#/components/schemas/RecordCounts'
+                  - type: 'null'
+                reasons:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/SubmissionReason'
+                acceptance_file_ref:
+                  oneOf:
+                  - type: string
+                    description: Hub path of the acceptance file, when one exists.
+                  - type: 'null'
+                rejection_file_ref:
+                  oneOf:
+                  - type: string
+                    description: Hub path of the rejection file, when one exists.
+                  - type: 'null'
+            - type: 'null'
+    DisputeResolutionRequest:
+      type: object
+      required:
+      - outcome
+      - resolved_on
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        outcome:
+          type: string
+          enum:
+          - UPHELD
+          - NOT_UPHELD
+          - CORRECTED
+        corrected_record:
+          oneOf:
+          - type: object
+            description: 'For CORRECTED: the corrected record in the record shape of the interim monthly-file format (smss-interim-crb-monthly-file,
+              same version as the MFI''s current file).'
+            properties: {}
+            additionalProperties: true
+          - type: 'null'
+        comments:
+          type: string
+          maxLength: 1000
+        resolved_on:
+          $ref: '#/components/schemas/Date'
+        lender_reference:
+          type: string
+          maxLength: 64
+          description: The MFI's dispute case reference.
+      additionalProperties: false
+    DisputeResolutionResult:
+      description: Result of sending a dispute resolution to the bureau.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - dispute_id
+              properties:
+                dispute_id:
+                  $ref: '#/components/schemas/Uuid'
+                dispute_reference:
+                  type: string
+                  description: The bureau's dispute reference.
+                acknowledged_at:
+                  oneOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  - type: 'null'
+            - type: 'null'
+    PayoutRequest:
+      type: object
+      required:
+      - client_reference
+      - channel
+      - amount
+      - beneficiary
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        channel:
+          type: string
+          enum:
+          - MOBILE_WALLET
+          - BANK_ACCOUNT
+        bank_route:
+          type: string
+          enum:
+          - INSTANT
+          - STANDARD
+          - INTERNAL
+          description: 'BANK_ACCOUNT only: instant interbank, standard (deferred) interbank, or within the same bank. Settlement
+            per route is in the profile''s finality rules.'
+        provider_profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        amount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        beneficiary:
+          type: object
+          required:
+          - name
+          properties:
+            name:
+              type: string
+              maxLength: 140
+            msisdn:
+              $ref: '#/components/schemas/Msisdn'
+            account_number:
+              type: string
+              maxLength: 34
+            bank_code:
+              type: string
+              maxLength: 11
+        requested_execution_date:
+          $ref: '#/components/schemas/Date'
+        narrative:
+          type: string
+          maxLength: 100
+          description: Shown to the beneficiary where the provider supports it.
+      allOf:
+      - if:
+          properties:
+            channel:
+              const: MOBILE_WALLET
+        then:
+          properties:
+            beneficiary:
+              required:
+              - msisdn
+              properties:
+                msisdn: true
+      - if:
+          properties:
+            channel:
+              const: BANK_ACCOUNT
+        then:
+          required:
+          - bank_route
+          properties:
+            bank_route: true
+            beneficiary:
+              required:
+              - account_number
+              properties:
+                account_number: true
+      additionalProperties: false
+    PayoutResult:
+      description: Payout state. The top-level outcome is the latest evidence that does not regress a final state.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - channel
+              - amount
+              - evidence
+              properties:
+                channel:
+                  type: string
+                  enum:
+                  - MOBILE_WALLET
+                  - BANK_ACCOUNT
+                amount:
+                  $ref: '#/components/schemas/Money'
+                value_date:
+                  oneOf:
+                  - $ref: '#/components/schemas/Date'
+                  - type: 'null'
+                settlement_date:
+                  oneOf:
+                  - $ref: '#/components/schemas/Date'
+                  - type: 'null'
+                registered_beneficiary_name:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
+                profile_rules_version:
+                  type: integer
+                  minimum: 1
+                  description: Finality rules version the hub applied.
+                evidence:
+                  type: array
+                  description: Every normalised piece of evidence so far, oldest first.
+                  items:
+                    type: object
+                    required:
+                    - evidence_source
+                    - outcome
+                    - received_at
+                    - provider_mode
+                    properties:
+                      evidence_source:
+                        $ref: '#/components/schemas/EvidenceSource'
+                      outcome:
+                        $ref: '#/components/schemas/Outcome'
+                      reason_code:
+                        oneOf:
+                        - $ref: '#/components/schemas/ReasonCode'
+                        - type: 'null'
+                      profile_rules_version:
+                        type: integer
+                        minimum: 1
+                      provider_reference:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+                      value_date:
+                        oneOf:
+                        - $ref: '#/components/schemas/Date'
+                        - type: 'null'
+                      received_at:
+                        $ref: '#/components/schemas/Timestamp'
+                      provider_mode:
+                        $ref: '#/components/schemas/ProviderMode'
+            - type: 'null'
+    CollectionRequest:
+      type: object
+      required:
+      - client_reference
+      - payer_msisdn
+      - amount
+      - account_reference
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        provider_profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        payer_msisdn:
+          $ref: '#/components/schemas/Msisdn'
+        amount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        account_reference:
+          type: string
+          maxLength: 40
+          description: Reference the payment is made against (e.g. loan or member number); returned on the inbound payment.
+        narrative:
+          type: string
+          maxLength: 60
+      additionalProperties: false
+    CollectionRequestResult:
+      description: Payment request state.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - amount
+              - account_reference
+              properties:
+                amount:
+                  $ref: '#/components/schemas/Money'
+                account_reference:
+                  type: string
+                payment_provider_reference:
+                  oneOf:
+                  - type: string
+                    description: Provider transaction id of the resulting payment, when approved.
+                  - type: 'null'
+                value_date:
+                  oneOf:
+                  - $ref: '#/components/schemas/Date'
+                  - type: 'null'
+            - type: 'null'
+    AccountNameLookupRequest:
+      type: object
+      required:
+      - client_reference
+      - account_type
+      - msisdn
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        account_type:
+          type: string
+          enum:
+          - MOBILE_WALLET
+        provider_profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        msisdn:
+          $ref: '#/components/schemas/Msisdn'
+      additionalProperties: false
+    AccountNameLookupResult:
+      description: Name lookup result.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - registered_name
+              properties:
+                registered_name:
+                  type: object
+                  required:
+                  - full_name
+                  properties:
+                    given_name:
+                      oneOf:
+                      - type: string
+                      - type: 'null'
+                    middle_name:
+                      oneOf:
+                      - type: string
+                      - type: 'null'
+                    family_name:
+                      oneOf:
+                      - type: string
+                      - type: 'null'
+                    full_name:
+                      type: string
+                account_status:
+                  type: string
+                  enum:
+                  - ACTIVE
+                  - SUSPENDED
+            - type: 'null'
+    StatementResult:
+      description: Statement in the neutral model; result null when not SUCCEEDED.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - statement_id
+              - account
+              - statement_date
+              - opening_balance
+              - closing_balance
+              - lines
+              properties:
+                statement_id:
+                  $ref: '#/components/schemas/Uuid'
+                account:
+                  type: string
+                account_kind:
+                  type: string
+                  enum:
+                  - MOBILE_WALLET
+                  - BANK_ACCOUNT
+                statement_date:
+                  $ref: '#/components/schemas/Date'
+                provider_statement_id:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
+                sequence_number:
+                  oneOf:
+                  - type: integer
+                  - type: 'null'
+                opening_balance:
+                  $ref: '#/components/schemas/SignedMoney'
+                closing_balance:
+                  $ref: '#/components/schemas/SignedMoney'
+                total_credits:
+                  oneOf:
+                  - $ref: '#/components/schemas/Money'
+                  - type: 'null'
+                total_debits:
+                  oneOf:
+                  - $ref: '#/components/schemas/Money'
+                  - type: 'null'
+                generated_at:
+                  oneOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  - type: 'null'
+                raw_format:
+                  type: string
+                  enum:
+                  - JSON
+                  - CSV
+                  - MT940
+                fetched_at:
+                  $ref: '#/components/schemas/Timestamp'
+                lines:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - line_no
+                    - provider_reference
+                    - value_date
+                    - direction
+                    - amount
+                    - is_reversal
+                    properties:
+                      line_no:
+                        type: integer
+                        minimum: 1
+                      provider_reference:
+                        type: string
+                      linked_provider_reference:
+                        oneOf:
+                        - type: string
+                          description: 'For a reversal: the original transaction.'
+                        - type: 'null'
+                      booking_date:
+                        oneOf:
+                        - $ref: '#/components/schemas/Date'
+                        - type: 'null'
+                      value_date:
+                        $ref: '#/components/schemas/Date'
+                      completed_at:
+                        oneOf:
+                        - $ref: '#/components/schemas/Timestamp'
+                        - type: 'null'
+                      direction:
+                        type: string
+                        enum:
+                        - CREDIT
+                        - DEBIT
+                      amount:
+                        $ref: '#/components/schemas/Money'
+                      is_reversal:
+                        type: boolean
+                      balance_after:
+                        oneOf:
+                        - $ref: '#/components/schemas/SignedMoney'
+                        - type: 'null'
+                      counterparty_name:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+                      counterparty_account:
+                        oneOf:
+                        - type: string
+                          description: MSISDN or account number of the other party.
+                        - type: 'null'
+                      payment_reference:
+                        oneOf:
+                        - type: string
+                          description: Account / bill reference the payer gave.
+                        - type: 'null'
+                      end_to_end_reference:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+                      description:
+                        oneOf:
+                        - type: string
+                        - type: 'null'
+            - type: 'null'
+    SmsRequest:
+      type: object
+      required:
+      - client_reference
+      - to
+      - text
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        to:
+          $ref: '#/components/schemas/Msisdn'
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Checked against 2 segments by the provider.
+        sender_id:
+          type: string
+          maxLength: 11
+        delivery_report_requested:
+          type: boolean
+          default: true
+      additionalProperties: false
+    SmsResult:
+      description: SMS state; message_id equals operation_id.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - message_id
+              - delivery_status
+              properties:
+                message_id:
+                  $ref: '#/components/schemas/Uuid'
+                segments:
+                  oneOf:
+                  - type: integer
+                    minimum: 1
+                  - type: 'null'
+                delivery_status:
+                  type: string
+                  enum:
+                  - PENDING
+                  - DELIVERED
+                  - UNDELIVERABLE
+                  - EXPIRED
+                  - REJECTED
+                delivered_at:
+                  oneOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  - type: 'null'
+            - type: 'null'
+    EmailRequest:
+      type: object
+      description: The sender address is the binding's; text_body or html_body is required.
+      required:
+      - client_reference
+      - to
+      - subject
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        to:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: email
+        cc:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: email
+        reply_to:
+          type: string
+          format: email
+        subject:
+          type: string
+          maxLength: 250
+        text_body:
+          type: string
+        html_body:
+          type: string
+        attachments:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required:
+            - file_name
+            - content_type
+            - content
+            properties:
+              file_name:
+                type: string
+                maxLength: 200
+              content_type:
+                type: string
+              content:
+                type: string
+                contentEncoding: base64
+      additionalProperties: false
+      anyOf:
+      - required:
+        - text_body
+      - required:
+        - html_body
+    EmailResult:
+      description: Email result; provider_reference is the relay's queue id.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - message_id
+              properties:
+                message_id:
+                  $ref: '#/components/schemas/Uuid'
+                recipient_count:
+                  type: integer
+                  minimum: 1
+            - type: 'null'
+    BordereauRequest:
+      type: object
+      required:
+      - client_reference
+      - policy_number
+      - period
+      - record_count
+      - total_premium
+      - records
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        policy_number:
+          type: string
+          maxLength: 40
+        period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        currency:
+          $ref: '#/components/schemas/Currency'
+        record_count:
+          type: integer
+          minimum: 0
+        total_premium:
+          $ref: '#/components/schemas/Money'
+        records:
+          type: array
+          items:
+            type: object
+            required:
+            - certificate_number
+            - insured_name
+            - national_id
+            - loan_account_number
+            - sum_insured
+            - premium
+            - movement
+            properties:
+              certificate_number:
+                type: string
+              insured_name:
+                type: string
+              national_id:
+                $ref: '#/components/schemas/NationalId'
+              date_of_birth:
+                $ref: '#/components/schemas/Date'
+              loan_account_number:
+                type: string
+              sum_insured:
+                $ref: '#/components/schemas/Money'
+              premium:
+                $ref: '#/components/schemas/Money'
+              cover_start_date:
+                $ref: '#/components/schemas/Date'
+              cover_end_date:
+                $ref: '#/components/schemas/Date'
+              movement:
+                type: string
+                enum:
+                - NEW
+                - RENEWAL
+                - CANCELLATION
+                - MATURED
+                - CLAIM_EXIT
+      additionalProperties: false
+    InsuranceClaimRequest:
+      type: object
+      required:
+      - client_reference
+      - policy_number
+      - certificate_number
+      - claim_type
+      - event_date
+      - claim_amount
+      properties:
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+        policy_number:
+          type: string
+          maxLength: 40
+        certificate_number:
+          type: string
+        claim_type:
+          type: string
+          enum:
+          - DEATH
+          - PERMANENT_DISABILITY
+          - OTHER
+        event_date:
+          $ref: '#/components/schemas/Date'
+        notified_date:
+          $ref: '#/components/schemas/Date'
+        claim_amount:
+          $ref: '#/components/schemas/Money'
+        loan_account_number:
+          type: string
+        outstanding_balance:
+          $ref: '#/components/schemas/Money'
+        documents:
+          type: array
+          items:
+            type: object
+            required:
+            - document_type
+            - document_ref
+            properties:
+              document_type:
+                type: string
+              document_ref:
+                type: string
+                description: documents service id of the supporting document.
+      additionalProperties: false
+    InsuranceClaimResult:
+      description: Claim state; the decision is also published as hub.ClaimDecisionReceived.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - claim_status
+              properties:
+                claim_status:
+                  type: string
+                  enum:
+                  - SENT
+                  - REGISTERED
+                  - PENDING_DECISION
+                  - APPROVED
+                  - PARTIALLY_APPROVED
+                  - REJECTED
+                claim_reference:
+                  oneOf:
+                  - type: string
+                    description: The insurer's claim reference.
+                  - type: 'null'
+                claim_amount:
+                  $ref: '#/components/schemas/Money'
+                approved_amount:
+                  oneOf:
+                  - $ref: '#/components/schemas/Money'
+                  - type: 'null'
+                decision_reason:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
+                decided_on:
+                  oneOf:
+                  - $ref: '#/components/schemas/Date'
+                  - type: 'null'
+                payment_reference:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
+            - type: 'null'
+    ScreeningList:
+      type: object
+      required:
+      - list_id
+      - list_type
+      - current_version
+      properties:
+        list_id:
+          type: string
+        list_type:
+          type: string
+          enum:
+          - SANCTIONS
+          - PEP
+        name:
+          type: string
+        current_version:
+          type: integer
+          minimum: 1
+        published_at:
+          oneOf:
+          - $ref: '#/components/schemas/Timestamp'
+          - type: 'null'
+    ScreeningListsResult:
+      description: Available lists.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - lists
+              properties:
+                lists:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ScreeningList'
+            - type: 'null'
+    ScreeningListEntry:
+      type: object
+      required:
+      - entry_id
+      - entry_type
+      - names
+      properties:
+        entry_id:
+          type: string
+        entry_type:
+          type: string
+          enum:
+          - INDIVIDUAL
+          - ENTITY
+        names:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+            - full_name
+            - name_type
+            properties:
+              full_name:
+                type: string
+              name_type:
+                type: string
+                enum:
+                - PRIMARY
+                - ALIAS
+                - LOW_QUALITY_ALIAS
+        date_of_birth:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        year_of_birth:
+          oneOf:
+          - type: integer
+          - type: 'null'
+        nationality:
+          oneOf:
+          - type: string
+          - type: 'null'
+        national_id:
+          oneOf:
+          - type: string
+          - type: 'null'
+        listed_on:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        programme:
+          oneOf:
+          - type: string
+          - type: 'null'
+        pep_position:
+          oneOf:
+          - type: string
+          - type: 'null'
+        pep_category:
+          oneOf:
+          - type: string
+            enum:
+            - DOMESTIC
+            - FOREIGN
+            - INTERNATIONAL_ORG
+            - FAMILY
+            - CLOSE_ASSOCIATE
+          - type: 'null'
+        remarks:
+          oneOf:
+          - type: string
+          - type: 'null'
+    ScreeningListEntriesResult:
+      description: One page of entries.
+      allOf:
+      - $ref: '#/components/schemas/PortResult'
+      - $ref: '#/components/schemas/PortResultRules'
+      - type: object
+        required:
+        - result
+        properties:
+          result:
+            oneOf:
+            - type: object
+              required:
+              - list_id
+              - list_type
+              - version
+              - items
+              - next_cursor
+              properties:
+                list_id:
+                  type: string
+                list_type:
+                  type: string
+                  enum:
+                  - SANCTIONS
+                  - PEP
+                version:
+                  type: integer
+                  minimum: 1
+                published_at:
+                  oneOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  - type: 'null'
+                entry_count:
+                  oneOf:
+                  - type: integer
+                  - type: 'null'
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ScreeningListEntry'
+                next_cursor:
+                  oneOf:
+                  - type: string
+                  - type: 'null'
+            - type: 'null'
+    CallbackReceipt:
+      type: object
+      description: Acknowledgement returned within the profile's ack_deadline. delivery_id is the hub's id of the stored delivery.
+      required:
+      - delivery_id
+      - status
+      - received_at
+      properties:
+        delivery_id:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          type: string
+          enum:
+          - RECEIVED
+          - DUPLICATE
+        received_at:
+          $ref: '#/components/schemas/Timestamp'
+    BindingAccount:
+      type: object
+      description: The MFI's own identifier at the provider; callbacks are routed by it (INT-004).
+      required:
+      - kind
+      - identifier
+      properties:
+        kind:
+          type: string
+          enum:
+          - SHORT_CODE
+          - BANK_ACCOUNT
+          - SENDER_ID
+          - SENDER_ADDRESS
+          - INSTITUTION_CODE
+          - REPORTING_ENTITY_ID
+          - POLICY_NUMBER
+        identifier:
+          type: string
+          maxLength: 64
+        channel:
+          oneOf:
+          - type: string
+            enum:
+            - MOBILE_WALLET
+            - BANK_ACCOUNT
+          - type: 'null'
+        purpose:
+          oneOf:
+          - type: string
+            enum:
+            - COLLECTION
+            - DISBURSEMENT
+            - COLLATERAL
+            - GENERAL
+            description: Use of a bank account or short code, e.g. the segregated collateral account.
+          - type: 'null'
+    BindingCreateRequest:
+      type: object
+      required:
+      - capability
+      - provider_profile
+      - mode
+      - endpoint
+      - credential_ref
+      properties:
+        capability:
+          $ref: '#/components/schemas/Port'
+        provider_profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        mode:
+          $ref: '#/components/schemas/Mode'
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 300
+          description: Base URL of the provider on the internal network.
+        credential_ref:
+          type: string
+          pattern: ^vault:[A-Za-z0-9/_.-]+$
+          maxLength: 300
+          description: Vault location of the credential under the MFI's path; never the secret.
+        accounts:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/BindingAccount'
+        is_default:
+          type: boolean
+          default: false
+          description: Used when the MFI has several bindings for the capability and the call names none.
+      additionalProperties: false
+    BindingUpdateRequest:
+      type: object
+      description: Only the members sent change.
+      properties:
+        mode:
+          $ref: '#/components/schemas/Mode'
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 300
+        credential_ref:
+          type: string
+          pattern: ^vault:[A-Za-z0-9/_.-]+$
+          maxLength: 300
+        accounts:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/BindingAccount'
+        is_default:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+      additionalProperties: false
+    Binding:
+      type: object
+      description: Adapter binding (INT-002). The credential secret is never part of it.
+      required:
+      - binding_id
+      - mfi_id
+      - capability
+      - provider_profile
+      - mode
+      - endpoint
+      - credential_ref
+      - accounts
+      - is_default
+      - status
+      - callback_url
+      - provider_mode
+      - row_version
+      - created_at
+      - updated_at
+      properties:
+        binding_id:
+          $ref: '#/components/schemas/Uuid'
+        mfi_id:
+          $ref: '#/components/schemas/Uuid'
+          readOnly: true
+        capability:
+          $ref: '#/components/schemas/Port'
+        provider_profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        mode:
+          type: string
+          enum:
+          - simulator
+        endpoint:
+          type: string
+        credential_ref:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/BindingAccount'
+        is_default:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+        callback_url:
+          type: string
+          description: 'Where the provider delivers callbacks: /api/integration-hub/v1/callbacks/{profile}.'
+        provider_mode:
+          $ref: '#/components/schemas/ProviderMode'
+        row_version:
+          type: integer
+          minimum: 0
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+    BindingPage:
+      type: object
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Binding'
+        next_cursor:
+          oneOf:
+          - type: string
+          - type: 'null'
+    FinalityRule:
+      type: object
+      description: 'Whether an outcome from this evidence source is final for the profile (e.g. a SUCCEEDED callback that
+        is only provisional has final: false).'
+      required:
+      - evidence_source
+      - outcome
+      - final
+      properties:
+        evidence_source:
+          $ref: '#/components/schemas/EvidenceSource'
+        outcome:
+          $ref: '#/components/schemas/Outcome'
+        final:
+          type: boolean
+    ProviderProfile:
+      type: object
+      description: A provider profile and its rules (configuration [Default], seeded per environment).
+      required:
+      - profile
+      - capabilities
+      - mode
+      - rules_version
+      - rules_effective_from
+      - timeouts
+      - retryable_operations
+      - callback
+      properties:
+        profile:
+          $ref: '#/components/schemas/ProviderProfileId'
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Port'
+        mode:
+          type: string
+          enum:
+          - simulator
+        provider_mode:
+          $ref: '#/components/schemas/ProviderMode'
+        rules_version:
+          type: integer
+          minimum: 1
+          description: Raised on every rule change; recorded by callers with each classification (payment-tracker#04).
+        rules_effective_from:
+          $ref: '#/components/schemas/Timestamp'
+        timeouts:
+          type: object
+          description: INT-003 timeouts; no answer within them gives UNKNOWN or UNAVAILABLE (PROVIDER_TIMEOUT).
+          required:
+          - call_timeout
+          properties:
+            call_timeout:
+              $ref: '#/components/schemas/Duration'
+            per_operation:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/Duration'
+              description: Overrides by operation name.
+        retryable_operations:
+          type: array
+          items:
+            type: string
+          description: Operations the hub retries (idempotent ones only, INT-003).
+        callback:
+          type: object
+          required:
+          - signature_scheme
+          - timestamp_tolerance
+          - ack_deadline
+          properties:
+            signature_scheme:
+              type: string
+              enum:
+              - SIM_HMAC_SHA256
+              - NONE
+              description: SIM_HMAC_SHA256 for simulated profiles; NONE for profiles without callbacks. Live schemes are added
+                by later CCs.
+            timestamp_tolerance:
+              $ref: '#/components/schemas/Duration'
+            ack_deadline:
+              $ref: '#/components/schemas/Duration'
+            callback_types:
+              type: array
+              items:
+                type: string
+              description: Callback types the profile sends.
+        finality:
+          oneOf:
+          - type: object
+            description: Finality rules for money capabilities (FR-SHR-043, SIM-010); null for other profiles.
+            required:
+            - status_query
+            - rules
+            - reversal_window
+            properties:
+              interim_callback:
+                type: boolean
+                description: The provider sends a non-final callback before the final one.
+              callback_is_settlement_evidence:
+                type: boolean
+              status_query:
+                type: string
+                enum:
+                - AVAILABLE
+                - AVAILABLE_AFTER_DELAY
+                - NOT_AVAILABLE
+              status_query_delay:
+                oneOf:
+                - $ref: '#/components/schemas/Duration'
+                - type: 'null'
+              acceptance_window:
+                oneOf:
+                - $ref: '#/components/schemas/Duration'
+                - type: 'null'
+              final_status_timeout:
+                oneOf:
+                - $ref: '#/components/schemas/Duration'
+                - type: 'null'
+              rules:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinalityRule'
+              reversal_window:
+                $ref: '#/components/schemas/Duration'
+              settlement_lag_days:
+                oneOf:
+                - type: integer
+                  minimum: 0
+                - type: 'null'
+              settlement_by_route:
+                oneOf:
+                - type: object
+                  additionalProperties:
+                    type: string
+                  description: 'Bank profiles: settlement per bank_route, e.g. INSTANT T+0.'
+                - type: 'null'
+              statement_cutoff_local_time:
+                oneOf:
+                - type: string
+                  pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+                  description: Statement day cut-off, East Africa Time.
+                - type: 'null'
+          - type: 'null'
+    ProviderProfilePage:
+      type: object
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderProfile'
+        next_cursor:
+          oneOf:
+          - type: string
+          - type: 'null'
+    EventEnvelope:
+      type: object
+      description: §18.3 envelope (smss-chassis events/EventEnvelope.json).
+      required:
+      - event_id
+      - event_type
+      - event_version
+      - mfi_id
+      - source
+      - aggregate_id
+      - aggregate_seq
+      - occurred_at
+      - value_date
+      - correlation_id
+      - payload
+      properties:
+        event_id:
+          $ref: '#/components/schemas/Uuid'
+        event_type:
+          type: string
+        event_version:
+          type: integer
+          minimum: 1
+        mfi_id:
+          $ref: '#/components/schemas/Uuid'
+        source:
+          type: string
+        aggregate_id:
+          type: string
+        aggregate_seq:
+          type: integer
+          minimum: 0
+        occurred_at:
+          $ref: '#/components/schemas/Timestamp'
+        value_date:
+          oneOf:
+          - $ref: '#/components/schemas/Date'
+          - type: 'null'
+        correlation_id:
+          oneOf:
+          - type: string
+          - type: 'null'
+        payload:
+          type: object
+  x-problem-codes:
+    VALIDATION_FAILED:
+      status: 400
+      source: chassis
+      when: Bean validation, unreadable body, bad parameter or header.
+    INVALID_PAGINATION:
+      status: 400
+      source: chassis
+      when: limit outside 1..500 or unreadable cursor.
+    IDEMPOTENCY_KEY_REQUIRED:
+      status: 400
+      source: chassis
+      when: State-changing POST or PATCH without a UUID Idempotency-Key.
+    IDEMPOTENCY_CONFLICT:
+      status: 409
+      source: chassis
+      when: Idempotency-Key reused with another request or by another principal.
+    UNAUTHENTICATED:
+      status: 401
+      source: chassis
+      when: No or invalid bearer token.
+    FORBIDDEN:
+      status: 403
+      source: chassis
+      when: Token lacks the client or role this operation needs (see x-callers), e.g. a service other than aml on the FiuSubmission
+        port, or a caller other than cdc-relay on /events.
+    NOT_FOUND:
+      status: 404
+      source: chassis
+      when: No such operation, binding, statement or list version for the MFI in scope.
+    NOT_ACCEPTABLE:
+      status: 406
+      source: chassis
+      when: Accept names no media type the operation offers.
+    UNSUPPORTED_MEDIA_TYPE:
+      status: 415
+      source: chassis
+      when: Request content type not offered by the operation.
+    REQUEST_TOO_LARGE:
+      status: 413
+      source: chassis
+      when: Body over the request size cap of the operation.
+    IF_MATCH_REQUIRED:
+      status: 428
+      source: chassis
+      when: PATCH of a binding without If-Match.
+    VERSION_CONFLICT:
+      status: 412
+      source: chassis
+      when: If-Match does not match the binding's current row_version.
+    RATE_LIMITED:
+      status: 429
+      source: chassis
+      when: APISIX or service rate limit; Retry-After set.
+    INTERNAL_ERROR:
+      status: 500
+      source: chassis
+      when: Unexpected; details only in the server log.
+    MFI_REQUIRED:
+      status: 400
+      source: integration-hub
+      when: An MFI-scoped operation called by a platform-level token (no mfi_id claim) without the mfi query parameter.
+    MFI_SCOPE_MISMATCH:
+      status: 404
+      source: integration-hub
+      when: The token carries an mfi_id and the mfi query parameter names another MFI; other tenants are not disclosed (provider-sim
+        / institution-iam precedent, §24.3).
+    MFI_ID_NOT_ACCEPTED:
+      status: 400
+      source: integration-hub
+      when: A request body carries an mfi_id member; the tenant comes from the token or the mfi query parameter only (§18.1).
+        Nothing is stored.
+    BINDING_MISSING:
+      status: 422
+      source: integration-hub
+      when: The MFI has no ACTIVE binding for the port (capability) called, or none for the channel or account named (INT-002).
+        No provider call is made and nothing is metered.
+    BINDING_AMBIGUOUS:
+      status: 422
+      source: integration-hub
+      when: The MFI has several ACTIVE bindings that could serve the call (e.g. two mobile-money profiles for Payout) and
+        the request names no provider_profile.
+    BINDING_MODE_REJECTED:
+      status: 422
+      source: integration-hub
+      when: A binding request with mode live (reserved, INT-002), or any mode other than simulator in this edition. Nothing
+        is stored.
+    BINDING_EXISTS:
+      status: 409
+      source: integration-hub
+      when: The MFI already has a binding for this capability and provider profile; change it with PATCH.
+    BINDING_ACCOUNT_IN_USE:
+      status: 409
+      source: integration-hub
+      when: An account identifier in the binding is already bound to another MFI for the same provider profile; callbacks
+        are routed by that identifier (INT-004), so it must be unique per profile.
+    ADAPTER_SUITE_NOT_PASSED:
+      status: 422
+      source: integration-hub
+      when: The adapter of the provider profile has no recorded passing run of the port contract suite for the capability
+        (INT-012, integration-hub#14).
+    PROVIDER_PROFILE_NOT_FOUND:
+      status: 404
+      source: integration-hub
+      when: No provider profile with this id is configured in this environment.
+    PROFILE_CAPABILITY_MISMATCH:
+      status: 422
+      source: integration-hub
+      when: The provider profile does not offer the capability named in the binding.
+    OPERATION_NOT_SUPPORTED_BY_PROFILE:
+      status: 422
+      source: integration-hub
+      when: The bound provider profile does not support the operation, e.g. a payout status query on a profile whose finality
+        rules say status_query NOT_AVAILABLE (settlement then comes from the statement), or a name lookup on a bank profile.
+    SIGNATURE_INVALID:
+      status: 401
+      source: integration-hub
+      when: 'Callback intake: signature or timestamp header missing, signature not matching the profile''s scheme (constant-time
+        compare), or unknown credential id. The raw delivery is stored as REJECTED and logged; it is never processed (INT-004,
+        §19.4 910).'
+    CALLBACK_TIMESTAMP_INVALID:
+      status: 401
+      source: integration-hub
+      when: 'Callback intake: the signed timestamp is further from the hub''s chassis clock than the profile''s timestamp_tolerance
+        (300 s [Default]). Stored as REJECTED and logged.'
+    CALLBACK_SOURCE_NOT_ALLOWED:
+      status: 403
+      source: integration-hub
+      when: 'Callback intake: the sending client or network source is not on the profile''s source allow-list (INT-004). Stored
+        as REJECTED and logged.'
+    CALLBACK_PROFILE_MISMATCH:
+      status: 400
+      source: integration-hub
+      when: 'Callback intake: the profile header differs from the path profile, or the credential id belongs to another profile.
+        Stored as REJECTED and logged.'
+    CALLBACK_MALFORMED:
+      status: 400
+      source: integration-hub
+      when: 'Callback intake: the body is not valid JSON or does not match any callback schema of the profile. Stored as REJECTED
+        and logged; intake keeps running (INT-004).'
+  x-reason-codes:
+    PROVIDER_TIMEOUT:
+      outcomes:
+      - UNKNOWN
+      ports:
+      - '*'
+      meaning: No response within the profile's timeout. For a non-idempotent operation (payout, collection request, submission,
+        SMS) the outcome is UNKNOWN and nothing is resent (INT-003, INT-010); resolve with the status query, a callback or
+        the statement.
+    PROVIDER_UNAVAILABLE:
+      outcomes:
+      - UNAVAILABLE
+      ports:
+      - '*'
+      meaning: The provider refused the call as unavailable (outage window, 503, SMTP 4xx); nothing was done at the provider.
+    PROVIDER_ERROR:
+      outcomes:
+      - UNAVAILABLE
+      - UNKNOWN
+      ports:
+      - '*'
+      meaning: The provider answered with a server error. UNAVAILABLE for idempotent operations (safe to call again); UNKNOWN
+        for non-idempotent ones (it may have been done).
+    CIRCUIT_OPEN:
+      outcomes:
+      - UNAVAILABLE
+      ports:
+      - '*'
+      meaning: 'The circuit breaker for (MFI, provider profile) is open (INT-003); no call was made. Queueable operations
+        are answered ACCEPTED with queued: true instead and drain when it closes.'
+    STATEMENT_NOT_READY:
+      outcomes:
+      - UNAVAILABLE
+      ports:
+      - STATEMENT_FETCH
+      meaning: The statement day has not closed at the provider or the provider holds it back (e.g. one-day delay); fetch
+        again later.
+    IDENTITY_NOT_FOUND:
+      outcomes:
+      - FAILED
+      ports:
+      - IDENTITY_VERIFICATION
+      meaning: No identity record for the national id.
+    IDENTITY_DATA_MISMATCH:
+      outcomes:
+      - FAILED
+      ports:
+      - IDENTITY_VERIFICATION
+      meaning: The record exists but the submitted particulars do not match it (match_score below the provider threshold;
+        registered_person is returned).
+    BIOMETRIC_NO_MATCH:
+      outcomes:
+      - FAILED
+      ports:
+      - IDENTITY_VERIFICATION
+      meaning: The fingerprint does not match the record.
+    ACCOUNT_NOT_FOUND:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      - ACCOUNT_NAME_LOOKUP
+      - COLLECTION
+      - STATEMENT_FETCH
+      meaning: The beneficiary, payer or MFI account is not registered at the provider.
+    ACCOUNT_CLOSED:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      meaning: The beneficiary account is closed.
+    ACCOUNT_INVALID:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      meaning: The beneficiary account number or bank code is not valid at the provider.
+    ACCOUNT_LIMIT_EXCEEDED:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      meaning: The beneficiary account would exceed its balance or transaction limit.
+    ACCOUNT_SUSPENDED:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      - ACCOUNT_NAME_LOOKUP
+      meaning: The beneficiary account is suspended.
+    INSUFFICIENT_FUNDS:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      meaning: The MFI's float or settlement account at the provider does not cover the amount.
+    TRANSACTION_EXPIRED:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      - COLLECTION
+      meaning: The provider expired the transaction after it stayed pending.
+    TRANSACTION_NOT_FOUND:
+      outcomes:
+      - FAILED
+      ports:
+      - PAYOUT
+      meaning: A status query found no such transaction after the profile's acceptance window; inside the window the outcome
+        stays UNKNOWN.
+    PAYER_DECLINED:
+      outcomes:
+      - FAILED
+      ports:
+      - COLLECTION
+      meaning: The payer declined the payment request.
+    PAYER_NO_RESPONSE:
+      outcomes:
+      - FAILED
+      ports:
+      - COLLECTION
+      meaning: The payer did not answer the payment request in time.
+    SENDER_ID_NOT_REGISTERED:
+      outcomes:
+      - FAILED
+      ports:
+      - SMS
+      meaning: The sender ID is not registered for the MFI.
+    MESSAGE_TOO_LONG:
+      outcomes:
+      - FAILED
+      ports:
+      - SMS
+      meaning: The text exceeds the permitted number of segments (2).
+    RECIPIENT_UNREACHABLE:
+      outcomes:
+      - FAILED
+      ports:
+      - SMS
+      meaning: 'Final delivery report: the message could not be delivered.'
+    MESSAGE_EXPIRED:
+      outcomes:
+      - FAILED
+      ports:
+      - SMS
+      meaning: 'Final delivery report: the message expired before delivery.'
+    MESSAGE_REJECTED:
+      outcomes:
+      - FAILED
+      ports:
+      - SMS
+      - EMAIL
+      meaning: The provider permanently rejected the message (e.g. SMTP 5xx, size limit).
+    FILE_STRUCTURE_INVALID:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      meaning: The file does not match the structure of the format version it declares.
+    UNSUPPORTED_FORMAT_VERSION:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      meaning: The recipient does not accept the declared format version (SIM-011).
+    TEMPLATE_UNKNOWN:
+      outcomes:
+      - FAILED
+      ports:
+      - REGULATORY_SUBMISSION
+      meaning: The return template or its version is unknown to the recipient.
+    PERIOD_MISMATCH:
+      outcomes:
+      - FAILED
+      ports:
+      - REGULATORY_SUBMISSION
+      meaning: The reporting period in the file differs from the submission metadata.
+    RECORDS_REJECTED:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      meaning: Every record of the file was rejected; see the rejection file.
+    REJECTED_BY_RECIPIENT:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      - INSURANCE
+      meaning: The recipient rejected the submission for a reason with no more specific code (reasons[] carries its details).
+    DUPLICATE_SUBMISSION:
+      outcomes:
+      - FAILED
+      ports:
+      - CREDIT_BUREAU_FILE
+      - REGULATORY_SUBMISSION
+      - FIU_SUBMISSION
+      - INSURANCE
+      meaning: The recipient already holds a different submission under the same file name or reference.
+    POLICY_UNKNOWN:
+      outcomes:
+      - FAILED
+      ports:
+      - INSURANCE
+      meaning: The insurer does not know the master policy.
+    TOTALS_MISMATCH:
+      outcomes:
+      - FAILED
+      ports:
+      - INSURANCE
+      meaning: Bordereau record count or premium total differs from its records.
+    REJECTED_BY_PROVIDER:
+      outcomes:
+      - FAILED
+      ports:
+      - '*'
+      meaning: Any other business refusal by the provider; the provider's own code is kept in the hub's masked log, never
+        in the port model.

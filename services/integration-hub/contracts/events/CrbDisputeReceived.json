@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/integration-hub/events/CrbDisputeReceived.json",
+  "title": "hub.CrbDisputeReceived (version 1)",
+  "description": "A credit bureau raised a dispute about a facility the MFI reported (FR-CMP-023, D-06). Published once per dispute (a duplicate callback is not published again), saved with its outbox row in the same transaction as the stored callback, under the MFI the receiving institution code is bound to. compliance-reporting opens the dispute case and answers through integration-hub POST /credit-bureau-disputes/{dispute_id}/resolution. value_date = raised_on; correlation_id = the hub's callback delivery id. Envelope: source integration-hub, aggregate_id = dispute_id. Consumers ignore unknown payload fields. Example: examples/CrbDisputeReceived.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "hub.CrbDisputeReceived"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "integration-hub"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "$ref": "#/$defs/Date"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, chassis clock (SIM-007)."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ],
+      "description": "INT-007; SIMULATED is the only value in this edition (LIVE added by a later CC)."
+    },
+    "ProviderProfileId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$",
+      "description": "Opaque id of the provider profile (integration-hub GET /provider-profiles/{profile}); consumers never branch on its value."
+    },
+    "Payload": {
+      "type": "object",
+      "required": [
+        "dispute_id",
+        "bureau",
+        "dispute_reference",
+        "subject",
+        "account_number",
+        "dispute_type",
+        "description",
+        "raised_on",
+        "bureau_response_due_on",
+        "received_at",
+        "provider_mode"
+      ],
+      "properties": {
+        "dispute_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "bureau": {
+          "$ref": "#/$defs/ProviderProfileId",
+          "description": "Provider profile of the bureau that raised the dispute."
+        },
+        "dispute_reference": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The bureau's dispute reference."
+        },
+        "subject": {
+          "type": "object",
+          "required": [
+            "national_id"
+          ],
+          "properties": {
+            "national_id": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "full_name": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "account_number": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The MFI's account (loan) number as reported to the bureau."
+        },
+        "dispute_type": {
+          "type": "string",
+          "enum": [
+            "INCORRECT_BALANCE",
+            "NOT_MY_ACCOUNT",
+            "INCORRECT_STATUS",
+            "INCORRECT_PERSONAL_DATA",
+            "PAID_NOT_UPDATED",
+            "OTHER"
+          ]
+        },
+        "description": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 2000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raised_on": {
+          "$ref": "#/$defs/Date"
+        },
+        "bureau_response_due_on": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "received_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "provider_mode": {
+          "$ref": "#/$defs/ProviderMode"
+        }
+      }
+    }
+  }
+}

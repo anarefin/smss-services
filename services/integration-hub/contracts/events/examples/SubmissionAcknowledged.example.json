@@ -1,0 +1,31 @@
+{
+  "event_id": "0193b003-0001-7000-8000-000000000003",
+  "event_type": "hub.SubmissionAcknowledged",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "0193b003-aaaa-7bbb-8ccc-000000000003",
+  "aggregate_seq": 2,
+  "occurred_at": "2026-12-07T10:00:05Z",
+  "value_date": null,
+  "correlation_id": "0193b003-aaaa-7bbb-8ccc-000000000003",
+  "payload": {
+    "port": "CREDIT_BUREAU_FILE",
+    "submission_kind": "CREDIT_BUREAU_FILE",
+    "correlation_id": "0193b003-aaaa-7bbb-8ccc-000000000003",
+    "client_reference": "CRB-2026-11",
+    "provider_profile": "sim-crb-a",
+    "provider_reference": "SUB-88123",
+    "acknowledgement_reference": "SUB-88123",
+    "partially_accepted": true,
+    "record_counts": {
+      "submitted": 1200,
+      "accepted": 1197,
+      "rejected": 3
+    },
+    "acceptance_file_ref": "/api/integration-hub/v1/credit-bureau-files/0193b003-aaaa-7bbb-8ccc-000000000003/acceptance-file",
+    "rejection_file_ref": "/api/integration-hub/v1/credit-bureau-files/0193b003-aaaa-7bbb-8ccc-000000000003/rejection-file",
+    "acknowledged_at": "2026-12-07T10:00:04Z",
+    "provider_mode": "SIMULATED"
+  }
+}

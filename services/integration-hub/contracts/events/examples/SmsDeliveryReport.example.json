@@ -1,0 +1,26 @@
+{
+  "event_id": "0193b007-0001-7000-8000-000000000007",
+  "event_type": "hub.SmsDeliveryReport",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "0193b007-aaaa-7bbb-8ccc-000000000007",
+  "aggregate_seq": 2,
+  "occurred_at": "2026-12-07T07:30:06Z",
+  "value_date": null,
+  "correlation_id": "0193b007-aaaa-7bbb-8ccc-000000000007",
+  "payload": {
+    "message_id": "0193b007-aaaa-7bbb-8ccc-000000000007",
+    "client_reference": "NTF-123456",
+    "provider_profile": "sim-sms",
+    "provider_reference": "MSG-5f2a9c",
+    "final_status": "DELIVERED",
+    "outcome": "SUCCEEDED",
+    "reason_code": null,
+    "sent_at": "2026-12-07T07:30:00Z",
+    "delivered_at": "2026-12-07T07:30:05Z",
+    "final_status_at": "2026-12-07T07:30:05Z",
+    "segments": 1,
+    "provider_mode": "SIMULATED"
+  }
+}

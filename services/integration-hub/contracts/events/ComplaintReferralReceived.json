@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/integration-hub/events/ComplaintReferralReceived.json",
+  "title": "hub.ComplaintReferralReceived (version 1)",
+  "description": "The regulator referred a complaint to the MFI (FR-CMP-030 regulator referral channel, D-06). Published once per referral, saved with its outbox row in the same transaction as the stored callback, under the MFI the receiving institution code is bound to. compliance-reporting opens a complaint. value_date = the date of referred_at (EAT); correlation_id = the hub's callback delivery id. Envelope: source integration-hub, aggregate_id = referral_id. Consumers ignore unknown payload fields. Example: examples/ComplaintReferralReceived.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "hub.ComplaintReferralReceived"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "integration-hub"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        },
+        "value_date": {
+          "$ref": "#/$defs/Date"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, chassis clock (SIM-007)."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ],
+      "description": "INT-007; SIMULATED is the only value in this edition (LIVE added by a later CC)."
+    },
+    "ProviderProfileId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$",
+      "description": "Opaque id of the provider profile (integration-hub GET /provider-profiles/{profile}); consumers never branch on its value."
+    },
+    "Payload": {
+      "type": "object",
+      "required": [
+        "referral_id",
+        "regulator",
+        "referral_reference",
+        "referred_at",
+        "received_by_regulator_on",
+        "complainant",
+        "member_national_id",
+        "loan_reference",
+        "category",
+        "details",
+        "received_at",
+        "provider_mode"
+      ],
+      "properties": {
+        "referral_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "regulator": {
+          "$ref": "#/$defs/ProviderProfileId",
+          "description": "Provider profile of the referring regulator."
+        },
+        "referral_reference": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The regulator's referral reference."
+        },
+        "referred_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "received_by_regulator_on": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "complainant": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "msisdn": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^255[0-9]{9}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "member_national_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "loan_reference": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "received_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "provider_mode": {
+          "$ref": "#/$defs/ProviderMode"
+        }
+      }
+    }
+  }
+}

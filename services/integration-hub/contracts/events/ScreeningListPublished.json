@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smss.local/contracts/integration-hub/events/ScreeningListPublished.json",
+  "title": "hub.ScreeningListPublished (version 1)",
+  "description": "A new version of a sanctions or PEP list was published by the list provider (D-06). One event per MFI bound to that provider for the ScreeningLists port, under that MFI's mfi_id. aml fetches the entries from entries_ref (integration-hub GET /screening-lists/{listId}/versions/{version}/entries, cursor-paginated) and rescreens. value_date = null. Published once per list version and MFI. Envelope: source integration-hub, aggregate_id = list_id. Consumers ignore unknown payload fields. Example: examples/ScreeningListPublished.example.json.",
+  "allOf": [
+    {
+      "$ref": "../../smss-chassis/events/EventEnvelope.json"
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "hub.ScreeningListPublished"
+        },
+        "event_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "integration-hub"
+        },
+        "payload": {
+          "$ref": "#/$defs/Payload"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC with offset, chassis clock (SIM-007)."
+    },
+    "Money": {
+      "type": "string",
+      "pattern": "^[0-9]{1,16}\\.[0-9]{2}$",
+      "description": "TZS amount, string with exactly two decimals, NUMERIC(18,2); never a JSON number."
+    },
+    "ProviderMode": {
+      "type": "string",
+      "enum": [
+        "SIMULATED"
+      ],
+      "description": "INT-007; SIMULATED is the only value in this edition (LIVE added by a later CC)."
+    },
+    "ProviderProfileId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$",
+      "description": "Opaque id of the provider profile (integration-hub GET /provider-profiles/{profile}); consumers never branch on its value."
+    },
+    "Payload": {
+      "type": "object",
+      "required": [
+        "list_id",
+        "list_type",
+        "version",
+        "previous_version",
+        "published_at",
+        "entry_count",
+        "added",
+        "removed",
+        "entries_ref",
+        "provider_profile",
+        "provider_mode"
+      ],
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "list_type": {
+          "type": "string",
+          "enum": [
+            "SANCTIONS",
+            "PEP"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previous_version": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "published_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "entry_count": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "added": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "removed": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entries_ref": {
+          "type": "string",
+          "description": "integration-hub path of the entries of this version."
+        },
+        "provider_profile": {
+          "$ref": "#/$defs/ProviderProfileId"
+        },
+        "provider_mode": {
+          "$ref": "#/$defs/ProviderMode"
+        }
+      }
+    }
+  }
+}

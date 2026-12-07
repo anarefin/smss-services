@@ -33,6 +33,8 @@ Lint runs in `./gradlew build` (each JVM module's own `lintContracts` over its `
 
 **Published:** rule-engine — `services/rule-engine/contracts/openapi.yaml` (OpenAPI 3.1, base path `/api/rule-engine/v1`, problem-code catalogue `components.x-problem-codes` incl. `RULE_BLOCKED`; `POST /evaluate` returns `rule_key` + `rule_version` for every rule applied and takes no `Idempotency-Key`; tenant from the token, a body `mfi_id` is refused with `400 MFI_ID_NOT_ACCEPTED`; platform rules in G1 global tables, MFI tightenings tenant-scoped; maker-checker through institution-iam tasks), `events/RuleVersionApproved.json` (`rule.RuleVersionApproved`, one event per MFI whose rule value changes, under that MFI's `mfi_id`, D-12) with `events/examples/RuleVersionApproved.example.json`, `reporting-view.yaml` (D-09; G1 `rule`, `rule_version` and tenant `mfi_tightening`) — CC-007.
 
+**Published:** integration-hub — `services/integration-hub/contracts/openapi.yaml` (OpenAPI 3.1, base path `/api/integration-hub/v1`, internal service clients only; the 13 INT-001 ports with provider-neutral models, one `PortResult` with outcome ACCEPTED / SUCCEEDED / FAILED / UNKNOWN / UNAVAILABLE, the provider-neutral reason-code list `components.x-reason-codes`, `provider_mode` and provider reference on every result; MFI named in the `mfi` query parameter (provider-sim pattern), a body `mfi_id` is refused with `400 MFI_ID_NOT_ACCEPTED`; Idempotency-Key on every port POST, a replay never calls the provider again; callback intake `POST /callbacks/{profile}` (signed per profile, no Idempotency-Key, deduplicated on the provider transaction id); binding administration with `live` rejected `422 BINDING_MODE_REJECTED`; provider profiles with finality rules (developer decision CC-008); problem-code catalogue `components.x-problem-codes`; watermark text `info.x-simulated-watermark`), `events/{CrbDisputeReceived,ComplaintReferralReceived,SubmissionAcknowledged,SubmissionRejected,ClaimDecisionReceived,ScreeningListPublished,SmsDeliveryReport,PaymentReversalReported}.json` (D-06, chassis envelope) with `events/examples/`, `reporting-view.yaml` (D-09; `port_operation`, `provider_binding`, `provider_usage_daily`) — CC-008.
+
 ### 18.2 Key endpoints
 
 | Service              | Method and path                                                                          | Purpose                                                                                         |
@@ -104,6 +106,8 @@ Consumer names normalised to package names (compliance → compliance-reporting,
 
 IdentityVerification, CreditBureauEnquiry, CreditBureauFile, Payout, Collection, AccountNameLookup, StatementFetch, Sms, Email, RegulatorySubmission, FiuSubmission, Insurance, ScreeningLists. Outcome taxonomy: ACCEPTED, SUCCEEDED, FAILED (provider-neutral reason code), UNKNOWN, UNAVAILABLE.
 
+Published in `services/integration-hub/contracts/openapi.yaml` (CC-008); endpoints in the New APIs table below.
+
 ### 19.5 Simulator API
 
 All paths are on provider-sim, reachable only from the internal network
@@ -149,6 +153,17 @@ Served at `/api/provider-sim/v1/...` (§18.1): `/sim/v1/X` above is `/api/provid
 | exceptions-recon | POST /exceptions; GET /exceptions?...; POST /exceptions/{id}:assign, :resolve | Raise (relay dead-letters, sync callers), list and work exceptions | cdc-relay, web-workspace | D-04 |
 | payment-tracker | POST /payments/inbound | Inbound C2B and bank credits from the hub | integration-hub | D-05 |
 | payment-tracker | POST /payments/{ptxId}/evidence | Payout callbacks and status-query results from the hub | integration-hub | D-05 |
+| integration-hub | POST /identity-verifications; POST /credit-enquiries (+ GET …/{operationId}/report) | IdentityVerification and CreditBureauEnquiry ports: provider-neutral result, outcome taxonomy, provider_mode | customer-origination | CC-008 (INT-001) |
+| integration-hub | POST /credit-bureau-files (+ acceptance / rejection file); POST /credit-bureau-disputes/{disputeId}/resolution | CreditBureauFile port: monthly file (outcome by hub.SubmissionAcknowledged / Rejected, correlation id = operation_id) and the lender's dispute response to the bureau (FR-CMP-023) | compliance-reporting | CC-008 (INT-001) |
+| integration-hub | POST /payouts; POST /payouts/{operationId}:status-query | Payout port; never resent on UNKNOWN; callbacks and status-query results also go to payment-tracker as evidence (D-05) | payment-tracker | CC-008 (INT-001, INT-010) |
+| integration-hub | POST /collection-requests; POST /account-name-lookups; GET /statements?account&date | Collection (push payment request), AccountNameLookup, StatementFetch ports | collections, payment-tracker; customer-origination, payment-tracker; finance, payment-tracker | CC-008 (INT-001, D-05) |
+| integration-hub | POST /sms-messages; POST /emails | Sms (final status by hub.SmsDeliveryReport) and Email ports | notifications | CC-008 (INT-001) |
+| integration-hub | POST /regulatory-submissions; POST /fiu-submissions; POST /insurance-bordereaux; POST /insurance-claims | RegulatorySubmission, FiuSubmission (aml only), Insurance ports; outcome by hub.Submission* and hub.ClaimDecisionReceived | compliance-reporting; aml; loan-servicing | CC-008 (INT-001, D-06, D-13) |
+| integration-hub | GET /screening-lists; GET /screening-lists/{listId}/versions/{version}/entries | ScreeningLists port | aml | CC-008 (INT-001) |
+| integration-hub | GET /{port path}/{operationId} | Stored state of every port operation (no provider call) | the port's callers | CC-008 |
+| integration-hub | POST /callbacks/{profile} | Signed provider callback intake per profile (store raw, verify, acknowledge within the profile deadline, dedupe on provider txn id, process asynchronously); no Idempotency-Key | provider-sim | CC-008 (INT-004) |
+| integration-hub | GET/POST /bindings; GET/PATCH /bindings/{bindingId} | Adapter binding per MFI and capability (profile, mode, endpoint, credential reference, accounts); `live` rejected | sse-operator (web-workspace), institution-iam (onboarding stage 2) | CC-008 (INT-002) |
+| integration-hub | GET /provider-profiles; GET /provider-profiles/{profile} | Provider profiles: timeouts, retryable operations, callback rules, finality rules (versioned) | payment-tracker (payment-tracker#04), any service | CC-008 (developer decision; FR-SHR-043, SIM-010) |
 | rule-engine | POST /evaluate | Rule keys + facts (+ as_of) → decision ALLOW/BLOCK and, per rule, rule key, version, value, unit, origin (platform or MFI tightening), outcome VALUE/PASS/BLOCK, citation; p95 < 50 ms; no Idempotency-Key | customer-origination, loan-servicing, collections, finance, compliance-reporting, aml, institution-iam, exceptions-recon, notifications, migration-service, sector-reports | CC-007 (FR-SHR-012, FR-SHR-013) |
 | rule-engine | GET /rules; GET /rules/{key}; GET /rules/{key}/versions; GET /rules/{key}/versions/{v}; GET /rules/{key}/versions/{v}/explanation | Rule catalogue and versions (FR-SHR-010 fields); explain API citing the regulation in en/sw, also for ended versions | web-workspace (any user, G8); every service | CC-007 (FR-SHR-010, FR-SHR-013) |
 | rule-engine | GET /upcoming-rules; GET /effective-rules | Approved future-dated versions with days remaining (countdown); the values the token's MFI is evaluated under | web-workspace (web-workspace#21); collections (dfa-sync bootstrap, D-12) | CC-007 (FR-SHR-014) |
@@ -208,14 +223,14 @@ Served at `/api/provider-sim/v1/...` (§18.1): `/sim/v1/X` above is `/api/provid
 | payments.InboundPaymentRecorded | payment-tracker | collections | ptx_id, provider txn id, receiving account, payer, amount, value date | D-05 |
 | payments.PaymentSettled | payment-tracker | finance, customer-origination, loan-servicing, collections | ptx_id, purpose, amount, evidence source, value date | D-08 |
 | payments.PaymentReversed | payment-tracker | finance, loan-servicing, collections | ptx_id, purpose, reversal evidence | D-08 |
-| hub.CrbDisputeReceived | integration-hub | compliance-reporting | bureau, dispute ref, subject | D-06 |
-| hub.ComplaintReferralReceived | integration-hub | compliance-reporting | BoT ref, complainant, details | D-06 |
-| hub.SubmissionAcknowledged | integration-hub | compliance-reporting, aml, loan-servicing | port, correlation id, ack ref | D-06 |
-| hub.SubmissionRejected | integration-hub | compliance-reporting, aml, loan-servicing | port, correlation id, reason, rejection file ref | D-06 |
-| hub.ClaimDecisionReceived | integration-hub | loan-servicing | insurer, claim ref, decision, amount | D-06, D-13 |
-| hub.ScreeningListPublished | integration-hub | aml | list, version, entries ref | D-06 |
-| hub.SmsDeliveryReport | integration-hub | notifications | message id, final status, delivered at | D-06 |
-| hub.PaymentReversalReported | integration-hub | payment-tracker | provider, provider txn id, reason (reversal, bounced deposit) | D-06 |
+| hub.CrbDisputeReceived | integration-hub | compliance-reporting | bureau, dispute ref, subject — schema `integration-hub/events/CrbDisputeReceived.json` | D-06, CC-008 |
+| hub.ComplaintReferralReceived | integration-hub | compliance-reporting | BoT ref, complainant, details — schema `integration-hub/events/ComplaintReferralReceived.json` | D-06, CC-008 |
+| hub.SubmissionAcknowledged | integration-hub | compliance-reporting, aml, loan-servicing | port, correlation id, ack ref — schema `integration-hub/events/SubmissionAcknowledged.json` | D-06, CC-008 |
+| hub.SubmissionRejected | integration-hub | compliance-reporting, aml, loan-servicing | port, correlation id, reason, rejection file ref — schema `integration-hub/events/SubmissionRejected.json` | D-06, CC-008 |
+| hub.ClaimDecisionReceived | integration-hub | loan-servicing | insurer, claim ref, decision, amount — schema `integration-hub/events/ClaimDecisionReceived.json` | D-06, D-13, CC-008 |
+| hub.ScreeningListPublished | integration-hub | aml | list, version, entries ref — schema `integration-hub/events/ScreeningListPublished.json` | D-06, CC-008 |
+| hub.SmsDeliveryReport | integration-hub | notifications | message id, final status, delivered at — schema `integration-hub/events/SmsDeliveryReport.json` | D-06, CC-008 |
+| hub.PaymentReversalReported | integration-hub | payment-tracker | provider, provider txn id, reason (reversal, bounced deposit) — schema `integration-hub/events/PaymentReversalReported.json` | D-06, CC-008 |
 | institution.DeviceEnrolled | institution-iam | collections | device, user, public key, app version | D-11 |
 | institution.DeviceBlocked | institution-iam | collections | device, reason, blocked at | D-11 |
 | institution.CentreChanged | institution-iam | collections, customer-origination | centre, branch, officer, meeting schedule | D-12 |

@@ -1,0 +1,33 @@
+{
+  "event_id": "0193b004-0001-7000-8000-000000000004",
+  "event_type": "hub.SubmissionRejected",
+  "event_version": 1,
+  "mfi_id": "0192ab3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
+  "source": "integration-hub",
+  "aggregate_id": "0193b004-aaaa-7bbb-8ccc-000000000004",
+  "aggregate_seq": 2,
+  "occurred_at": "2026-12-07T11:00:03Z",
+  "value_date": null,
+  "correlation_id": "0193b004-aaaa-7bbb-8ccc-000000000004",
+  "payload": {
+    "port": "REGULATORY_SUBMISSION",
+    "submission_kind": "REGULATORY_RETURN",
+    "correlation_id": "0193b004-aaaa-7bbb-8ccc-000000000004",
+    "client_reference": "RET-MSR1-2026-11",
+    "provider_profile": "sim-bot",
+    "provider_reference": "BOT-SUB-5521",
+    "reason_code": "REJECTED_BY_RECIPIENT",
+    "reason": "Rejected by the regulator.",
+    "reasons": [
+      {
+        "code": "REJECTED_BY_REGULATOR",
+        "message": "Return rejected on review.",
+        "location": null
+      }
+    ],
+    "record_counts": null,
+    "rejection_file_ref": null,
+    "rejected_at": "2026-12-07T11:00:02Z",
+    "provider_mode": "SIMULATED"
+  }
+}
