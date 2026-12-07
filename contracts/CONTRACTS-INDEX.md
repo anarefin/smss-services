@@ -203,7 +203,7 @@ Served at `/api/provider-sim/v1/...` (§18.1): `/sim/v1/X` above is `/api/provid
 
 | Event | Producer | Consumers | Key payload | Decision |
 |---|---|---|---|---|
-| customer.MemberRegistered | customer-origination | notifications, collections | member, language, branch, officer — schema `customer-origination/events/MemberRegistered.json` | D-01, D-12, CC-009 |
+| customer.MemberRegistered | customer-origination | notifications, collections | member, language, branch, officer, origin (no welcome notice for `import`) — schema `customer-origination/events/MemberRegistered.json` | D-01, D-12, CC-009 |
 | customer.MemberUpdated | customer-origination | collections | member, changed fields (non-sensitive), version — schema `customer-origination/events/MemberUpdated.json` | D-12, CC-009 |
 | customer.GroupChanged | customer-origination | collections, loan-servicing | group, centre, memberships, joint liability — schema `customer-origination/events/GroupChanged.json` | D-12, CC-009 |
 | customer.MemberDeceased | customer-origination | loan-servicing, collections, notifications | member, date of death, certificate doc ref — schema `customer-origination/events/MemberDeceased.json` | D-10, CC-009 |

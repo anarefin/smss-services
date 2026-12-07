@@ -135,7 +135,8 @@ paths:
         digits; without one an alternative ID (voter ID, driving licence, passport) with a reason is required. NIDA number
         and MSISDN are stored encrypted (chassis field encryption) and never appear in logs or events in clear. On capture the
         service checks duplicates within the MFI only: exact NIDA number or MSISDN, fuzzy name + date of birth (Jaro-Winkler
-        threshold from the rule engine, [Default] 0.92, rule key and version recorded on the suspicion). A suspected duplicate
+        threshold evaluated through rule-engine `POST /evaluate`; the contract fixes no value, and the rule key and version
+        used are recorded on the suspicion). A suspected duplicate
         puts the member `under_review` with an open duplicate suspicion (process A, E1); the response still returns 201.
         The member row and the `customer.MemberRegistered` outbox row are saved in one transaction. Photo, signature and
         thumbprint images are uploaded afterwards with `POST /members/{memberId}/documents`.
@@ -1499,7 +1500,7 @@ paths:
 
         Requirements: FR-MEM-001, FR-MEM-010, D-10.
 
-        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_READ_ONLY`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
       - 'web-workspace (branch staff: field officer, branch manager, within data scope)'
       - collections (dfa-sync forwarding the officer's DFA command with its Idempotency-Key and the officer as on-behalf-of
@@ -1511,6 +1512,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_ID_NOT_ACCEPTED
       - MFI_READ_ONLY
       - REQUEST_TOO_LARGE
       - DOCUMENT_TOO_LARGE
@@ -5801,7 +5803,7 @@ paths:
 
         Requirements: FR-ORG-006.
 
-        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
       - 'web-workspace (branch staff: field officer, branch manager, within data scope)'
       - collections (dfa-sync forwarding the officer's DFA command with its Idempotency-Key and the officer as on-behalf-of
@@ -5813,6 +5815,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_ID_NOT_ACCEPTED
       - MFI_READ_ONLY
       - INVALID_TRANSITION
       - REQUEST_TOO_LARGE
@@ -6229,7 +6232,7 @@ paths:
 
         Requirements: FR-ORG-041, FR-ORG-043, FR-ORG-044.
 
-        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `KFS_NOT_GENERATED`, `KFS_OUTDATED`, `AGREEMENT_NOT_READY`, `GUARANTOR_DISCLOSURES_UNSIGNED`, `APPROVAL_EXPIRED`, `DOCUMENT_ALREADY_SIGNED`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `KFS_NOT_GENERATED`, `KFS_OUTDATED`, `AGREEMENT_NOT_READY`, `GUARANTOR_DISCLOSURES_UNSIGNED`, `APPROVAL_EXPIRED`, `DOCUMENT_ALREADY_SIGNED`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
       - web-workspace (branch staff)
       - collections (dfa-sync forwarding the officer's DFA command with its Idempotency-Key and the officer as on-behalf-of
@@ -6241,6 +6244,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_ID_NOT_ACCEPTED
       - MFI_READ_ONLY
       - INVALID_TRANSITION
       - KFS_NOT_GENERATED
@@ -6536,7 +6540,8 @@ paths:
       tags:
       - Payout
       description: |-
-        Before release only: channel or beneficiary corrected after a name mismatch (process A, E4); the check result is reset.
+        Before release only: channel or beneficiary corrected after a name mismatch (process A, E4) or a rejected release
+        approval; the check result is reset and `release.status` returns to `not_requested`.
 
         Requirements: FR-ORG-051.
 
@@ -6679,9 +6684,19 @@ paths:
         the idempotency reference (FR-ORG-053). A cash-at-branch payout waits for `:record-cash`. 202 while the approval is
         pending, 200 when released at once.
 
+        How the §16.1 guard "Payout approved; beneficiary verified" maps to this call (contract interpretation, open item
+        for the developer / PO to confirm): `:release` itself raises the release approval; it is not a precondition the
+        caller satisfies elsewhere. The first `:release` on a verified payout above the auto-release limit raises the
+        `payout.release` task, sets `release.status = pending_approval` and answers 202. Another `:release` while that task
+        is open answers `APPROVAL_PENDING` (409). When `institution.TaskDecided` arrives `approved`, the beneficiary guard is
+        re-checked and the transition to `payout_pending` happens without a further call. When it arrives `rejected`,
+        `release.status` becomes `rejected` and every later `:release` answers `PAYOUT_NOT_APPROVED` (422) until the payout
+        is corrected with `PATCH …/payout`, which resets `release.status` to `not_requested` (and the beneficiary check);
+        the next `:release` then raises a new task.
+
         Requirements: FR-ORG-052, FR-ORG-053, D-24.
 
-        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `PAYOUT_NOT_CREATED`, `BENEFICIARY_NOT_VERIFIED`, `BENEFICIARY_NAME_MISMATCH`, `APPROVAL_PENDING`, `APPROVAL_EXPIRED`, `MFI_SUSPENDED`, `POSTING_NOT_ALLOWED`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `PAYOUT_NOT_CREATED`, `BENEFICIARY_NOT_VERIFIED`, `BENEFICIARY_NAME_MISMATCH`, `PAYOUT_NOT_APPROVED`, `APPROVAL_PENDING`, `APPROVAL_EXPIRED`, `MFI_SUSPENDED`, `POSTING_NOT_ALLOWED`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
       - 'web-workspace (branch manager, accountant: maker)'
       x-problem-codes:
@@ -6697,6 +6712,7 @@ paths:
       - PAYOUT_NOT_CREATED
       - BENEFICIARY_NOT_VERIFIED
       - BENEFICIARY_NAME_MISMATCH
+      - PAYOUT_NOT_APPROVED
       - APPROVAL_PENDING
       - APPROVAL_EXPIRED
       - MFI_SUSPENDED
@@ -6824,7 +6840,7 @@ paths:
 
         Requirements: FR-ORG-056, D-08.
 
-        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `PAYOUT_NOT_CASH`, `POSTING_NOT_ALLOWED`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
+        Stable problem codes: `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `MFI_ID_NOT_ACCEPTED`, `MFI_READ_ONLY`, `INVALID_TRANSITION`, `PAYOUT_NOT_CASH`, `POSTING_NOT_ALLOWED`, `REQUEST_TOO_LARGE`, `DOCUMENT_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `DOCUMENT_INFECTED`, `IMAGE_NOT_COMPRESSIBLE`, `CONTENT_HASH_MISMATCH`, `DOWNSTREAM_UNAVAILABLE`, `INTERNAL_ERROR`.
       x-callers:
       - web-workspace (cashier / accountant)
       x-problem-codes:
@@ -6834,6 +6850,7 @@ paths:
       - UNAUTHENTICATED
       - FORBIDDEN
       - NOT_FOUND
+      - MFI_ID_NOT_ACCEPTED
       - MFI_READ_ONLY
       - INVALID_TRANSITION
       - PAYOUT_NOT_CASH
@@ -7034,7 +7051,8 @@ paths:
         batch, one group per centre, guarantor references) and writes nothing; `mode=commit` writes the whole batch in one
         transaction per call with native SQL under the tenant context, or nothing if any row is invalid
         (`IMPORT_BATCH_INVALID`), and writes the same outbox events as normal capture (customer.MemberRegistered,
-        customer.GroupChanged) in that transaction. Imported members keep `import_status` (see MemberImportRow) and
+        customer.GroupChanged) in that transaction, with payload `origin = import` so that notifications sends no welcome
+        notice to migrated members. Imported members keep `import_status` (see MemberImportRow) and
         `legacy_reference`; readiness follows the normal checks. Rows per call ≤ 5,000 [Default]. Idempotency-Key in both
         modes.
 
@@ -7150,8 +7168,8 @@ paths:
         `collections.AttendanceSummarised`, `compliance.ComplaintOpened`, `compliance.ComplaintResolved`,
         `institution.CentreChanged`, `institution.PortfolioTransferred` (applied with history, then `POST
         /api/institution-iam/v1/portfolio-transfers/{id}:ack`), `institution.TaskDecided` (tasks whose source_service is
-        customer-origination), `exceptions.StatusChanged`, and `notifications.NoticeDelivered` / `NoticeUndelivered` once
-        notifications publishes them (G2).
+        customer-origination) and `exceptions.StatusChanged`. Notice delivery events from notifications (proposal G2) are
+        not consumed in this version (open item).
 
         Requirements: D-30, NFR-ARC-001.
 
@@ -9635,6 +9653,32 @@ components:
             maxLength: 100
             description: BoT fee approval reference (BR-MEM-003).
           - type: 'null'
+    PenaltyCap:
+      type: object
+      description: 'Late-penalty cap, the same shape as a fee''s basis / amount / rate (FeeDefinition): basis amount needs
+        amount (Money, two decimals) and rate null; basis percent_of_principal needs rate (Rate, decimal fraction) and amount
+        null. Any other combination is VALIDATION_FAILED.'
+      required:
+      - basis
+      additionalProperties: false
+      properties:
+        basis:
+          type: string
+          enum:
+          - amount
+          - percent_of_principal
+        amount:
+          oneOf:
+          - allOf:
+            - $ref: '#/components/schemas/Money'
+            description: Cap in TZS; null unless basis = amount.
+          - type: 'null'
+        rate:
+          oneOf:
+          - allOf:
+            - $ref: '#/components/schemas/Rate'
+            description: Cap as a decimal fraction of principal (0.100000 = 10 %); null unless basis = percent_of_principal.
+          - type: 'null'
     ProductParams:
       type: object
       description: Every §7.4 attribute; also the JSON Schema of product_version.params.
@@ -9754,20 +9798,7 @@ components:
               - type: 'null'
             cap:
               oneOf:
-              - type: object
-                required:
-                - basis
-                - value
-                additionalProperties: false
-                properties:
-                  basis:
-                    type: string
-                    enum:
-                    - amount
-                    - percent_of_principal
-                  value:
-                    type: string
-                    pattern: ^[0-9]{1,16}(\.[0-9]{1,6})?$
+              - $ref: '#/components/schemas/PenaltyCap'
               - type: 'null'
             grace_days:
               type: integer
@@ -11384,6 +11415,13 @@ components:
         level:
           type: integer
           minimum: 1
+        rule:
+          oneOf:
+          - allOf:
+            - $ref: '#/components/schemas/RuleRef'
+            description: Rule that decided the outcome or set the approval level (FR-SHR-012); reporting view decision.rule_key
+              / rule_version.
+          - type: 'null'
         terms:
           oneOf:
           - $ref: '#/components/schemas/Terms'
@@ -13359,7 +13397,8 @@ components:
         and version carried); the payout is blocked for verification (FR-ORG-051, process A E4).'
     PAYOUT_NOT_APPROVED:
       status: 422
-      when: '§16.1 release guard: release approval not yet given (FR-ORG-052).'
+      when: '§16.1 release guard: the payout.release approval task was rejected (release.status = rejected); :release is refused
+        until PATCH …/payout resets the release (FR-ORG-052). Contract interpretation, open item.'
     PAYOUT_NOT_CASH:
       status: 422
       when: record-cash on a payout whose channel is not cash_at_branch (FR-ORG-056).

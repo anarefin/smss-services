@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/customer-origination/events/MemberRegistered.json",
   "title": "customer.MemberRegistered (version 1)",
-  "description": "Emitted when a member is registered (POST /members, or a committed bulk import, D-18), in the same transaction (D-30). Consumers: notifications (welcome notice, D-01; it reads the MSISDN with GET /api/customer-origination/v1/members/{member_id}/contact because events never carry it), collections (dfa-sync member projection, D-12). Envelope: source customer-origination, aggregate_id = member_id, value_date null. No NIDA number, alternative ID, TIN or MSISDN in any form (encrypted fields never leave the service in events). Consumers ignore unknown payload fields. Example: examples/MemberRegistered.example.json.",
+  "description": "Emitted when a member is registered (POST /members, or a committed bulk import, D-18), in the same transaction (D-30). payload.origin tells the two apart: notifications must not send the welcome notice for origin = import. Consumers: notifications (welcome notice for origin = capture only, D-01; it reads the MSISDN with GET /api/customer-origination/v1/members/{member_id}/contact because events never carry it), collections (dfa-sync member projection, D-12). Envelope: source customer-origination, aggregate_id = member_id, value_date null. No NIDA number, alternative ID, TIN or MSISDN in any form (encrypted fields never leave the service in events). Consumers ignore unknown payload fields. Example: examples/MemberRegistered.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -77,6 +77,7 @@
         "centre_id",
         "officer_id",
         "channel",
+        "origin",
         "duplicate_review_open",
         "registered_at",
         "legacy_reference"
@@ -135,6 +136,10 @@
         "channel": {
           "$ref": "#/$defs/Channel"
         },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "description": "import for a migrated member (legacy_reference then set). Consumers must not send a welcome notice (D-01) or start any onboarding contact for origin = import; the member was onboarded in the legacy system."
+        },
         "duplicate_review_open": {
           "type": "boolean"
         },
@@ -150,6 +155,14 @@
           "description": "Legacy id when imported (D-18), else null."
         }
       }
+    },
+    "Origin": {
+      "type": "string",
+      "enum": [
+        "capture",
+        "import"
+      ],
+      "description": "How the record came about: capture = a normal command (POST /members, group commands, DFA via collections dfa-sync); import = a committed bulk import by migration-service (POST /imports/{entity}?mode=commit, D-18)."
     }
   }
 }

@@ -20,6 +20,7 @@
     "centre_id": "0192ab3c-2222-7f60-8a1b-2c3d4e5f0002",
     "officer_id": "0192ab3c-3333-7f60-8a1b-2c3d4e5f0003",
     "channel": "dfa",
+    "origin": "capture",
     "duplicate_review_open": false,
     "registered_at": "2026-12-07T08:30:00Z",
     "legacy_reference": null

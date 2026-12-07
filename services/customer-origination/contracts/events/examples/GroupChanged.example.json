@@ -39,6 +39,7 @@
     ],
     "ended_memberships": [],
     "change_kind": "member_added",
+    "origin": "capture",
     "group_version": 6,
     "changed_at": "2026-12-07T08:30:00Z"
   }

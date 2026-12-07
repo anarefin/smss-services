@@ -78,7 +78,8 @@
       "rate": "0.050000",
       "cap": {
         "basis": "percent_of_principal",
-        "value": "0.100000"
+        "amount": null,
+        "rate": "0.100000"
       },
       "grace_days": 3
     },

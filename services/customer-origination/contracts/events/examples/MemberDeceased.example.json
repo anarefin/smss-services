@@ -15,8 +15,13 @@
     "date_of_death": "2026-12-01",
     "certificate_document_id": "0193b0dd-0000-7aaa-8bbb-00000000dd01",
     "recorded_by": "kc-user-0001",
-    "approved_by": "kc-user-0002",
-    "approval_ref": "0193b007-0000-7aaa-8bbb-000000000007",
+    "approval_level": 1,
+    "approvers": [
+      {
+        "user_id": "kc-user-0002",
+        "approval_task_id": "0193b007-0000-7aaa-8bbb-000000000007"
+      }
+    ],
     "approved_at": "2026-12-07T08:30:00Z"
   }
 }

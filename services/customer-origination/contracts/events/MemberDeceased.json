@@ -56,8 +56,8 @@
         "date_of_death",
         "certificate_document_id",
         "recorded_by",
-        "approved_by",
-        "approval_ref",
+        "approval_level",
+        "approvers",
         "approved_at"
       ],
       "properties": {
@@ -77,16 +77,34 @@
         "recorded_by": {
           "type": "string",
           "maxLength": 100,
-          "description": "Keycloak sub of the maker."
+          "description": "Keycloak sub of the maker (requested_by of the PendingApproval)."
         },
-        "approved_by": {
-          "type": "string",
-          "maxLength": 100,
-          "description": "Keycloak sub of the checker."
+        "approval_level": {
+          "type": "integer",
+          "const": 1,
+          "description": "Approval level, as origination.LoanApproved; a death record has one checker level."
         },
-        "approval_ref": {
-          "$ref": "#/$defs/Uuid",
-          "description": "institution-iam approval task id."
+        "approvers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Checkers, as origination.LoanApproved: Keycloak sub and the institution-iam approval task (TaskDecided task_id) each decided.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "user_id",
+              "approval_task_id"
+            ],
+            "properties": {
+              "user_id": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "approval_task_id": {
+                "$ref": "#/$defs/Uuid"
+              }
+            }
+          }
         },
         "approved_at": {
           "$ref": "#/$defs/Timestamp"

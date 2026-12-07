@@ -484,25 +484,7 @@
             "cap": {
               "oneOf": [
                 {
-                  "type": "object",
-                  "required": [
-                    "basis",
-                    "value"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "basis": {
-                      "type": "string",
-                      "enum": [
-                        "amount",
-                        "percent_of_principal"
-                      ]
-                    },
-                    "value": {
-                      "type": "string",
-                      "pattern": "^[0-9]{1,16}(\\.[0-9]{1,6})?$"
-                    }
-                  }
+                  "$ref": "#/$defs/PenaltyCap"
                 },
                 {
                   "type": "null"
@@ -790,6 +772,47 @@
         },
         "approved_at": {
           "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "PenaltyCap": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Late-penalty cap, same shape as a fee's basis / amount / rate: basis amount needs amount (Money, 2 dp) and rate null; basis percent_of_principal needs rate (Rate, decimal fraction) and amount null.",
+      "required": [
+        "basis",
+        "amount",
+        "rate"
+      ],
+      "properties": {
+        "basis": {
+          "type": "string",
+          "enum": [
+            "amount",
+            "percent_of_principal"
+          ]
+        },
+        "amount": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cap in TZS; null unless basis = amount."
+        },
+        "rate": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Rate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cap as a decimal fraction of principal (0.100000 = 10 %); null unless basis = percent_of_principal."
         }
       }
     }

@@ -25,4 +25,4 @@
 - [x] OpenAPI lint passes in the build
   - `./gradlew check` (lintContracts: OpenAPI 3.1 + JSON Schema) green; Redocly recommended lint valid.
 - [x] Includes the cursor-paginated list/search endpoints that web-workspace screens need, per the web-workspace#01 screen map (G8).
-  - G8 list / search endpoints with `?limit&cursor` derived from web-workspace#05–#08 because web-workspace#01 has no screen map yet (open item in CONTRACTS.md).
+  - Ticked on the contract as published, with a caveat: no screen map exists in web-workspace#01 yet. The G8 list / search endpoints (`?limit&cursor`) were derived from web-workspace#05–#08 instead; further list endpoints and filters can follow as additive changes when the map is published (open item in CONTRACTS.md).

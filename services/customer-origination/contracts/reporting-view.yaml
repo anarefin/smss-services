@@ -278,6 +278,8 @@ tables:
       - {name: decision, type: text, nullable: false}
       - {name: reason_code, type: text, nullable: true, description: Refusal reason code (FR-ORG-021)}
       - {name: level, type: integer, nullable: false}
+      - {name: rule_key, type: text, nullable: true, description: "Rule that decided the outcome or set the approval level (refusal reason rule, approval-matrix / DSR limit), FR-SHR-012; null when no rule applied"}
+      - {name: rule_version, type: integer, nullable: true, description: Version of rule_key}
       - {name: approval_task_id, type: uuid, nullable: false}
       - {name: decided_by, type: text, nullable: false, description: Keycloak sub of the approver}
       - {name: channel, type: text, nullable: false}

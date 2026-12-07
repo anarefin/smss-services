@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://smss.local/contracts/customer-origination/events/GroupChanged.json",
   "title": "customer.GroupChanged (version 1)",
-  "description": "Emitted for every change of a group or its memberships (create, PATCH, member added, moved or removed, lifecycle command, portfolio transfer), in the same transaction (D-12). Consumers: collections (dfa-sync, meeting lists), loan-servicing (group memberships and the joint-liability flag for BR-LSV-004 past-due; FR-MEM-023). Carries a full snapshot of the group and its open memberships after the change, so a consumer can replace its projection; group_version orders snapshots. Envelope: aggregate_id = group_id, value_date = the effective date of the change (membership from/to date, formation date, transfer date). Consumers ignore unknown payload fields. Example: examples/GroupChanged.example.json.",
+  "description": "Emitted for every change of a group or its memberships (create, PATCH, member added, moved or removed, lifecycle command, portfolio transfer, or a committed bulk import, then origin = import), in the same transaction (D-12). Consumers: collections (dfa-sync, meeting lists), loan-servicing (group memberships and the joint-liability flag for BR-LSV-004 past-due; FR-MEM-023). Carries a full snapshot of the group and its open memberships after the change, so a consumer can replace its projection; group_version orders snapshots. Envelope: aggregate_id = group_id, value_date = the effective date of the change (membership from/to date, formation date, transfer date). Consumers ignore unknown payload fields. Example: examples/GroupChanged.example.json.",
   "allOf": [
     {
       "$ref": "../../smss-chassis/events/EventEnvelope.json"
@@ -64,6 +64,7 @@
         "memberships",
         "ended_memberships",
         "change_kind",
+        "origin",
         "group_version",
         "changed_at"
       ],
@@ -267,6 +268,10 @@
             "portfolio_transfer"
           ]
         },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "description": "import when the change comes from a committed bulk import of groups or memberships (D-18). A consumer that contacts members on a group change (none in this version) must not do so for origin = import."
+        },
         "group_version": {
           "type": "integer",
           "minimum": 1
@@ -275,6 +280,14 @@
           "$ref": "#/$defs/Timestamp"
         }
       }
+    },
+    "Origin": {
+      "type": "string",
+      "enum": [
+        "capture",
+        "import"
+      ],
+      "description": "How the record came about: capture = a normal command (POST /members, group commands, DFA via collections dfa-sync); import = a committed bulk import by migration-service (POST /imports/{entity}?mode=commit, D-18)."
     }
   }
 }
